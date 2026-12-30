@@ -11,6 +11,8 @@ use std::collections::HashSet;
 pub const TEXT_MAX: usize = 160;
 /// 自己填的停留秒數範圍。
 pub const STEP_SECS: std::ops::RangeInclusive<f64> = 0.5..=600.0;
+/// 從上一步的鏡頭移到這一步要幾秒；移到了才開始播動畫與計時。桌面、HTML 都一樣。
+pub const LEAD: f64 = 1.0;
 /// 自動算的最少停這麼久。
 const SHORTEST: f64 = 2.5;
 /// 看完說明後多留的時間，以及動畫播完後多留的時間。

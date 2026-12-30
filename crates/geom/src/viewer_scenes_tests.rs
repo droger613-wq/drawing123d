@@ -38,7 +38,8 @@ fn a_page_with_several_scenes_starts_at_the_opening_one() {
     let entry = [json!({ "id": "en", "at": [1.0, 2.0, 3.0], "turn": 90.0, "node": 0 })];
     let scene = |id, name, interact, entries| ViewerScene { id, name, glb: &model, clips: &[], interact, camera: None, entries };
     let scenes = [scene("main", "村莊", None, &[][..]), scene("s2", "</script>", Some(&physics), &entry[..])];
-    let html = viewer_html_scenes("遊戲", ViewerLang::ZhTw, ViewerStyle::Render, &scenes, 1);
+    let html = viewer_html_scenes("遊戲", ViewerLang::ZhTw, ViewerStyle::Render, &scenes, 1, Some(&json!({ "steps": [{ "text": "</script>" }] })));
+    assert!(html.contains("\"guide\":{\"steps\""));
     assert!(html.contains("\"start\":1") && html.contains("\"name\":\"村莊\""));
     assert!(html.contains("id=\"d123-parts\"") && !html.contains("id=\"d123-glb\""));
     // 有一個場景用到物理就放引擎

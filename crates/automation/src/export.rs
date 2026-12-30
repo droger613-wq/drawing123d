@@ -340,7 +340,8 @@ impl Api {
         if crate::export_scenes::all_scenes(a, ext, doc)? {
             return self.export_scenes(a, path, doc, lang, style);
         }
-        let (with_clips, content) = html_content(a, html, doc)?;
+        let (with_clips, mut content) = html_content(a, html, doc)?;
+        content.guide = crate::export_scenes::with_guide(a, content, bevy)?;
         let clip_ids: Vec<String> = if !with_clips {
             Vec::new()
         } else if (html && a.clips.is_empty()) || a.clips.iter().any(|c| c == "all") {
@@ -404,6 +405,7 @@ impl Api {
                 None => crate::physics::viewer::attach_physics(doc, &mut self.kernel, interact)?,
             }
         }
+        let guide = crate::export_scenes::current_guide(a, content, doc, &plan)?;
         let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Drawing123D").to_owned();
         let html_opts = html.then(|| HtmlOpts {
             title,
@@ -413,6 +415,7 @@ impl Api {
             interact: plan.interact.clone(),
             faces: plan.faces.clone(),
             camera: plan.camera.clone(),
+            guide: guide.clone(),
             bevy: bevy.clone(),
             scenes: None,
         });
@@ -465,6 +468,7 @@ impl Api {
             obj.insert("style".into(), json!(style.code()));
             let nodes = plan.interact.as_ref().and_then(|v| v["nodes"].as_array()).map_or(0, Vec::len);
             obj.insert("interact_nodes".into(), json!(nodes));
+            obj.insert("guide_steps".into(), json!(crate::export_scenes::guide_steps(guide.as_ref())));
             let logic = plan.interact.as_ref().is_some_and(|v| v.get("logic").is_some());
             obj.insert("logic".into(), json!(logic));
             let physics = plan.interact.as_ref().is_some_and(|v| v.get("physics").is_some());
@@ -504,9 +508,9 @@ pub(crate) fn html_content(a: &ExportArgs, html: bool, doc: &doc::Doc) -> Result
         return Err(ApiError::new(Code::Usage, "--include 只用於 HTML 與 Bevy 匯出"));
     }
     match a.include.as_deref() {
-        None | Some("all") => Ok((true, Interactive { nodes: html, logic: html, physics: html && doc.physics_moves(), camera: html })),
+        None | Some("all") => Ok((true, Interactive { nodes: html, logic: html, physics: html && doc.physics_moves(), camera: html, guide: html })),
         Some("animation") => Ok((true, only)),
-        Some(x @ ("interact" | "logic" | "physics" | "camera")) if !a.clips.is_empty() || a.sequence => {
+        Some(x @ ("interact" | "logic" | "physics" | "camera" | "guide")) if !a.clips.is_empty() || a.sequence => {
             Err(ApiError::new(Code::Usage, format!("--include {x} 不含動畫，不能再指定段落")))
         }
         Some("interact") => Ok((false, Interactive { nodes: true, ..only })),
@@ -519,7 +523,9 @@ pub(crate) fn html_content(a: &ExportArgs, html: bool, doc: &doc::Doc) -> Result
             Err(ApiError::new(Code::Usage, "沒有鏡頭設定；先用 interact_camera_set 加上鏡頭"))
         }
         Some("camera") => Ok((false, Interactive { camera: true, ..only })),
-        Some(x) => Err(ApiError::new(Code::Usage, format!("不認得的內容「{x}」，可用：all、animation、interact、logic、physics、camera"))),
+        Some("guide") if doc.guide.is_empty() => Err(ApiError::new(Code::Usage, "沒有解說步驟；先用 guide_set 加上步驟")),
+        Some("guide") => Ok((false, Interactive { guide: true, ..only })),
+        Some(x) => Err(ApiError::new(Code::Usage, format!("不認得的內容「{x}」，可用：all、animation、interact、logic、physics、camera、guide"))),
     }
 }
 

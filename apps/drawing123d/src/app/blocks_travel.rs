@@ -72,7 +72,7 @@ impl App {
     }
 
     /// 這個場景的形狀都算好了；算不出來的不等。
-    fn travel_ready(&self) -> bool {
+    pub(super) fn travel_ready(&self) -> bool {
         let flats = self.session.doc.flatten(false);
         let mut waiting = flats.iter().map(|f| geom_key(&f.geom)).filter(|k| !self.meshes.contains_key(k)).peekable();
         waiting.peek().is_none() || !self.worker.is_busy() && waiting.all(|k| self.requested_meshes.contains(&k))

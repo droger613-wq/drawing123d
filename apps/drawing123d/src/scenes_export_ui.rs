@@ -24,6 +24,7 @@ impl AnimExportDialog {
             logic: self.logic == Some(true),
             physics: self.physics == Some(true),
             camera: self.camera == Some(true),
+            guide: self.guide == Some(true),
         }
     }
 }
@@ -31,7 +32,7 @@ impl AnimExportDialog {
 impl AnimCtrlCtx<'_> {
     /// 依場景範圍列出可以放的內容；任何一個場景有就列出來。
     pub(crate) fn fill_export_contents(&self, d: &mut AnimExportDialog) {
-        use ExportFocus::{All, Animation, Bevy, Camera, Interact, Logic, Physics};
+        use ExportFocus::{All, Animation, Bevy, Camera, Guide, Interact, Logic, Physics};
         let every = d.scenes == Some(true);
         let docs: Vec<Doc> = if every { self.doc().scene_docs().collect() } else { Vec::new() };
         let list: Vec<&Doc> = if every { docs.iter().collect() } else { vec![self.doc()] };
@@ -53,8 +54,10 @@ impl AnimCtrlCtx<'_> {
         d.physics = (html && (moves || d.physics_needed)).then_some(matches!(focus, All | Physics | Bevy) && moves);
         // 積木試玩會用到開場鏡頭，單獨匯出積木時也一起放
         d.camera = (html && any(&|doc| !doc.interact.camera.is_empty())).then_some(matches!(focus, All | Camera | Logic | Bevy));
+        let told = |doc: &Doc| doc.guide.steps.iter().any(|s| s.scene == doc.scenes().active());
+        d.guide = (html && d.bevy.is_none() && any(&told)).then_some(matches!(focus, All | Guide));
         // 剛加完節點時最後一個物件還選著，互動匯出預設不受選取影響
-        let still = [d.interact, d.logic, d.physics, d.camera].iter().all(|on| *on != Some(true));
+        let still = [d.interact, d.logic, d.physics, d.camera, d.guide].iter().all(|on| *on != Some(true));
         d.only_selected = (!every && !self.selection.is_empty()).then_some(d.bevy.is_none() && still);
     }
 
@@ -129,6 +132,10 @@ pub(crate) fn html_options_ui(ui: &mut Ui, i18n: &I18n, d: &mut AnimExportDialog
     if let Some(on) = &mut d.camera {
         ui.checkbox(on, i18n.t("dialog.anim_export.camera"))
             .on_hover_text(i18n.t("dialog.anim_export.camera_tip"));
+    }
+    if let Some(on) = &mut d.guide {
+        ui.checkbox(on, i18n.t("dialog.anim_export.guide"))
+            .on_hover_text(i18n.t("dialog.anim_export.guide_tip"));
     }
     if let Some(on) = &mut d.only_selected {
         ui.checkbox(on, i18n.t("dialog.anim_export.only_selected"));

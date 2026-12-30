@@ -411,6 +411,7 @@ pub(crate) enum AnimCtrlExit {
         style: ViewerStyle,
         bevy: Option<(geom::bevy_project::BevyPart, Option<geom::interact::PlayData>)>,
         plan: doc::anim_export::AnimExportPlan,
+        guide: Option<serde_json::Value>,
         msg: String,
     },
     SubmitScenesExport {

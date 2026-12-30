@@ -291,8 +291,11 @@ parts library, hole specs and custom materials are shared.
   (max 160 characters) and `secs` (0.5-600; omit to work it out from the text,
   clip and recorded move). Pass `id` to keep an existing step. `info` lists
   `guide` with `plays_secs` per step, `total_secs` and `missing` (`scene`,
-  `clip`, `mark` that were deleted since). The desktop and web apps show the
-  steps; exports do not include them yet.
+  `clip`, `mark` that were deleted since). The desktop and web apps edit and
+  play the steps. `export --out a.html` includes them and opens with the first
+  one; `--include guide` exports only the steps with the scenes, clips and
+  recorded moves they use, and `guide_steps` in the result is how many went in.
+  Bevy projects do not include them.
 
 ## Interaction nodes
 

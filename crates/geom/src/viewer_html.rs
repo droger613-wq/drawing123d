@@ -81,29 +81,41 @@ fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// 組成單檔 HTML。`clips` 依 GLB `animations` 的順序列出各段的附加資料
-/// （播放模式、原段長等；GLTFLoader 不讀 animation.extras，所以另外帶）。
-/// `interact` 是 [`crate::interact::viewer_setup`] 的結果，有值時可直接拖動物件；
-/// `camera` 是 [`crate::interact::CameraSetup::viewer`] 的結果。
-pub fn viewer_html(
-    glb: &[u8],
-    title: &str,
-    lang: ViewerLang,
-    style: ViewerStyle,
-    clips: &[Value],
-    interact: Option<&Value>,
-    camera: Option<&Value>,
-) -> String {
-    let config = json!({ "clips": clips, "interact": interact, "camera": camera });
+/// 模型以外的內容。
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ViewerParts<'a> {
+    /// 依 GLB `animations` 的順序列出各段的附加資料
+    /// （播放模式、原段長等；GLTFLoader 不讀 animation.extras，所以另外帶）。
+    pub clips: &'a [Value],
+    /// [`crate::interact::viewer_setup`] 的結果，有值時可直接拖動物件。
+    pub interact: Option<&'a Value>,
+    /// [`crate::interact::CameraSetup::viewer`] 的結果。
+    pub camera: Option<&'a Value>,
+    /// 解說步驟，由 `Doc::guide_viewer` 產生；有值時打開就從解說開始。
+    pub guide: Option<&'a Value>,
+}
+
+/// 組成單檔 HTML。
+pub fn viewer_html(glb: &[u8], title: &str, lang: ViewerLang, style: ViewerStyle, parts: ViewerParts<'_>) -> String {
+    let ViewerParts { clips, interact, camera, guide } = parts;
+    let config = json!({ "clips": clips, "interact": interact, "camera": camera, "guide": guide });
     let model = Embedded { id: "d123-glb", text: &crate::b64::encode(glb) };
     page(title, lang, style, config, model, has_physics(interact))
 }
 
-/// 同 [`viewer_html`]，放進好幾個場景，從第 `start` 個開始。
-pub fn viewer_html_scenes(title: &str, lang: ViewerLang, style: ViewerStyle, scenes: &[ViewerScene<'_>], start: usize) -> String {
+/// 同 [`viewer_html`]，放進好幾個場景，從第 `start` 個開始；`guide` 同 [`ViewerParts::guide`]。
+pub fn viewer_html_scenes(
+    title: &str,
+    lang: ViewerLang,
+    style: ViewerStyle,
+    scenes: &[ViewerScene<'_>],
+    start: usize,
+    guide: Option<&Value>,
+) -> String {
     let (list, parts) = pack(scenes);
     let physics = scenes.iter().any(|s| has_physics(s.interact));
-    page(title, lang, style, json!({ "scenes": list, "start": start }), Embedded { id: "d123-parts", text: &parts }, physics)
+    let config = json!({ "scenes": list, "start": start, "guide": guide });
+    page(title, lang, style, config, Embedded { id: "d123-parts", text: &parts }, physics)
 }
 
 fn has_physics(interact: Option<&Value>) -> bool {
@@ -172,7 +184,6 @@ const STYLE: &str = r#"html,body{margin:0;height:100%;overflow:hidden;font:14px 
 #d123-bar button:disabled,#d123-bar select:disabled{opacity:.5;cursor:default}
 #d123-time{flex:1;min-width:80px}
 #d123-time-label{font-variant-numeric:tabular-nums;min-width:110px;text-align:right}
-#d123-bar [hidden]{display:none}
 #d123-help[data-drag="1"]{font-size:13px;padding:5px 9px;border-radius:6px;background:#ffffffd9}
 .d123-title{font-weight:600;max-width:22%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #d123-help{position:absolute;left:12px;top:10px;font-size:12px;color:#5b6775;pointer-events:none}
@@ -190,6 +201,20 @@ const STYLE: &str = r#"html,body{margin:0;height:100%;overflow:hidden;font:14px 
 #d123-ask div{display:flex;gap:8px}
 #d123-ask input{flex:1;min-width:0;font:inherit;font-size:16px;padding:6px 10px;border:1px solid #c3ccd8;border-radius:6px}
 #d123-ask button{font:inherit;padding:6px 14px;border:0;border-radius:6px;background:#1a5fb4;color:#fff;cursor:pointer;white-space:nowrap}
+#d123-bar [hidden],[data-guide] #d123-bar,[data-guide] #d123-help,#d123-guide[hidden],#d123-guide-top[hidden],#d123-guide [hidden],#d123-mark[hidden]{display:none}
+#d123-guide{position:absolute;z-index:2;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(720px,calc(100% - 24px));box-sizing:border-box;padding:14px 18px;border-radius:14px;background:#0f2036ee;color:#fff;font-size:17px;line-height:1.5}
+#d123-guide p{margin:0 0 10px;white-space:pre-line;overflow-wrap:anywhere}
+#d123-guide-row{display:flex;gap:8px;align-items:center}
+#d123-guide-count{display:flex;gap:5px;margin-right:auto}
+#d123-guide-count i{width:9px;height:9px;border-radius:50%;background:#ffffff4d}
+#d123-guide-count .on{background:#fbbf24}
+#d123-guide button{min-height:44px;padding:0 16px;border:1px solid #ffffff70;border-radius:9px;background:none;color:#fff;font:inherit;font-size:16px;cursor:pointer}
+#d123-guide #d123-guide-next{background:#fff;color:#0f2036;border-color:#fff;font-weight:700}
+#d123-guide-top{position:absolute;z-index:2;right:12px;top:12px;display:flex;gap:6px}
+#d123-guide-top button{min-height:40px;padding:0 12px;border:1px solid #c9d5e2;border-radius:7px;background:#fff;color:#22313f;font:inherit;cursor:pointer}
+#d123-guide-top button[aria-pressed=true]{background:#c6e0fc;border-color:#5f97d6;font-weight:700}
+#d123-mark{position:absolute;transform:translate(-50%,calc(-100% - 12px));padding:4px 11px;border-radius:7px;background:#d95f02;color:#fff;font-weight:700;white-space:nowrap;pointer-events:none}
+#d123-mark::after{content:"";position:absolute;left:50%;top:100%;margin-left:-6px;border:6px solid transparent;border-top-color:#d95f02}
 #d123-curtain{position:absolute;inset:0;z-index:1;background:#000;opacity:0}
 #d123-msg{position:absolute;left:12px;top:46px;color:#b42318}
 @media (max-width:640px){.d123-title,#d123-help:not([data-drag="1"]){display:none}#d123-bar{gap:6px;padding:0 8px}#d123-time-label{min-width:0}#d123-bar[data-drag="1"] .d123-ctl{display:none}#d123-bar[data-drag="1"]>label{margin-right:auto}#d123-msg{top:66px}#d123-text{top:96px;font-size:19px}#d123-ask{top:176px}#d123-bar[data-many]:not([data-drag="1"]){height:auto;min-height:52px;flex-wrap:wrap;padding:8px}}
@@ -218,9 +243,7 @@ mod tests {
             "門 <A&B>",
             ViewerLang::ZhTw,
             ViewerStyle::Render,
-            &[json!({"d123_loop_mode": "once"})],
-            None,
-            None,
+            ViewerParts { clips: &[json!({"d123_loop_mode": "once"})], ..Default::default() },
         );
         assert!(html.starts_with("<!DOCTYPE html>"));
         assert!(html.contains("<html lang=\"zh-TW\">"));
@@ -237,7 +260,7 @@ mod tests {
         assert_eq!(ViewerLang::from_code("en-US"), ViewerLang::En);
         assert_eq!(ViewerLang::from_code("zh-TW"), ViewerLang::ZhTw);
         assert!(html.contains("\"style\":\"render\""));
-        let normal = viewer_html(&glb, "門", ViewerLang::ZhTw, ViewerStyle::Normal, &[], Some(&json!({"version": 1})), None);
+        let normal = viewer_html(&glb, "門", ViewerLang::ZhTw, ViewerStyle::Normal, ViewerParts { interact: Some(&json!({"version": 1})), ..Default::default() });
         assert!(normal.contains("\"interact\":{\"version\":1}"));
         assert!(normal.contains("\"style\":\"normal\""));
         assert!(normal.contains("background:#f4f7fa"));
@@ -248,7 +271,10 @@ mod tests {
 
     #[test]
     fn the_physics_engine_is_included_only_when_used() {
-        let make = |interact: Value| viewer_html(b"glTF", "t", ViewerLang::En, ViewerStyle::Render, &[], Some(&interact), None);
+        let make = |interact: Value| {
+            let parts = ViewerParts { interact: Some(&interact), ..Default::default() };
+            viewer_html(b"glTF", "t", ViewerLang::En, ViewerStyle::Render, parts)
+        };
         let plain = make(json!({"version": 1}));
         assert!(!plain.contains("id=\"d123-physics\"") && !plain.contains("Dimforge"));
         let physics = make(json!({"version": 1, "physics": {}}));

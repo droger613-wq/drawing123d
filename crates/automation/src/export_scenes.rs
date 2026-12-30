@@ -5,7 +5,7 @@ use crate::export::html_content;
 use crate::physics::viewer::attach_physics;
 use crate::{Api, ApiError, ApiResult, Code, project};
 use doc::Doc;
-use doc::anim_export::Interactive;
+use doc::anim_export::{AnimExportPlan, Interactive};
 use doc::scenes_export::{ScenePlan, ScenesChoice, ScenesPlan};
 use drawing123d_engine::anim_export::{HtmlOpts, scene_export};
 use drawing123d_engine::scenes_html::{HtmlScene, HtmlScenes};
@@ -18,7 +18,7 @@ use std::path::Path;
 /// 規劃 → 要寫進 HTML 的內容。凹的物件要拆解，可能要幾秒。
 pub fn html_scenes<K: GeometryKernel>(kernel: &mut K, plan: ScenesPlan) -> Result<HtmlScenes, ApiError> {
     let list = plan.scenes.into_iter().map(|s| html_scene(kernel, s)).collect::<Result<Vec<_>, _>>()?;
-    Ok(HtmlScenes { list, start: plan.start })
+    Ok(HtmlScenes { list, start: plan.start, guide: plan.guide })
 }
 
 fn html_scene<K: GeometryKernel>(kernel: &mut K, scene: ScenePlan) -> Result<HtmlScene, ApiError> {
@@ -42,7 +42,7 @@ fn html_scene<K: GeometryKernel>(kernel: &mut K, scene: ScenePlan) -> Result<Htm
 /// 只有場景的 HTML 設定；其他欄位是單一場景用的。
 pub fn scenes_opts(title: String, lang: ViewerLang, style: ViewerStyle, scenes: HtmlScenes) -> HtmlOpts {
     let scenes = Some(scenes);
-    HtmlOpts { title, lang, style, clips: Vec::new(), interact: None, camera: None, faces: Vec::new(), bevy: None, scenes }
+    HtmlOpts { title, lang, style, clips: Vec::new(), interact: None, camera: None, guide: None, faces: Vec::new(), bevy: None, scenes }
 }
 
 /// 還沒取名的場景在檔案裡叫什麼。
@@ -97,6 +97,7 @@ impl Api {
         let scenes = html_scenes(&mut self.kernel, plan)?;
         let list: Vec<Value> = scenes.list.iter().map(scene_report).collect();
         let start = scenes.list[scenes.start].id.clone();
+        let guide = scenes.guide.clone();
         let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Drawing123D").to_owned();
         let html = scenes_opts(title, lang, style, scenes);
         let bytes = scene_export(&mut self.kernel, &[], &[], &[], linear, Some(&html)).map_err(|e| ApiError::new(Code::Kernel, e))?;
@@ -107,6 +108,7 @@ impl Api {
             "bytes": bytes.len(),
             "unit": "m",
             "scenes": list,
+            "guide_steps": guide_steps(guide.as_ref()),
             "start": start,
             "empty_scenes": empty,
             "diagnostics": diags,
@@ -115,6 +117,28 @@ impl Api {
             "style": style.code(),
         }))
     }
+}
+
+/// 只匯出目前的場景時要不要放解說；Bevy 專案還沒有解說。
+pub(crate) fn with_guide(a: &ExportArgs, content: Interactive, bevy: bool) -> Result<bool, ApiError> {
+    if bevy && a.include.as_deref() == Some("guide") {
+        return Err(ApiError::new(Code::Usage, "Bevy 專案還不能放解說；請匯出 .html"));
+    }
+    Ok(content.guide && !bevy)
+}
+
+/// 目前場景的解說步驟。
+pub(crate) fn current_guide(a: &ExportArgs, content: Interactive, doc: &Doc, plan: &AnimExportPlan) -> Result<Option<Value>, ApiError> {
+    let guide = if content.guide { doc.guide_viewer(&[(doc.scenes().active(), plan)]) } else { None };
+    if guide.is_none() && a.include.as_deref() == Some("guide") {
+        return Err(ApiError::new(Code::Usage, "目前的場景沒有解說步驟；不要加 --scenes current 就會放進全部場景"));
+    }
+    Ok(guide)
+}
+
+/// 放進檔案的解說有幾步。
+pub(crate) fn guide_steps(guide: Option<&Value>) -> usize {
+    guide.and_then(|g| g["steps"].as_array()).map_or(0, Vec::len)
 }
 
 fn scene_report(s: &HtmlScene) -> Value {

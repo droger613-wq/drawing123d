@@ -9,6 +9,7 @@
 - 互動積木：設定的 `interact.logic` 有值時開啟就執行（`src/play.js`），執行程式是 `crates/logic-run/assets/runtime.js`，和桌面版同一份；段落選單的項目改成「互動」，「回到原位」改成「重新開始」。改了執行程式要重新打包。
 - 觸發區：`src/zones.js` 每一格看物件有沒有走進或離開 `interact.places` 的範圍，和桌面版 `crates/play/src/zones.rs` 相同。
 - 多個場景：設定的 `scenes` 有值時每個場景各有一份設定，`start` 是開場的編號。模型切成小段放在 `d123-parts`（一行一段），相同的段落只放一次，`parts` 是要接起來的行號（`crates/geom/src/viewer_scenes.rs`、`src/embedded.js`）。`src/viewer.js` 是共用的畫布與切換，`src/stage.js` 是一個場景，換場景時整個丟掉重做；監聽都綁在它的 `AbortSignal`，新加的監聽也要這樣做。物件從入口出現在 `src/arrive.js`，和 `geom::interact::arrive`、`Doc::arrive` 結果要一致。
+- 解說：設定的 `guide` 有值時打開就從第一步開始。`src/guide_run.js` 是計時（和桌面版 `apps/drawing123d/src/interact/guide_watch.rs` 相同），`src/guide_step.js` 是一步的鏡頭、動畫與標示，`src/guide.js` 是畫面上的說明與按鈕。
 - 即時物理：設定的 `interact.physics` 有值時，HTML 另外帶 `crates/geom/assets/glb_physics.js`（`src/physics.js` 加 rapier.js 0.21.0，約 237 KB）與 `glb_physics.wasm.gz`（引擎本體，約 1.2 MB），共約 1.8 MB；沒用到物理的檔案不變。用跨裝置結果一致的版本（`@dimforge/rapier3d-deterministic-compat`）；它是單精度，桌面是雙精度，翻滾後停下的位置會略有不同。碰撞形狀由桌面先拆好。`src/physics.js` 對應 `crates/sim/src/physics/live.rs` 與 `apps/drawing123d/src/blocks/physics.rs`，改一邊要一起改另一邊。
 - 介面語言：zh-TW、en，由匯出時的設定寫進 HTML。
 
@@ -24,7 +25,7 @@ npm run build
 
 ## 驗證
 
-互動節點的計算要和 Rust 版一致：`node test/interact.mjs` 與 `geom` 的測試讀同一份 `test/interact-cases.json`。算法有意改動時加 `--write` 重寫案例，再跑 Rust 測試。`node test/logic.mjs` 與 `logic-run` 的測試同樣共用 `crates/logic-run/tests/cases.json`。`node test/follow.mjs` 與 `geom` 共用 `test/follow-cases.json`（跟隨鏡頭與搖桿方向）。`node test/camera.mjs` 檢查開場鏡頭、鎖定、積木移動鏡頭與播放錄製，視角換算的數字和 `geom` 的測試相同。`node test/arrive.mjs` 檢查從入口出現後物件、節點與物理接頭的位置。`node test/physics.mjs` 檢查即時物理，情境對應桌面版的測試，並確認打包好的引擎載得起來。
+互動節點的計算要和 Rust 版一致：`node test/interact.mjs` 與 `geom` 的測試讀同一份 `test/interact-cases.json`。算法有意改動時加 `--write` 重寫案例，再跑 Rust 測試。`node test/logic.mjs` 與 `logic-run` 的測試同樣共用 `crates/logic-run/tests/cases.json`。`node test/follow.mjs` 與 `geom` 共用 `test/follow-cases.json`（跟隨鏡頭與搖桿方向）。`node test/camera.mjs` 檢查開場鏡頭、鎖定、積木移動鏡頭與播放錄製，視角換算的數字和 `geom` 的測試相同。`node test/arrive.mjs` 檢查從入口出現後物件、節點與物理接頭的位置。`node test/guide.mjs` 檢查解說的計時、鏡頭與動畫。`node test/physics.mjs` 檢查即時物理，情境對應桌面版的測試，並確認打包好的引擎載得起來。
 
 `test/check.mjs` 用 Node 加 three.js 載入 GLB，比對各段在指定時間的世界姿態：
 

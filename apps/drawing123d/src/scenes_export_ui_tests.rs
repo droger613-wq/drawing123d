@@ -50,3 +50,30 @@ fn the_choice_of_scenes_decides_what_is_offered() {
     assert_eq!((d.clips.len(), d.only_selected), (0, Some(true)));
     assert_eq!(dialog(&mut App::new(), true, ExportFocus::All).scenes, None, "只有一個場景就不問");
 }
+
+#[test]
+fn the_guide_is_offered_with_its_scenes() {
+    let dir = std::env::temp_dir().join(format!("d123-guide-export-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut app = house();
+    assert_eq!(dialog(&mut app, true, ExportFocus::All).guide, None, "沒有步驟就不列");
+    let first = app.doc().scenes().list()[0].id.clone();
+    let step = geom::guide::GuideStep { id: "a".into(), scene: first, text: "看外觀".into(), ..Default::default() };
+    app.exec(Command::SetGuide { guide: geom::guide::Guide { steps: vec![step] } });
+    for (focus, on) in [(ExportFocus::All, true), (ExportFocus::Guide, true), (ExportFocus::Logic, false)] {
+        assert_eq!(dialog(&mut app, true, focus).guide, Some(on));
+    }
+    assert_eq!(dialog(&mut app, true, ExportFocus::Bevy).guide, None);
+    let mut d = dialog(&mut app, true, ExportFocus::Guide);
+    assert_eq!((d.scenes, d.clips[0].2), (Some(true), false));
+    // 目前的場景沒有步驟
+    d.scenes = Some(false);
+    app.with_anim_ctrl_ctx(|ctx| ctx.fill_export_contents(&mut d));
+    assert_eq!(d.guide, None);
+    let d = dialog(&mut app, true, ExportFocus::Guide);
+    app.run_anim_export(AnimExportDialog { path: Some(dir.join("guide.html")), ..d });
+    wait_export(&mut app);
+    let html = std::fs::read_to_string(dir.join("guide.html")).unwrap();
+    assert!(html.contains("看外觀") && !html.contains("\"name\":\"二樓\""), "沒用到的場景不放");
+    let _ = std::fs::remove_dir_all(&dir);
+}

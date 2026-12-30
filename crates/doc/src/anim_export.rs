@@ -26,6 +26,8 @@ pub struct Interactive {
     pub physics: bool,
     /// 開場鏡頭與轉動、縮放的限制。
     pub camera: bool,
+    /// 解說步驟，會一起帶上它播放的動畫。
+    pub guide: bool,
 }
 
 /// 匯出規劃。
@@ -105,10 +107,12 @@ impl Doc {
         }
         let asked = clips.len();
         let logic = if content.logic { self.logic_setup() } else { None };
-        if logic.is_some() {
-            let used = self.logic_uses(&FieldKind::Clip);
-            let more = used.iter().filter_map(|id| self.anim_clip(id)).filter(|c| !clip_ids.contains(&c.id));
-            clips.extend(more.filter(|c| !clip_ids.contains(&c.name)));
+        let used = if logic.is_some() { self.logic_uses(&FieldKind::Clip) } else { Vec::new() };
+        let told = self.guide_clips().filter(|_| content.guide);
+        for clip in used.iter().filter_map(|id| self.anim_clip(id)).chain(told) {
+            if !clips.iter().any(|c| c.id == clip.id) {
+                clips.push(clip);
+            }
         }
         let nodes_too = content.nodes || logic.is_some();
         let physics = content.physics || (logic.is_some() && self.logic_uses_physics());
@@ -268,7 +272,7 @@ impl Doc {
                     "d123_source_length": baked.source_length,
                     "d123_length": baked.length,
                     "d123_export_repeats": baked.export_repeats,
-                    // 只給積木播放，不列在段落選單
+                    // 只給積木或解說播放，不列在段落選單
                     "d123_logic_only": n >= asked,
                 }),
             });

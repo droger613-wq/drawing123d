@@ -20,6 +20,7 @@ mod places;
 mod scenes;
 pub mod scenes_export;
 mod guide;
+mod guide_export;
 mod serde_io;
 mod thread;
 mod world_axes;

@@ -4,6 +4,7 @@
 
 use super::scenes_ui::scene_name;
 use super::state::App;
+use crate::anim_export_ui::ExportFocus;
 use crate::interact::camera_panel::NARROW;
 use crate::interact::camera_rig::Run;
 use crate::interact::guide_panel::{GuideCtx, GuideExit};
@@ -37,12 +38,17 @@ impl App {
         if self.guide_running() {
             self.shots.rig.run = None;
         }
-        if let Some((id, text)) = self.guide.text.take() {
-            self.guide_change(&id, |s| s.text = text.trim().to_owned());
-        }
+        self.guide_keep_text();
         self.guide = Default::default();
         if self.anim.solo {
             self.anim.home();
+        }
+    }
+
+    /// 打到一半的說明寫進步驟。
+    pub(super) fn guide_keep_text(&mut self) {
+        if let Some((id, text)) = self.guide.text.take() {
+            self.guide_change(&id, |s| s.text = text.trim().to_owned());
         }
     }
 
@@ -62,7 +68,7 @@ impl App {
         saved.or_else(|| doc.guide.step(id).filter(|_| self.guide.open)?.view.as_ref())
     }
 
-    fn guide_blocked(&self) -> Option<&'static str> {
+    pub(super) fn guide_blocked(&self) -> Option<&'static str> {
         self.scene_blocked().or(self.interact.busy().then_some("err.interact.tool_busy"))
     }
 
@@ -114,7 +120,7 @@ impl App {
 
     /// 底部面板；要在停靠面板之前加入，才會跨整個寬度。
     pub(super) fn guide_panel_ui(&mut self, ui: &mut egui::Ui) {
-        if !self.guide.open {
+        if !self.guide.open || self.watching() {
             return;
         }
         // 手機上留一半以上給 3D 畫面
@@ -171,6 +177,8 @@ impl App {
             }
             GuideExit::StopRecord => self.rig_stop(ctx),
             GuideExit::Home => self.anim.home(),
+            GuideExit::Watch => self.watch_start(),
+            GuideExit::ExportHtml => self.open_anim_export_for(true, None, ExportFocus::Guide),
         }
     }
 
@@ -234,7 +242,7 @@ impl App {
     }
 
     /// 播這一步的動畫；沒有動畫時停在同場景前面幾步播完的樣子。
-    fn guide_pose(&mut self, step: &GuideStep) {
+    pub(super) fn guide_pose(&mut self, step: &GuideStep) {
         let doc = &self.session.doc;
         let steps = &doc.guide.steps;
         let i = steps.iter().position(|s| s.id == step.id).unwrap_or_default();

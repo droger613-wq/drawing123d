@@ -424,6 +424,7 @@ impl App {
                     style,
                     bevy,
                     plan,
+                    guide,
                     msg,
                 } => {
                     let kind = if bevy.is_some() {
@@ -459,6 +460,7 @@ impl App {
                         interact: plan.interact,
                         faces: plan.faces,
                         camera: plan.camera,
+                        guide,
                         bevy,
                         scenes: None,
                     });

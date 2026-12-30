@@ -375,7 +375,7 @@ mod tests {
         let mut doc = Doc::default();
         let g = Geom::Prim { kind: PrimKind::Box, params: PrimKind::Box.default_params() };
         let id = doc.add_solid(g, Transform::default(), "門", None);
-        let all = Interactive { nodes: true, logic: true, camera: true, physics: false };
+        let all = Interactive { nodes: true, logic: true, camera: true, ..Default::default() };
         assert!(doc.play_data(all).is_none(), "沒有會動的東西");
         let mut node = InteractNode::new("node_1", AnimTarget::node(&id));
         node.dofs = Preset::Hinge.dofs();
