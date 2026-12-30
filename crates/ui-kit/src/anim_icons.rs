@@ -174,7 +174,18 @@ const GUIDE: &[Mark] = &[
     Disc((17., 19.5), 1.3, BLUE),
 ];
 
+/// 「人物」：抬起一隻手的人。
+const FIGURE: &[Mark] = &[
+    Disc((12., 5.), 2.8, Color32::from_rgb(243, 180, 60)),
+    Line(&[(12., 8.5), (12., 15.)]),
+    Line(&[(6., 14.), (12., 10.), (17., 9.), (19.5, 4.5)]),
+    Line(&[(7.5, 21.), (12., 15.), (16.5, 21.)]),
+    Disc((12., 10.), 1.3, BLUE),
+    Disc((12., 15.), 1.3, BLUE),
+];
+
 const ICONS: &[(&str, &[Mark])] = &[
+    ("figure", FIGURE),
     ("guide", GUIDE),
     ("camera", CAMERA),
     ("scenes", SCENES),

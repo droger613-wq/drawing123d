@@ -51,6 +51,7 @@ impl App {
         } else {
             self.interact.open = true;
             self.places.open = false;
+            self.figures.open = false;
         }
     }
 

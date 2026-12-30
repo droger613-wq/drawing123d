@@ -137,7 +137,9 @@ pub fn run_batch(
     // Undo、不標 dirty，免得使用者按 Ctrl+Z 退到一個一模一樣的狀態。
     let changed = serde_json::to_string(&pre_data).ok()
         != serde_json::to_string(&scratch.doc.to_data()).ok()
-        || pre_data.scenes != *scratch.doc.scenes();
+        || pre_data.scenes != *scratch.doc.scenes()
+        // 骨架不寫進復原紀錄的文字
+        || pre_data.rigs != scratch.doc.rigs;
 
     let mut info = crate::info::info_json(&scratch.doc, "in-memory");
     if let Some(map) = info.as_object_mut() {

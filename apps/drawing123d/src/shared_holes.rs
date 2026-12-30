@@ -853,6 +853,7 @@ mod tests {
                     hole("h1", "sh1", [1.0, 0.0, 0.0], None),
                     hole("h2", "other", [2.0, 0.0, 0.0], None),
                 ],
+                skin: None,
             }),
             SceneNode::Instance(InstanceNode {
                 id: "i1".into(),

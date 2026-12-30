@@ -1,0 +1,141 @@
+//! 「人物」面板：目前場景有哪些人物，以及每個人物的動作清單。
+
+use super::WIDTH;
+use super::camera_panel::NARROW;
+use doc::{Doc, Figure};
+use eframe::egui::{self, Align2, Button, RichText, TextEdit, Ui, vec2};
+use geom::figure::Rig;
+use i18n::I18n;
+use ui_kit::LIGHT_CAD;
+
+/// 手指按得到的高度。
+const TOUCH: f32 = 32.0;
+
+#[derive(Default)]
+pub(crate) struct FigureState {
+    pub(crate) open: bool,
+    /// 改名中的（人物, 動作）與輸入內容。
+    name: Option<((String, String), String)>,
+}
+
+pub(crate) enum FigureExit {
+    Import,
+    /// 在 3D 畫面選取這個人物。
+    Select(String),
+    SetRig(Rig),
+}
+
+pub(crate) struct FigureCtx<'a> {
+    pub(crate) state: &'a mut FigureState,
+    pub(crate) doc: &'a Doc,
+    pub(crate) i18n: &'a I18n,
+    /// 3D 畫面選取的物件；選到的人物展開。
+    pub(crate) selected: Option<&'a str>,
+    /// 不能改的原因（翻譯 key）。
+    pub(crate) blocked: Option<&'static str>,
+    pub(crate) exits: &'a mut Vec<FigureExit>,
+}
+
+impl FigureCtx<'_> {
+    fn hint(&self, ui: &mut Ui, key: &str) {
+        ui.label(RichText::new(self.i18n.t(key)).color(LIGHT_CAD.muted).size(12.0));
+    }
+
+    pub(crate) fn window_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        let mut open = true;
+        // 手機上放在下方，看得到上半部的畫面
+        let phone = stage.width() < NARROW;
+        let (pivot, at) = if phone {
+            (Align2::LEFT_BOTTOM, stage.left_bottom() + vec2(8.0, -8.0))
+        } else {
+            (Align2::LEFT_TOP, stage.left_top() + vec2(14.0, 14.0))
+        };
+        let height = if phone { stage.height() * 0.45 } else { (stage.height() - 120.0).max(200.0) };
+        egui::Window::new(self.i18n.t("panel.figure.title"))
+            .id(egui::Id::unique("figure_window"))
+            .open(&mut open)
+            .pivot(pivot)
+            .default_pos(at)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.set_width(WIDTH.min(stage.width() - 40.0));
+                egui::ScrollArea::vertical().id_salt("figures").max_height(height).show(ui, |ui| self.body_ui(ui));
+            });
+        self.state.open = open;
+    }
+
+    fn body_ui(&mut self, ui: &mut Ui) {
+        let free = self.blocked.is_none();
+        let import = Button::new(self.i18n.t("panel.figure.import")).min_size(vec2(0.0, TOUCH));
+        if ui.add_enabled(free, import).on_hover_text(self.i18n.t("panel.figure.import_tip")).clicked() {
+            self.exits.push(FigureExit::Import);
+        }
+        let doc = self.doc;
+        let figures = doc.figures();
+        let hint = if figures.is_empty() { "panel.figure.empty" } else { "panel.figure.hint" };
+        self.hint(ui, self.blocked.unwrap_or(hint));
+        for f in figures {
+            ui.separator();
+            ui.push_id(&f.node.id, |ui| self.figure_ui(ui, f, free));
+        }
+    }
+
+    fn figure_ui(&mut self, ui: &mut Ui, f: Figure, free: bool) {
+        let on = self.selected == Some(f.node.id.as_str());
+        let row = Button::selectable(on, f.node.name.as_str()).min_size(vec2(ui.available_width(), TOUCH));
+        if ui.add_enabled(free, row).clicked() && !on {
+            self.exits.push(FigureExit::Select(f.node.id.clone()));
+        }
+        let (bones, motions) = (f.rig.bones.len().to_string(), f.rig.motions.len().to_string());
+        let text = self.i18n.t_args("panel.figure.counts", &[("bones", &bones), ("motions", &motions)]);
+        ui.label(RichText::new(text).color(LIGHT_CAD.muted).size(12.0));
+        if on && free {
+            self.motions_ui(ui, f);
+        }
+    }
+
+    fn motions_ui(&mut self, ui: &mut Ui, f: Figure) {
+        for (at, m) in f.rig.motions.iter().enumerate() {
+            let mut change = None;
+            ui.push_id(&m.id, |ui| {
+                ui.horizontal(|ui| {
+                    if let Some(name) = self.name_ui(ui, (&f.node.id, &m.id), &m.name) {
+                        change = Some(Some(name));
+                    }
+                    let secs = format!("{:.1}", m.secs);
+                    ui.label(self.i18n.t_args("panel.figure.secs", &[("n", &secs)]));
+                    let delete = Button::new(self.i18n.t("panel.figure.delete")).min_size(vec2(0.0, TOUCH));
+                    if ui.add(delete).clicked() {
+                        change = Some(None);
+                    }
+                });
+            });
+            let Some(change) = change else { continue };
+            let mut rig = f.rig.clone();
+            match change {
+                Some(name) => rig.motions[at].name = name,
+                None => {
+                    rig.motions.remove(at);
+                }
+            }
+            self.exits.push(FigureExit::SetRig(rig));
+        }
+    }
+
+    /// 動作名稱；改好離開時回傳新的。
+    fn name_ui(&mut self, ui: &mut Ui, key: (&str, &str), name: &str) -> Option<String> {
+        let typing = self.state.name.as_ref().filter(|((f, m), _)| (f.as_str(), m.as_str()) == key);
+        let mut text = typing.map_or_else(|| name.to_owned(), |n| n.1.clone());
+        let r = ui.add(TextEdit::singleline(&mut text).desired_width(150.0).min_size(vec2(0.0, TOUCH)));
+        if r.has_focus() {
+            self.state.name = Some(((key.0.to_owned(), key.1.to_owned()), text));
+            return None;
+        }
+        if !r.lost_focus() {
+            return None;
+        }
+        self.state.name = None;
+        let cancelled = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        Some(text.trim().to_owned()).filter(|t| !cancelled && !t.is_empty() && t != name)
+    }
+}

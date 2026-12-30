@@ -93,6 +93,9 @@ pub struct SolidNode {
     /// 外型引用零件庫的共用孔定義，改定義全部一起重挖。舊檔沒有此欄位時為空。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shared_holes: Vec<SharedHoleFeature>,
+    /// 在人物裡怎麼跟著骨架動（骨架在群組的 `rig`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<geom::figure::Skin>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -105,6 +108,9 @@ pub struct GroupNode {
     pub children: Vec<SceneNode>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// 有值的群組是人物，指向 `Doc::rigs`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rig: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -503,6 +509,7 @@ impl Doc {
             hidden: false,
             holes: Vec::new(),
             shared_holes: Vec::new(),
+            skin: None,
         }));
         id
     }

@@ -110,6 +110,9 @@ impl Session {
                 if import.items.is_empty() {
                     return Err("GLB 裡沒有可匯入的物件".into());
                 }
+                if let Some(rig) = &import.rig {
+                    rig.validate()?;
+                }
                 self.history.push(&self.doc.to_data());
                 let format = if import.source_format.is_empty() { "GLB" } else { import.source_format };
                 let mat_ids = self.import_glb_materials(&import);
@@ -136,6 +139,7 @@ impl Session {
                     }
                     if let Some(SceneNode::Solid(solid)) = self.doc.find_mut(&id) {
                         solid.name = name;
+                        solid.skin = item.skin;
                         if let Some(mi) = item.material {
                             if let Some(cm_id) = mat_ids.get(mi) {
                                 solid.mat = Some(MaterialSpec {
@@ -148,13 +152,16 @@ impl Session {
                     }
                     ids.push(id);
                 }
-                self.selection = ids;
-                self.dirty = true;
                 let warn = if import.warnings.is_empty() {
                     String::new()
                 } else {
                     format!("；{}", import.warnings.join("；"))
                 };
+                if let Some(rig) = import.rig {
+                    return self.figure_from_import(&ids, rig, &warn);
+                }
+                self.selection = ids;
+                self.dirty = true;
                 Ok(format!(
                     "已匯入 {format}（{count} 個物件、{} 個材質）。這是網格不是實體：要布林運算或匯出 STEP，請按「修改」→「網格轉實體」{warn}",
                     mat_ids.len()

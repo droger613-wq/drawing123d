@@ -501,6 +501,8 @@ pub enum Op {
         steps: Vec<super::guide::StepSpec>,
         music: Option<super::guide_sound::MusicSpec>,
     },
+    /// 只留下列出的人物動作，依這個順序。
+    FigureMotionsSet { id: String, motions: Vec<super::figure::MotionSpec> },
     /// 把物件移到節點自由度的指定值。
     InteractPoseApply { id: String, values: std::collections::BTreeMap<String, f64> },
     /// 新增場景並切過去，`created` 帶場景 id；給 `copy_id` 就複製那個場景。

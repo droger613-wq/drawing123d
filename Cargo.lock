@@ -2335,6 +2335,7 @@ dependencies = [
 name = "geom"
 version = "0.51.2"
 dependencies = [
+ "glam 0.34.3",
  "image",
  "miniz_oxide 0.8.9",
  "openskp",

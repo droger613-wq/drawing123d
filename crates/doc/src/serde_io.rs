@@ -2,9 +2,11 @@
 //! Undo/Redo 的 History。格式演進只動這裡。
 use crate::annot::Annotation;
 use crate::scenes::{SceneSet, check_interact};
+use geom::figure::Rig;
 use geom::{CustomMaterial, LengthUnit, StoredTexture};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use crate::{new_id, HoleFeature, SharedHoleFeature, HoleSpec, PartLibrary, SceneNode, ExplodeOverride, EXPLODE_PERCENT_MAX, Doc, is_zero, ID_SEQ, NODE_AUTO_KEYS};
 
@@ -214,6 +216,9 @@ pub struct DocData {
     /// 場景清單與沒在編輯的場景。檔案裡放在 `ProjectFile::scenes`，復原紀錄另外共用一份。
     #[serde(skip)]
     pub scenes: SceneSet,
+    /// 人物的骨架與動作，跨場景（見 figure.rs）。檔案裡放在 `ProjectFile::rigs`，復原紀錄另外共用一份。
+    #[serde(skip)]
+    pub rigs: Vec<Arc<Rig>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -228,6 +233,9 @@ pub struct ProjectFile {
     /// 多個場景時的清單與其他場景（版本 17）；只有一個沒取名的場景時不寫入。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scenes: Option<SceneSet>,
+    /// 人物的骨架與動作（版本 19）；沒有人物時不寫入。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rigs: Vec<Arc<Rig>>,
 }
 
 
@@ -250,6 +258,7 @@ impl Doc {
             links: self.links.clone(),
             guide: self.guide.clone(),
             scenes: self.scenes.clone(),
+            rigs: self.rigs.clone(),
         }
     }
 
@@ -286,6 +295,8 @@ impl Doc {
         self.physics = data.physics;
         self.interact = data.interact;
         self.guide = data.guide;
+        self.rigs = data.rigs;
+        self.rigs.iter().for_each(|r| reserve_id(&r.id));
         self.scenes = data.scenes.repaired();
         self.links = data.links;
         self.reserve_scene_ids();
@@ -450,6 +461,7 @@ impl Doc {
         let custom_data = !used_materials.is_empty()
             || !used_textures.is_empty()
             || self.nodes_need_custom_material_format();
+        // 版本 19 才認得人物的骨架與動作：舊版讀到會忽略、存回就遺失。
         // 版本 18 才認得解說步驟：舊版讀到會忽略、存回就遺失。
         // 版本 17 才認得多個場景與入口、觸發區：0.51.2 讀到只剩正在編輯的場景、存回就遺失其他的。
         // 版本 16 才認得錄下的鏡頭移動與傾斜：0.50.2 讀到會忽略、存回就遺失。
@@ -467,7 +479,10 @@ impl Doc {
                 .any(|a| matches!(a.kind, geom::anim::ActionKind::Sampled { .. }))
         });
         let scenes = (!self.scenes.is_plain()).then(|| self.scenes.clone());
-        let version = if !self.guide.is_empty() {
+        let rigs = self.used_rigs();
+        let version = if !rigs.is_empty() {
+            19
+        } else if !self.guide.is_empty() {
             18
         } else if scenes.is_some() || !self.interact.places.is_empty() {
             17
@@ -515,6 +530,7 @@ impl Doc {
                 ..self.to_data()
             },
             scenes,
+            rigs,
         };
         serde_json::to_string(&proj).map_err(|e| format!("專案檔序列化失敗：{e}"))
     }
@@ -525,7 +541,7 @@ impl Doc {
         if p.format != "Drawing123D" && p.format != "Design123" {
             return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
         }
-        if p.version > 18 {
+        if p.version > 19 {
             return Err("這個專案檔是較新版本建立的，無法開啟".into());
         }
         // 檔案內座標永遠是 mm（顯示單位存在 doc.display_unit）；
@@ -535,6 +551,8 @@ impl Doc {
         }
         check_interact(&p.doc.interact)?;
         p.doc.guide.validate()?;
+        crate::figure::check_rigs(&p.rigs)?;
+        p.doc.rigs = p.rigs;
         if let Some(scenes) = p.scenes {
             scenes.check()?;
             p.doc.scenes = scenes;
@@ -545,21 +563,22 @@ impl Doc {
 
 // Undo/Redo 用整份 Doc 快照而非操作反演：文件不大、正確性優先；
 // Command 執行前 push 一份，復原就是換回快照。
-// 沒在編輯的場景以 `Arc` 共用，不轉成文字，步數多也不會隨場景數變大。
+// 沒在編輯的場景與人物的骨架以 `Arc` 共用，不轉成文字，步數多也不會隨場景數變大。
 #[derive(Clone)]
 struct Step {
     doc: String,
     scenes: SceneSet,
+    rigs: Vec<Arc<Rig>>,
 }
 
 impl Step {
     fn of(data: &DocData) -> Option<Self> {
-        Some(Self { doc: serde_json::to_string(data).ok()?, scenes: data.scenes.clone() })
+        Some(Self { doc: serde_json::to_string(data).ok()?, scenes: data.scenes.clone(), rigs: data.rigs.clone() })
     }
 
     fn data(self) -> Option<DocData> {
         let data: DocData = serde_json::from_str(&self.doc).ok()?;
-        Some(DocData { scenes: self.scenes, ..data })
+        Some(DocData { scenes: self.scenes, rigs: self.rigs, ..data })
     }
 }
 

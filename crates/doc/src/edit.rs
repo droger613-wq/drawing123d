@@ -457,6 +457,7 @@ impl Doc {
             },
             children: members,
             hidden: false,
+            rig: None,
         });
         let pos = first_idx.min(self.nodes.len());
         self.nodes.insert(pos, g);
@@ -479,6 +480,11 @@ impl Doc {
         for (off, mut ch) in g.children.into_iter().enumerate() {
             let wm = gm * t_to_mat(ch.transform_mut());
             *ch.transform_mut() = mat_to_t(wm);
+            if let SceneNode::Solid(s) = &mut ch
+                && g.rig.is_some()
+            {
+                s.skin = None;
+            }
             kids_ids.push(ch.id().to_owned());
             self.nodes.insert(idx + off, ch);
         }
@@ -667,6 +673,7 @@ impl Doc {
                 hidden: false,
                 holes: Vec::new(),
                 shared_holes: Vec::new(),
+                skin: None,
             }),
         );
         sid

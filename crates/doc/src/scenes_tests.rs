@@ -83,7 +83,7 @@ fn broken_scene_lists_are_rejected() {
         |v| v["scenes"]["list"] = Value::Array(Vec::new()),
         |v| v["scenes"]["list"][0]["id"] = v["scenes"]["list"][1]["id"].clone(),
         |v| v["scenes"]["list"][0]["content"] = Value::Null,
-        |v| v["version"] = 19.into(),
+        |v| v["version"] = 20.into(),
     ];
     for edit in edits {
         let mut v = good.clone();

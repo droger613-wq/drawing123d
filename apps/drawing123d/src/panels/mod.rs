@@ -88,6 +88,7 @@ mod tests {
             hidden: false,
             holes: vec![],
             shared_holes: vec![],
+            skin: None,
         });
         assert_eq!(make_part_target(Some(&solid), false), Some("s1"));
         // 零件編輯中的實體不能再納入一次
@@ -101,6 +102,7 @@ mod tests {
             t: Transform::default(),
             children: vec![],
             hidden: false,
+            rig: None,
         });
         assert_eq!(
             make_part_target(Some(&group), false),
@@ -145,6 +147,7 @@ mod tests {
             hidden: false,
             holes: vec![],
             shared_holes: vec![],
+            skin: None,
         });
         assert!(is_mesh_node(Some(&mesh)), "STL 網格體要走下方情境功能表");
         assert!(!is_mesh_node(None));

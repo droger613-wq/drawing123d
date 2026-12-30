@@ -103,6 +103,7 @@ mod tests {
             hidden: false,
             holes: Vec::new(),
             shared_holes: Vec::new(),
+            skin: None,
         };
         Doc { nodes: vec![SceneNode::Solid(solid)], ..Doc::default() }
     }

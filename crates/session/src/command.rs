@@ -233,6 +233,10 @@ pub enum Command {
         places: geom::interact::Places,
         logic: Option<String>,
     },
+    /// 換掉人物的骨架與動作，單筆 Undo。
+    SetRig {
+        rig: geom::figure::Rig,
+    },
     /// 取代整份解說步驟，單筆 Undo。
     SetGuide {
         guide: geom::guide::Guide,
