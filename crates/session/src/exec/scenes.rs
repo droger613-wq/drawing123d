@@ -4,7 +4,12 @@ use crate::{Command, Session};
 impl Session {
     pub(crate) fn exec_scenes(&mut self, cmd: Command) -> Result<String, String> {
         match cmd {
-            Command::AddScene { name, copy_of } => self.scene_add(name.as_deref(), copy_of.as_deref()),
+            Command::AddScene { name, copy_of, share } => self.scene_add(name.as_deref(), copy_of.as_deref(), share),
+            Command::SetInScene { ids, scene, on } => self.set_in_scene(&ids, &scene, on),
+            Command::UnshareModels { ids } => {
+                let changed = self.scene_edit(|doc| Ok(doc.unshare_models(&ids)))?;
+                Ok(if changed { "已改成這個場景獨立的物件" } else { "物件沒有和其他場景共用" }.into())
+            }
             Command::DeleteScene { id } => {
                 let name = self.scene_label(&id);
                 self.scene_edit(|doc| doc.delete_scene(&id).map(|()| true))?;
@@ -58,8 +63,22 @@ impl Session {
         Ok(changed)
     }
 
-    fn scene_add(&mut self, name: Option<&str>, copy_of: Option<&str>) -> Result<String, String> {
-        self.scene_edit(|doc| doc.add_scene(name, copy_of).map(|_| true))?;
+    fn set_in_scene(&mut self, ids: &[String], scene: &str, on: bool) -> Result<String, String> {
+        let changed = self.scene_edit(|doc| match on {
+            true => doc.place_in_scene(ids, scene),
+            false => doc.remove_from_scene(ids, scene),
+        })?;
+        let label = self.scene_label(scene);
+        Ok(match (on, changed) {
+            (true, true) => format!("已放進場景「{label}」"),
+            (true, false) => format!("物件已經在場景「{label}」裡"),
+            (false, true) => format!("已從場景「{label}」移出"),
+            (false, false) => format!("場景「{label}」裡沒有這個物件"),
+        })
+    }
+
+    fn scene_add(&mut self, name: Option<&str>, copy_of: Option<&str>, share: bool) -> Result<String, String> {
+        self.scene_edit(|doc| doc.add_scene(name, copy_of, share).map(|_| true))?;
         let label = self.scene_label(self.doc.scenes().active());
         Ok(if copy_of.is_some() { format!("已複製場景「{label}」") } else { format!("已新增場景「{label}」") })
     }

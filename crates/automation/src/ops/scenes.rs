@@ -16,15 +16,30 @@ fn find(doc: &Doc, key: &str, field: &str) -> Result<String, ApiError> {
     })
 }
 
+/// 只收目前場景最上層的物件。
+fn check_ids(doc: &Doc, ids: &[String]) -> Result<(), ApiError> {
+    if !ids.is_empty() && ids.iter().all(|id| doc.get(id).is_some()) {
+        return Ok(());
+    }
+    Err(ApiError::new(Code::NotFound, "ids 要填目前場景最上層的物件")
+        .with_field("ids")
+        .with_hint("用 info 的 objects 查物件 id；群組裡的物件請填群組的 id"))
+}
+
 /// 場景操作轉成指令；不是場景操作時是 `None`。
 pub fn command(doc: &Doc, op: &Op) -> Option<Result<Command, ApiError>> {
     let scene = |key: &str| find(doc, key, "id");
     Some(match op {
-        Op::SceneAdd { name, copy_id } => copy_id
+        Op::SceneAdd { name, copy_id, share } => copy_id
             .as_deref()
             .map(|key| find(doc, key, "copy_id"))
             .transpose()
-            .map(|copy_of| Command::AddScene { name: name.clone(), copy_of }),
+            .map(|copy_of| Command::AddScene { name: name.clone(), copy_of, share: *share }),
+        Op::ScenePlace { ids, scene_id, remove } => find(doc, scene_id, "scene_id").and_then(|scene| {
+            check_ids(doc, ids)?;
+            Ok(Command::SetInScene { ids: ids.clone(), scene, on: !remove })
+        }),
+        Op::SceneUnshare { ids } => check_ids(doc, ids).map(|()| Command::UnshareModels { ids: ids.clone() }),
         Op::SceneDelete { id } => scene(id).map(|id| Command::DeleteScene { id }),
         Op::SceneRename { id, name } => scene(id).map(|id| Command::RenameScene { id, name: name.clone() }),
         Op::SceneMove { id, index } => scene(id).map(|id| Command::MoveScene { id, to: *index }),
@@ -32,6 +47,16 @@ pub fn command(doc: &Doc, op: &Op) -> Option<Result<Command, ApiError>> {
         Op::SceneSwitch { id } => scene(id).map(|id| Command::SwitchScene { id }),
         _ => return None,
     })
+}
+
+/// `info` 的一個物件；和其他場景共用模型時多一欄 `scenes`（出現在哪些場景）。
+pub fn object_json(doc: &Doc, n: &doc::SceneNode) -> Value {
+    let mut v = crate::info::node_json(n);
+    let ids = doc.model_scenes(n.id());
+    if ids.len() > 1 {
+        v["scenes"] = ids.iter().filter_map(|id| doc.scenes().get(id)).map(|s| json!(s.label())).collect();
+    }
+    v
 }
 
 /// `info` 的 `scenes`。`objects` 只列目前場景的物件，這裡列出每個場景有幾個。
@@ -93,6 +118,39 @@ mod tests {
         session.execute(Command::Undo).unwrap();
         assert_eq!(session.doc.scenes().list().len(), 1);
         assert!(session.doc.nodes.is_empty());
+    }
+
+    #[test]
+    fn 放進別的場景後改顏色會一起變而位置各自決定() {
+        let mut api = Api::new(Paths::unrestricted());
+        let mut session = Session::default();
+        let ops = [
+            cube("桌"),
+            json!({ "op": "scene_add", "name": "廚房", "as": "廚房" }),
+            json!({ "op": "scene_switch", "id": "場景 1" }),
+            json!({ "op": "scene_place", "ids": ["$桌"], "scene_id": "$廚房" }),
+            json!({ "op": "translate", "ids": ["$桌"], "delta": [50, 0, 0] }),
+            json!({ "op": "set_color", "ids": ["$桌"], "color": "#ff0000" }),
+        ];
+        let out = api.run_batch(&mut session, &ops, &BatchOptions::default()).unwrap();
+        assert_eq!(out["results"][5]["modified"].as_array().unwrap().len(), 1);
+        assert_eq!(out["info"]["objects"][0]["scenes"], json!(["場景 1", "廚房"]));
+        let id = out["aliases"]["桌"][0].clone();
+        let ops = [json!({ "op": "scene_switch", "id": "廚房" })];
+        let out = api.run_batch(&mut session, &ops, &BatchOptions::default()).unwrap();
+        let there = out["info"]["objects"][0].clone();
+        assert_eq!((&there["color"], &there["pos"][0]), (&json!("#ff0000"), &json!(0.0)));
+        let ops = [
+            json!({ "op": "scene_unshare", "ids": [id] }),
+            json!({ "op": "set_color", "ids": [id], "color": "#00ff00" }),
+            json!({ "op": "scene_switch", "id": "場景 1" }),
+        ];
+        let out = api.run_batch(&mut session, &ops, &BatchOptions::default()).unwrap();
+        assert_eq!(out["info"]["objects"][0]["color"], json!("#ff0000"));
+        assert!(out["info"]["objects"][0].get("scenes").is_none());
+        let ops = [json!({ "op": "scene_place", "ids": ["gone"], "scene_id": "廚房" })];
+        let err = api.run_batch(&mut session, &ops, &BatchOptions::default()).unwrap_err();
+        assert_eq!(err.field.as_deref(), Some("ids"));
     }
 
     #[test]

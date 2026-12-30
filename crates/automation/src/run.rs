@@ -393,6 +393,7 @@ pub(crate) fn diff(before: &Snapshot, after: &Snapshot) -> (Vec<String>, Vec<Str
         .collect();
     let removed: Vec<String> =
         before.order.iter().filter(|key| !after.map.contains_key(*key)).map(|key| key.1.clone()).collect();
+    let mut changed: HashSet<&String> = HashSet::new();
     let modified: Vec<String> = after
         .order
         .iter()
@@ -400,6 +401,8 @@ pub(crate) fn diff(before: &Snapshot, after: &Snapshot) -> (Vec<String>, Vec<Str
             (Some(b), Some(a)) => b != a,
             _ => false,
         })
+        // 共用模型在好幾個場景一起變，只回報一次
+        .filter(|key| changed.insert(&key.1))
         .map(|key| key.1.clone())
         .collect();
     (created, removed, modified)

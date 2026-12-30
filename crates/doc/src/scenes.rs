@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
+mod links;
+pub use links::ModelFrames;
+pub(crate) use links::Links;
+
 /// 還沒加過第二個場景時，唯一那個場景的 id。
 pub const MAIN_SCENE: &str = "main";
 /// 沒取過名字的場景顯示的名稱。
@@ -34,6 +38,9 @@ pub struct SceneContent {
     pub physics: geom::physics::PhysicsSetup,
     #[serde(skip_serializing_if = "geom::interact::InteractSetup::is_empty")]
     pub interact: geom::interact::InteractSetup,
+    /// 和其他場景共用模型的物件（物件 id → 共用編號），見 links.rs。
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub links: Links,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -225,6 +232,7 @@ impl Doc {
             anim_clips: self.anim_clips.clone(),
             physics: self.physics.clone(),
             interact: self.interact.clone(),
+            links: self.links.clone(),
         }
     }
 
@@ -249,6 +257,7 @@ impl Doc {
             anim_clips: c.anim_clips,
             physics: c.physics,
             interact: c.interact,
+            links: c.links,
             part_library: std::mem::take(&mut self.part_library),
             hole_specs: std::mem::take(&mut self.hole_specs),
             display_unit: self.display_unit,
@@ -270,8 +279,9 @@ impl Doc {
     }
 
     /// 新增場景並切過去，排在來源（或目前場景）後面。`copy_of` 有值時複製那個場景的內容，
-    /// 物件 id 維持一樣，動畫、互動與積木的引用才不會斷。`name` 省略時自動編號。
-    pub fn add_scene(&mut self, name: Option<&str>, copy_of: Option<&str>) -> Result<String, String> {
+    /// 物件 id 維持一樣，動畫、互動與積木的引用才不會斷；`share` 為真時兩邊共用模型。
+    /// `name` 省略時自動編號。
+    pub fn add_scene(&mut self, name: Option<&str>, copy_of: Option<&str>, share: bool) -> Result<String, String> {
         let from = self.scenes.index(copy_of.unwrap_or(&self.scenes.active))?;
         let name = match name {
             Some(n) => self.scenes.check_name(n, None)?,
@@ -282,10 +292,7 @@ impl Doc {
         };
         let content = match copy_of {
             None => Arc::default(),
-            Some(_) => match &self.scenes.list[from].content {
-                Some(c) => c.clone(),
-                None => Arc::new(self.scene_content()),
-            },
+            Some(_) => self.copied_content(from, share),
         };
         let id = new_id("scene");
         self.scenes.list.insert(from + 1, SceneSlot { id: id.clone(), name, content: Some(content) });

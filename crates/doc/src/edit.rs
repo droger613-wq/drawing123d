@@ -7,6 +7,68 @@ use glam::{DMat4, DQuat, DVec3};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::{DEFAULT_COLOR, new_id, t_to_mat, mat_to_t, SolidNode, GroupNode, SceneNode, Doc, bool_name_key};
 
+/// 整棵節點樹換新 id（節點、組裝實例與孔），`map` 記下舊 id → 新 id。
+pub(crate) fn reid(n: &mut SceneNode, map: &mut HashMap<String, String>) {
+    let prefix = match n {
+        SceneNode::Solid(_) => "s",
+        SceneNode::Group(_) => "g",
+        SceneNode::Sketch(_) => "k",
+        SceneNode::Assembly(_) => "asm",
+        SceneNode::Instance(_) => "i",
+    };
+    let id = new_id(prefix);
+    map.insert(n.id().to_owned(), id.clone());
+    match n {
+        SceneNode::Solid(s) => {
+            s.id = id;
+            for hole in &mut s.holes {
+                hole.id = new_id("hole");
+            }
+            for hole in &mut s.shared_holes {
+                hole.id = new_id("shole");
+            }
+        }
+        SceneNode::Sketch(k) => k.id = id,
+        SceneNode::Group(g) => {
+            g.id = id;
+            for c in &mut g.children {
+                reid(c, map);
+            }
+        }
+        SceneNode::Assembly(a) => {
+            a.id = id;
+            // 實例全部換新 id，parent 指向舊實例 id 的 remap 到新 id，找不到清為 None
+            let mut inst_map: HashMap<String, String> = HashMap::new();
+            for inst in &mut a.instances {
+                let new = new_id("i");
+                inst_map.insert(inst.id.clone(), new.clone());
+                map.insert(inst.id.clone(), new.clone());
+                inst.id = new;
+            }
+            for inst in &mut a.instances {
+                inst.parent = inst.parent.as_ref().and_then(|p| inst_map.get(p).cloned());
+                // 孔換新 id（part_id 保留共用，副本仍指向同一零件庫條目）
+                for hole in &mut inst.holes {
+                    hole.id = new_id("hole");
+                }
+                for hole in &mut inst.shared_holes {
+                    hole.id = new_id("shole");
+                }
+            }
+        }
+        SceneNode::Instance(i) => {
+            i.id = id;
+            // part_id 保留共用（副本仍指向同一零件庫條目），孔換新 id
+            for hole in &mut i.holes {
+                hole.id = new_id("hole");
+            }
+            for hole in &mut i.shared_holes {
+                hole.id = new_id("shole");
+            }
+        }
+    }
+}
+
 impl Doc {
     pub fn set_sketch_entities(&mut self, id: &str, entities: Vec<SketchEntity>) -> bool {
         if let Some(SceneNode::Sketch(sk)) = self.find_mut(id) {
@@ -432,66 +494,6 @@ impl Doc {
     // 複製一律換新 id（節點與孔都是）：id 是引用鍵，重用會讓
     // Instance/孔引用指到錯誤對象；名稱編號也跟著重新配。
     pub(crate) fn clone_fresh(&mut self, src: &[SceneNode]) -> Vec<SceneNode> {
-        fn reid(n: &mut SceneNode, map: &mut HashMap<String, String>) {
-            let prefix = match n {
-                SceneNode::Solid(_) => "s",
-                SceneNode::Group(_) => "g",
-                SceneNode::Sketch(_) => "k",
-                SceneNode::Assembly(_) => "asm",
-                SceneNode::Instance(_) => "i",
-            };
-            let id = new_id(prefix);
-            map.insert(n.id().to_owned(), id.clone());
-            match n {
-                SceneNode::Solid(s) => {
-                    s.id = id;
-                    for hole in &mut s.holes {
-                        hole.id = new_id("hole");
-                    }
-                    for hole in &mut s.shared_holes {
-                        hole.id = new_id("shole");
-                    }
-                }
-                SceneNode::Sketch(k) => k.id = id,
-                SceneNode::Group(g) => {
-                    g.id = id;
-                    for c in &mut g.children {
-                        reid(c, map);
-                    }
-                }
-                SceneNode::Assembly(a) => {
-                    a.id = id;
-                    // 實例全部換新 id，parent 指向舊實例 id 的 remap 到新 id，找不到清為 None
-                    let mut inst_map: HashMap<String, String> = HashMap::new();
-                    for inst in &mut a.instances {
-                        let new = new_id("i");
-                        inst_map.insert(inst.id.clone(), new.clone());
-                        map.insert(inst.id.clone(), new.clone());
-                        inst.id = new;
-                    }
-                    for inst in &mut a.instances {
-                        inst.parent = inst.parent.as_ref().and_then(|p| inst_map.get(p).cloned());
-                        // 孔換新 id（part_id 保留共用，副本仍指向同一零件庫條目）
-                        for hole in &mut inst.holes {
-                            hole.id = new_id("hole");
-                        }
-                        for hole in &mut inst.shared_holes {
-                            hole.id = new_id("shole");
-                        }
-                    }
-                }
-                SceneNode::Instance(i) => {
-                    i.id = id;
-                    // part_id 保留共用（副本仍指向同一零件庫條目），孔換新 id
-                    for hole in &mut i.holes {
-                        hole.id = new_id("hole");
-                    }
-                    for hole in &mut i.shared_holes {
-                        hole.id = new_id("shole");
-                    }
-                }
-            }
-        }
         fn rehost(n: &mut SceneNode, map: &HashMap<String, String>) {
             match n {
                 SceneNode::Sketch(k) => {
@@ -646,8 +648,10 @@ impl Doc {
             .iter()
             .position(|n| ids.iter().any(|id| id == n.id()))
             .unwrap_or(self.nodes.len());
+        let shared = self.absorb_models(ids);
         self.remove(ids);
         let sid = new_id("s");
+        self.links.extend(shared.map(|key| (sid.clone(), key)));
         let (name, auto) = self.next_auto(bool_name_key(op), &format!("{}實體", op.display_name()));
         let pos = first_idx.min(self.nodes.len());
         self.nodes.insert(

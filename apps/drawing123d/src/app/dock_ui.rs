@@ -6,6 +6,7 @@
 //! 本來就是組合根的工作；dock.rs 只剩分頁與旗標換算邏輯。
 
 use eframe::egui::{self, Color32, CornerRadius, Margin, RichText, Stroke, Ui};
+use doc::SceneNode;
 use glam::Vec3;
 use session::Command;
 use ui_kit::LIGHT_CAD;
@@ -127,11 +128,61 @@ impl App {
     /// 整份文件的物件樹（停靠面板與托盤共用）。
     pub(super) fn object_tree_ui(&mut self, ui: &mut Ui) {
         let nodes = self.doc().nodes.clone();
+        self.scenes_mark_shared();
         if nodes.is_empty() {
             ui.weak(self.tr("panel.tree.empty"));
         }
         for n in &nodes {
             self.draw_tree_node(ui, n, n.id(), true);
+        }
+    }
+
+    /// 物件樹一列的文字：圖示、名稱、孔數、共用與隱藏標示。
+    pub(super) fn tree_item_text(&self, node: &SceneNode) -> String {
+        let (icon, hidden) = match node {
+            SceneNode::Solid(s) => ("◆", s.hidden),
+            SceneNode::Group(g) => ("▣", g.hidden),
+            SceneNode::Sketch(sk) => (
+                if sk.face_contours.is_some() {
+                    "■"
+                } else {
+                    "✎"
+                },
+                sk.hidden,
+            ),
+            SceneNode::Assembly(a) => ("▦", a.hidden),
+            SceneNode::Instance(i) => ("◇", i.hidden),
+        };
+        let mut label = crate::panels::node_label(node, &self.i18n);
+        if let SceneNode::Instance(i) = node
+            && !i.holes.is_empty()
+        {
+            label.push_str(&self.tr_args(
+                "panel.holes.count",
+                &[("count", &i.holes.len().to_string())],
+            ));
+        }
+        let shared_count = match node {
+            SceneNode::Solid(sol) => sol.shared_holes.len(),
+            SceneNode::Instance(i) => i.shared_holes.len(),
+            _ => 0,
+        };
+        if shared_count > 0 {
+            label.push_str(&self.tr_args(
+                "panel.shared.count",
+                &[("count", &shared_count.to_string())],
+            ));
+        }
+        if self.scene_shared(node.id()) {
+            label = self.tr_args("panel.scene.shared_item", &[("label", label.as_str())]);
+        }
+        if hidden {
+            self.tr_args(
+                "panel.tree.item_hidden",
+                &[("icon", icon), ("label", label.as_str())],
+            )
+        } else {
+            format!("{icon} {label}")
         }
     }
 
@@ -181,6 +232,7 @@ impl App {
         let mut quick = SketchQuickAction::None;
         egui::ScrollArea::vertical().id_salt("dock_props_scroll").auto_shrink([false, false]).show(ui, |ui| {
             (cmd, quick) = self.inspector_ui(ui, sel_bbox, sel_vol);
+            cmd = self.scene_members_ui(ui).or(cmd.take());
         });
         if let Some(cmd) = cmd {
             self.exec(cmd);
