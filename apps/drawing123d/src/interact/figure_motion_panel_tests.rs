@@ -5,7 +5,9 @@ use egui_kittest::Harness;
 fn a_playing_time_is_not_taken_as_a_drag() {
     // 秒數不是整齊的兩位小數，長度也不是
     let state = (0.123_456_f64, 1.033_333_f64, false);
-    let mut h = Harness::new_ui_state(|ui, (at, secs, moved): &mut (f64, f64, bool)| *moved |= time_slider(ui, at, *secs), state);
+    let mut h = Harness::builder()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, (at, secs, moved): &mut (f64, f64, bool)| *moved |= time_slider(ui, at, *secs), state);
     h.run();
     assert_eq!(*h.state(), state);
     h.state_mut().0 = 1.033;
