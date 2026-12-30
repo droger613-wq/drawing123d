@@ -36,7 +36,7 @@ pub fn info_json(doc: &Doc, file: &str) -> Value {
         "units": "mm",
         "display_unit": doc.display_unit.code(),
         "scenes": crate::ops::scenes::scenes_json(doc),
-        "objects": doc.nodes.iter().map(node_json).collect::<Vec<Value>>(),
+        "objects": doc.nodes.iter().map(|n| crate::ops::scenes::object_json(doc, n)).collect::<Vec<Value>>(),
         "counts": counts,
         "explode_percent": doc.explode_percent,
         "annotations": serde_json::to_value(&doc.annotations).unwrap_or(Value::Null),

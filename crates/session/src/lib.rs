@@ -75,10 +75,20 @@ impl Session {
     pub fn execute(&mut self, cmd: Command) -> Result<String, String> {
         self.guard_part_edit(&cmd)?;
         self.guard_shared_hole_edit(&cmd)?;
+        // 場景指令、復原與重做換的是整份內容；編輯零件或共用孔時文件是暫時的
+        let whole = is_scene_command(&cmd) || matches!(cmd, Command::Undo | Command::Redo) || self.editing_part();
+        let models = (!whole).then(|| self.doc.model_frames());
         let msg = self.dispatch(cmd)?;
+        if let Some(models) = models.filter(|_| !self.editing_part()) {
+            self.doc.sync_models(&models);
+        }
         // 刪除、合併或重新匯入都可能讓節點的物件消失
         self.doc.prune_interact();
         Ok(msg)
+    }
+
+    fn editing_part(&self) -> bool {
+        self.part_edit.is_some() || self.shared_hole_edit.is_some()
     }
 
     fn dispatch(&mut self, cmd: Command) -> Result<String, String> {
@@ -329,7 +339,9 @@ impl Session {
         // 嚴格布林（0.37.0）：結果超出運算元體積界限就回滾，文件不變。
         kernel_api::strict_boolean_mesh(kernel, op, &geom)?;
         self.history.push(&self.doc.to_data());
+        let models = self.doc.model_frames();
         let nid = self.doc.commit_boolean(op, &ids, geom, t, color, mat);
+        self.doc.sync_models(&models);
         self.selection = vec![nid];
         self.dirty = true;
         Ok(format!("{}完成", op.display_name()))
@@ -385,6 +397,8 @@ fn is_scene_command(cmd: &Command) -> bool {
     matches!(
         cmd,
         Command::AddScene { .. } |
+        Command::SetInScene { .. } |
+        Command::UnshareModels { .. } |
         Command::DeleteScene { .. } |
         Command::RenameScene { .. } |
         Command::MoveScene { .. } |

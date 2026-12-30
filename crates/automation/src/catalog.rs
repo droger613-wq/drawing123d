@@ -1053,6 +1053,8 @@ pub const OPS: &[OpDoc] = &[
     interact::CAMERA_SET,
     interact::POSE_APPLY,
     scene::ADD,
+    scene::PLACE,
+    scene::UNSHARE,
     scene::DELETE,
     scene::RENAME,
     scene::MOVE,

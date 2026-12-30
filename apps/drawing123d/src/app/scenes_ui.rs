@@ -8,7 +8,7 @@ use doc::{Doc, SceneSet, SceneSlot};
 use eframe::egui::{self, Button, Frame, Margin, RichText, TextEdit, Ui, vec2};
 use i18n::I18n;
 use session::Command;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use viewport::Camera;
 
 /// 分頁高度；手指點得到。
@@ -23,11 +23,13 @@ pub(crate) struct ScenesState {
     views: HashMap<String, Camera>,
     /// 改名中的場景 id 與輸入內容。
     rename: Option<(String, String)>,
+    /// 和其他場景共用模型的物件；畫物件樹之前更新。
+    shared: HashSet<String>,
 }
 
 impl Default for ScenesState {
     fn default() -> Self {
-        Self { open: None, shown: doc::MAIN_SCENE.into(), views: HashMap::new(), rename: None }
+        Self { open: None, shown: doc::MAIN_SCENE.into(), views: HashMap::new(), rename: None, shared: HashSet::new() }
     }
 }
 
@@ -71,7 +73,9 @@ fn scene_menu(ui: &mut Ui, i18n: &I18n, set: &SceneSet, slot: &SceneSlot, out: &
     item(ui, "panel.scene.rename", true, "", SceneAct::Rename(id(), name.clone()));
     let copy = i18n.t_args("panel.scene.copy_name", &[("name", &name)]);
     let copy = (!set.list().iter().any(|s| scene_name(i18n, s) == copy)).then_some(copy).or_else(|| next_name(i18n, set));
-    item(ui, "panel.scene.duplicate", true, "", SceneAct::Run(Command::AddScene { name: copy, copy_of: Some(id()) }));
+    let duplicate = |share| SceneAct::Run(Command::AddScene { name: copy.clone(), copy_of: Some(id()), share });
+    item(ui, "panel.scene.duplicate_shared", true, "", duplicate(true));
+    item(ui, "panel.scene.duplicate", true, "", duplicate(false));
     let is_start = set.start() == slot.id;
     item(ui, "panel.scene.set_start", !is_start, "panel.scene.is_start", SceneAct::Run(Command::SetStartScene { id: id() }));
     let left = Command::MoveScene { id: id(), to: index.saturating_sub(1) };
@@ -194,8 +198,58 @@ impl App {
         }
         let add = ui.add_enabled(free, Button::new(i18n.t("panel.scene.add")).min_size(size));
         if add.on_hover_text(i18n.t("panel.scene.add_tip")).on_disabled_hover_text(why).clicked() {
-            out.push(SceneAct::Run(Command::AddScene { name: next_name(i18n, set), copy_of: None }));
+            out.push(SceneAct::Run(Command::AddScene { name: next_name(i18n, set), copy_of: None, share: false }));
         }
+    }
+
+    /// 物件樹要標示哪些物件和其他場景共用。
+    pub(super) fn scenes_mark_shared(&mut self) {
+        self.scenes.shared = self.session.doc.shared_models();
+    }
+
+    pub(crate) fn scene_shared(&self, id: &str) -> bool {
+        self.scenes.shared.contains(id)
+    }
+
+    /// 屬性面板的「出現在哪些場景」：勾選就放進那個場景（共用模型），取消就移出。
+    pub(super) fn scene_members_ui(&self, ui: &mut Ui) -> Option<Command> {
+        let set = self.session.scenes();
+        let ids = self.selection();
+        let doc = self.doc();
+        if set.list().len() < 2 || ids.is_empty() || ids.iter().any(|id| doc.get(id).is_none()) {
+            return None;
+        }
+        let blocked = self.scene_blocked();
+        if matches!(blocked, Some("err.interact.part_editing")) {
+            return None;
+        }
+        let why = blocked.map_or("", |key| self.i18n.t(key));
+        let mut out = None;
+        ui.separator();
+        ui.strong(self.tr("panel.scene.members"));
+        let within: Vec<Vec<&str>> = ids.iter().map(|id| doc.model_scenes(id)).collect();
+        for slot in set.list() {
+            let active = slot.id == set.active();
+            let mut on = within.iter().all(|list| list.contains(&slot.id.as_str()));
+            let name = scene_name(&self.i18n, slot);
+            let text = if active { self.tr_args("panel.scene.member_here", &[("name", name)]) } else { name.to_owned() };
+            let r = ui.scope(|ui| {
+                ui.spacing_mut().interact_size.y = TAB_HEIGHT;
+                ui.add_enabled(!active && blocked.is_none(), egui::Checkbox::new(&mut on, text))
+            });
+            let r = r.inner.on_disabled_hover_text(if active { self.tr("panel.scene.member_here_tip") } else { why });
+            if r.changed() {
+                out = Some(Command::SetInScene { ids: ids.clone(), scene: slot.id.clone(), on });
+            }
+        }
+        ui.weak(self.tr("panel.scene.members_note"));
+        let shared = within.iter().any(|list| list.len() > 1);
+        let button = Button::new(self.tr("panel.scene.unshare")).min_size(vec2(0.0, TAB_HEIGHT));
+        let r = ui.add_enabled(shared && blocked.is_none(), button).on_hover_text(self.tr("panel.scene.unshare_tip"));
+        if r.on_disabled_hover_text(if shared { why } else { self.tr("panel.scene.not_shared") }).clicked() {
+            out = Some(Command::UnshareModels { ids: ids.clone() });
+        }
+        out
     }
 
     /// 文件換到別的場景了，就把畫面接過去：收起指向舊場景物件的工具、預覽與選取，

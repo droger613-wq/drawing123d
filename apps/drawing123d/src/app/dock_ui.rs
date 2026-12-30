@@ -127,6 +127,7 @@ impl App {
     /// 整份文件的物件樹（停靠面板與托盤共用）。
     pub(super) fn object_tree_ui(&mut self, ui: &mut Ui) {
         let nodes = self.doc().nodes.clone();
+        self.scenes_mark_shared();
         if nodes.is_empty() {
             ui.weak(self.tr("panel.tree.empty"));
         }
@@ -181,6 +182,7 @@ impl App {
         let mut quick = SketchQuickAction::None;
         egui::ScrollArea::vertical().id_salt("dock_props_scroll").auto_shrink([false, false]).show(ui, |ui| {
             (cmd, quick) = self.inspector_ui(ui, sel_bbox, sel_vol);
+            cmd = self.scene_members_ui(ui).or(cmd.take());
         });
         if let Some(cmd) = cmd {
             self.exec(cmd);

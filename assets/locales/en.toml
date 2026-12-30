@@ -1808,7 +1808,7 @@ body = "The File menu opens and saves projects. “Import…” picks the format
 
 [help.scenes]
 title = "Scenes"
-body = "Choose Interact → Scenes to open the tabs under the toolbar (files with several scenes show them automatically). Each tab is a scene in this file, for example a living room, a kitchen and a second floor. Press + New scene to add an empty one and click a tab to switch; ⋯ (or right-click a tab) renames, duplicates, reorders or deletes a scene and sets the opening one, and double-clicking also renames. Each scene has its own objects, annotations, animation, physics, interaction and cameras; the parts library, hole specs, shared holes and custom materials belong to the whole file and change everywhere. Copy objects in one scene and paste them in another. Undo returns to the scene where the step was made; switching scenes is not a step.\n• Exporting includes only the current scene.\n• Files with two or more scenes, or with a named scene, cannot be opened by version 0.51.2 or earlier."
+body = "Choose Interact → Scenes to open the tabs under the toolbar (files with several scenes show them automatically). Each tab is a scene in this file, for example a living room, a kitchen and a second floor. Press + New scene to add an empty one and click a tab to switch; ⋯ (or right-click a tab) renames, duplicates, reorders or deletes a scene and sets the opening one, and double-clicking also renames. Each scene has its own objects, annotations, animation, physics, interaction and cameras; the parts library, hole specs, shared holes and custom materials belong to the whole file and change everywhere. Copy objects in one scene and paste them in another. Undo returns to the scene where the step was made; switching scenes is not a step.\n• To show one model in several scenes, select it and tick the scenes under Properties → Appears in scenes, or use Duplicate (shared models). Shape, name, color, material and holes then change everywhere at once, while position, rotation, scale and visibility belong to each scene. The object tree marks these objects as shared; Make independent in this scene stops it. Combining or cutting a shared object changes it in the other scenes too. Deleting an object affects only the current scene.\n• Exporting includes only the current scene.\n• Files with two or more scenes, or with a named scene, cannot be opened by version 0.51.2 or earlier."
 
 [help.units]
 title = "Units"
@@ -2118,6 +2118,12 @@ builtin = "Built-in Sans"
 text = "Note"
 
 [msg.core_session]
+scene_unshared = "The objects are now independent in this scene"
+scene_not_shared = "The objects are not shared with another scene"
+scene_placed = "Placed in scene \"{a}\""
+scene_already_in = "Already in scene \"{a}\""
+scene_removed_from = "Removed from scene \"{a}\""
+scene_not_in = "Scene \"{a}\" does not have this object"
 scene_name_unchanged = "The scene name has not changed"
 scene_moved = "Scenes reordered"
 scene_order_unchanged = "The scene order has not changed"
@@ -2233,6 +2239,8 @@ camera_unchanged = "The camera didn't change"
 camera_updated = "Camera updated"
 
 [err.core_session]
+scene_not_other = "Choose a scene other than the current one"
+scene_place_empty = "Select the objects to place in the scene first"
 scene_missing = "Cannot find this scene"
 scene_name_blank = "The scene name cannot be empty"
 scene_name_taken = "Another scene already has this name"
@@ -2663,7 +2671,16 @@ more_tip = "Current scene: rename, duplicate, set as opening, reorder, delete"
 tab_tip = "Click to switch scenes; double-click to rename, right-click for more"
 tab_start_tip = "★ Opening scene. Click to switch scenes; double-click to rename, right-click for more"
 rename = "Rename"
-duplicate = "Duplicate"
+duplicate_shared = "Duplicate (shared models)"
+duplicate = "Duplicate (independent)"
+members = "Appears in scenes"
+member_here = "{name} (current)"
+member_here_tip = "This is the current scene; delete the object to take it out"
+members_note = "One model: shape, name, color and holes change in every scene; position, rotation, scale and visibility belong to each scene."
+unshare = "Make independent in this scene"
+unshare_tip = "Later shape or color changes in this scene will not affect the others"
+not_shared = "Not shared with another scene"
+shared_item = "{label} · shared"
 copy_name = "{name} copy"
 set_start = "Set as opening"
 is_start = "This is already the opening scene"

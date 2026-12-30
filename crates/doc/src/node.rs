@@ -240,6 +240,16 @@ impl SceneNode {
         }
     }
 
+    pub(crate) fn set_id(&mut self, id: String) {
+        match self {
+            Self::Solid(s) => s.id = id,
+            Self::Group(g) => g.id = id,
+            Self::Sketch(sk) => sk.id = id,
+            Self::Assembly(a) => a.id = id,
+            Self::Instance(i) => i.id = id,
+        }
+    }
+
     pub fn transform(&self) -> &Transform {
         match self {
             Self::Solid(s) => &s.t,

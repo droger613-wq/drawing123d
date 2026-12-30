@@ -29,7 +29,7 @@ pub use logic::{LOGIC_AXES, logic_axes, logic_object};
 pub use node::{AssemblyInstance, AssemblyNode, AssemblyProto, AutoName,
                FlatSketch, FlatSolid, GroupNode, SceneNode, SketchNode,
                SolidNode};
-pub use scenes::{DEFAULT_SCENE_NAME, MAIN_SCENE, SceneContent, SceneSet, SceneSlot, SceneView};
+pub use scenes::{DEFAULT_SCENE_NAME, MAIN_SCENE, ModelFrames, SceneContent, SceneSet, SceneSlot, SceneView};
 pub use serde_io::{DocData, History, ProjectFile};
 pub use thread::{FALLBACK_THREAD_TURNS, HoleSpec, ThreadCut, ThreadPreset,
                  ThreadProfile, THREAD_PRESETS, suggested_thread_turns,
@@ -176,6 +176,8 @@ pub struct Doc {
     pub interact: geom::interact::InteractSetup,
     /// 場景清單與沒在編輯的場景（見 scenes.rs）；以上欄位是正在編輯的場景。
     pub(crate) scenes: SceneSet,
+    /// 正在編輯的場景裡共用模型的物件，見 scenes/links.rs。
+    pub(crate) links: scenes::Links,
     pub(crate) counters: HashMap<String, u32>,
 }
 

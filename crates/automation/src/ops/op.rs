@@ -484,7 +484,19 @@ pub enum Op {
     SceneAdd {
         name: Option<String>,
         copy_id: Option<String>,
+        /// 複製時和來源共用模型。
+        #[serde(default)]
+        share: bool,
     },
+    /// 目前場景的物件也放進另一個場景；`remove` 為真時從那個場景移出。
+    ScenePlace {
+        ids: Vec<String>,
+        scene_id: String,
+        #[serde(default)]
+        remove: bool,
+    },
+    /// 目前場景的物件改成獨立。
+    SceneUnshare { ids: Vec<String> },
     SceneDelete { id: String },
     SceneRename { id: String, name: String },
     /// `index` 從 0 起算。

@@ -260,6 +260,13 @@ parts library, hole specs and custom materials are shared.
 - `scene_add` creates an empty scene and makes it current, so later ops in the
   same batch build in it; `copy_id` duplicates a scene instead (object ids stay
   the same). `scene_switch` changes the current scene.
+- One model can appear in several scenes: `scene_place` (`ids`, `scene_id`)
+  puts top-level objects of the current scene into another one (`"remove": true`
+  takes them out again), and `scene_add` with `copy_id` and `"share": true`
+  shares everything. Shape, name, color, material and holes then change in every
+  scene; position, rotation, scale and visibility stay per scene. In `info`, a
+  shared object has `scenes` (the names). `scene_unshare` (`ids`) makes the
+  objects of the current scene independent.
 - `scene_rename`, `scene_move` (`index` from 0), `scene_start` (opening scene)
   and `scene_delete` (at least one must remain) take `id`: a scene id, its
   name, or an alias.

@@ -202,6 +202,9 @@ pub struct DocData {
     /// 互動節點：物件能怎麼被拖動。舊檔沒有此欄位時為空；空時不寫入。含此資料升版 12。
     #[serde(default, skip_serializing_if = "geom::interact::InteractSetup::is_empty")]
     pub interact: geom::interact::InteractSetup,
+    /// 正在編輯的場景裡，和其他場景共用模型的物件（物件 id → 共用編號）。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub links: BTreeMap<String, String>,
     /// 場景清單與沒在編輯的場景。檔案裡放在 `ProjectFile::scenes`，復原紀錄另外共用一份。
     #[serde(skip)]
     pub scenes: SceneSet,
@@ -238,6 +241,7 @@ impl Doc {
             anim_clips: self.anim_clips.clone(),
             physics: self.physics.clone(),
             interact: self.interact.clone(),
+            links: self.links.clone(),
             scenes: self.scenes.clone(),
         }
     }
@@ -275,6 +279,10 @@ impl Doc {
         self.physics = data.physics;
         self.interact = data.interact;
         self.scenes = data.scenes.repaired();
+        self.links = data.links;
+        for key in self.scenes.parked().flat_map(|c| c.links.values()).chain(self.links.values()) {
+            reserve_id(key);
+        }
         for slot in self.scenes.list() {
             reserve_id(&slot.id);
         }
@@ -485,6 +493,8 @@ impl Doc {
             doc: DocData {
                 custom_materials: used_materials,
                 textures: used_textures,
+                // 只剩一個場景就沒有可共用的對象
+                links: if self.scenes.list().len() > 1 { self.links.clone() } else { Default::default() },
                 ..self.to_data()
             },
             scenes,

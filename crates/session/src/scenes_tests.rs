@@ -7,7 +7,7 @@ fn add_box(s: &mut Session) {
 }
 
 fn add_scene(s: &mut Session, name: &str, copy_of: Option<&str>) -> String {
-    let cmd = Command::AddScene { name: Some(name.into()), copy_of: copy_of.map(str::to_owned) };
+    let cmd = Command::AddScene { name: Some(name.into()), copy_of: copy_of.map(str::to_owned), share: false };
     s.execute(cmd).unwrap();
     s.doc.scenes().active().to_owned()
 }
@@ -74,4 +74,34 @@ fn scenes_are_locked_while_editing_a_part_and_a_new_file_starts_over() {
     s.execute(Command::SwitchScene { id: MAIN_SCENE.into() }).unwrap();
     s.execute(Command::NewDoc).unwrap();
     assert_eq!(s.doc.scenes().list().len(), 1);
+}
+
+#[test]
+fn shared_models_follow_commands_and_undo_as_one_step() {
+    let mut s = Session::default();
+    add_box(&mut s);
+    let ids = s.selection.clone();
+    let b = add_scene(&mut s, "b", None);
+    s.execute(Command::SwitchScene { id: MAIN_SCENE.into() }).unwrap();
+    let steps = s.history.undo_len();
+    let place = |on| Command::SetInScene { ids: ids.clone(), scene: b.clone(), on };
+    s.execute(place(true)).unwrap();
+    s.execute(place(true)).unwrap();
+    assert_eq!(s.history.undo_len(), steps + 1);
+    s.execute(Command::Rename { id: ids[0].clone(), name: "桌子".into() }).unwrap();
+    let there = |s: &Session| {
+        let view = s.doc.scene_views().find(|v| v.id == b).unwrap();
+        view.nodes.iter().map(|n| n.name().to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(there(&s), ["桌子"]);
+    s.execute(Command::Undo).unwrap();
+    assert_eq!((there(&s), s.doc.nodes[0].name()), (vec!["方塊 1".to_owned()], "方塊 1"));
+    s.execute(Command::Redo).unwrap();
+    assert_eq!(there(&s), ["桌子"]);
+    s.execute(Command::UnshareModels { ids: ids.clone() }).unwrap();
+    s.execute(Command::Rename { id: ids[0].clone(), name: "椅子".into() }).unwrap();
+    assert_eq!(there(&s), ["桌子"]);
+    // 已經獨立了，移出不會動到那邊
+    s.execute(place(false)).unwrap();
+    assert_eq!(there(&s), ["桌子"]);
 }

@@ -46,7 +46,7 @@ fn every_scene_comes_back_from_the_file() {
     let mut doc = Doc::default();
     let first = cube(&mut doc);
     doc.explode_ids = vec![first.clone()];
-    let kitchen = doc.add_scene(Some(" 廚房 "), None).unwrap();
+    let kitchen = doc.add_scene(Some(" 廚房 "), None, false).unwrap();
     assert!(doc.nodes.is_empty() && doc.explode_ids.is_empty());
     cube(&mut doc);
     cube(&mut doc);
@@ -74,7 +74,7 @@ fn a_named_single_scene_keeps_its_name() {
 #[test]
 fn broken_scene_lists_are_rejected() {
     let mut doc = Doc::default();
-    doc.add_scene(None, None).unwrap();
+    doc.add_scene(None, None, false).unwrap();
     let good: Value = serde_json::from_str(&doc.to_project_json().unwrap()).unwrap();
     let parse = |v: &Value| Doc::parse_project_json(&v.to_string());
     assert!(parse(&good).is_ok());
@@ -102,7 +102,7 @@ fn broken_scene_lists_are_rejected() {
 fn copy_keeps_ids_and_the_two_scenes_are_independent() {
     let mut doc = Doc::default();
     let id = cube(&mut doc);
-    doc.add_scene(Some("夜晚"), Some(MAIN_SCENE)).unwrap();
+    doc.add_scene(Some("夜晚"), Some(MAIN_SCENE), false).unwrap();
     assert_eq!(doc.nodes[0].id(), id);
     doc.nodes[0].set_name("改過".into());
     cube(&mut doc);
@@ -115,7 +115,7 @@ fn copy_keeps_ids_and_the_two_scenes_are_independent() {
 fn new_ids_skip_objects_in_other_scenes() {
     let mut doc = Doc::default();
     cube(&mut doc);
-    doc.add_scene(None, None).unwrap();
+    doc.add_scene(None, None, false).unwrap();
     let mut v: Value = serde_json::from_str(&doc.to_project_json().unwrap()).unwrap();
     let far = crate::ID_SEQ.load(std::sync::atomic::Ordering::Relaxed) + 5000;
     v["scenes"]["list"][0]["content"]["nodes"][0]["id"] = format!("s_{far}").into();
@@ -128,13 +128,13 @@ fn new_ids_skip_objects_in_other_scenes() {
 #[test]
 fn names_are_numbered_unique_and_not_blank() {
     let mut doc = Doc::default();
-    let second = doc.add_scene(None, None).unwrap();
+    let second = doc.add_scene(None, None, false).unwrap();
     doc.rename_scene(MAIN_SCENE, "場景 3").unwrap();
-    doc.add_scene(None, None).unwrap();
+    doc.add_scene(None, None, false).unwrap();
     assert_eq!(names(&doc), ["場景 3", "場景 2", "場景 4"]);
     assert!(doc.rename_scene(&second, " 場景 3 ").is_err());
     assert!(doc.rename_scene(&second, "  ").is_err());
-    assert!(doc.add_scene(Some("場景 4"), None).is_err());
+    assert!(doc.add_scene(Some("場景 4"), None, false).is_err());
     assert_eq!(doc.scenes().list().len(), 3);
 }
 
@@ -143,8 +143,8 @@ fn delete_and_move() {
     let mut doc = Doc::default();
     assert!(doc.delete_scene(MAIN_SCENE).is_err());
     cube(&mut doc);
-    let b = doc.add_scene(Some("b"), None).unwrap();
-    let c = doc.add_scene(Some("c"), None).unwrap();
+    let b = doc.add_scene(Some("b"), None, false).unwrap();
+    let c = doc.add_scene(Some("c"), None, false).unwrap();
     doc.set_start_scene(&c).unwrap();
     assert!(doc.move_scene(&c, 0).unwrap());
     assert!(!doc.move_scene(&b, 99).unwrap());
@@ -160,7 +160,7 @@ fn delete_and_move() {
 fn undo_returns_to_the_scene_where_the_edit_was_made() {
     let mut doc = Doc::default();
     let mut history = History::default();
-    doc.add_scene(Some("b"), None).unwrap();
+    doc.add_scene(Some("b"), None, false).unwrap();
     doc.switch_scene(MAIN_SCENE).unwrap();
     history.push(&doc.to_data());
     cube(&mut doc);
@@ -183,7 +183,7 @@ fn hole_specs_are_counted_and_replaced_in_every_scene() {
     };
     let (m4, m6) = (spec("M4 × 0.7", 3.3), spec("M6 × 1.0", 5.0));
     doc.add_hole_target(&HoleTarget::Solid(id), [0.0; 3], [0.0, 0.0, 1.0], &m4, None).unwrap();
-    doc.add_scene(None, None).unwrap();
+    doc.add_scene(None, None, false).unwrap();
     assert_eq!(doc.hole_spec_ref_count(&m4), 1);
     assert_eq!(doc.delete_hole_spec(&m4), Err(1));
     assert_eq!(doc.replace_hole_spec(&m4, &m6, None), Ok(1));
@@ -197,7 +197,7 @@ fn materials_used_only_in_another_scene_are_saved_and_kept() {
     doc.custom_materials.push(serde_json::from_str(r#"{"id":"cm_1","name":"紅磚"}"#).unwrap());
     let SceneNode::Solid(s) = &mut doc.nodes[0] else { unreachable!() };
     s.mat = Some(geom::MaterialSpec { preset: "none".into(), overlay: false, custom: Some("cm_1".into()) });
-    doc.add_scene(None, None).unwrap();
+    doc.add_scene(None, None, false).unwrap();
     assert_eq!(doc.delete_custom_material("cm_1"), Err(1));
     assert_eq!(reopen(&doc).custom_materials.len(), 1);
 }
@@ -216,6 +216,6 @@ fn automatic_numbering_is_per_scene() {
         doc.get(&id).unwrap().auto().cloned()
     };
     add(&mut doc);
-    doc.add_scene(None, None).unwrap();
+    doc.add_scene(None, None, false).unwrap();
     assert_eq!(add(&mut doc), Some(AutoName::new("tool.prim_box.label", 1)));
 }

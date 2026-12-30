@@ -715,9 +715,21 @@ pub enum Command {
     },
     /// 新增場景並切過去。`copy_of` 是要複製的場景 id，`None` 是空的場景；
     /// `name` 省略時自動編號。
+    /// `share` 為真時，複製出來的物件和來源場景共用模型（改了一起變）。
     AddScene {
         name: Option<String>,
         copy_of: Option<String>,
+        share: bool,
+    },
+    /// 把目前場景的物件也放進場景 `scene`（共用模型）；`on` 為假時從那個場景移出。
+    SetInScene {
+        ids: Vec<String>,
+        scene: String,
+        on: bool,
+    },
+    /// 目前場景的這些物件改成獨立，不再跟著其他場景變。
+    UnshareModels {
+        ids: Vec<String>,
     },
     /// 刪除場景（至少留一個）；刪的是目前場景時切到隔壁。
     DeleteScene {

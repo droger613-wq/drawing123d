@@ -53,7 +53,7 @@ fn the_bar_opens_from_the_interact_menu_and_shows_by_itself_for_several_scenes()
     press(&mut app);
     assert!(!app.scenes_shown());
     app.scenes_reset();
-    app.exec(Command::AddScene { name: None, copy_of: None });
+    app.exec(Command::AddScene { name: None, copy_of: None, share: false });
     assert!(app.scenes_shown());
     press(&mut app);
     assert!(!app.scenes_shown());
@@ -69,7 +69,7 @@ fn tabs_add_switch_duplicate_and_delete() {
     press(&mut h, "★ 場景 1");
     assert_eq!(h.state().doc().nodes.len(), 1);
     press(&mut h, "⋯");
-    press(&mut h, "複製場景");
+    press(&mut h, "複製場景（各自獨立）");
     assert_eq!(names(&h), ["場景 1", "場景 1 複本", "場景 2"]);
     assert_eq!(h.state().doc().nodes.len(), 1);
     press(&mut h, "⋯");
@@ -115,7 +115,7 @@ fn switching_drops_what_pointed_at_the_old_scene_and_restores_the_view() {
     app.sub_sel = Some(crate::SubSelection::Vertex { solid_id: id.clone(), top_id: id, point: glam::Vec3::ZERO });
     app.camera.target.x = 77.0;
     app.pending_fit = false;
-    app.exec(Command::AddScene { name: None, copy_of: None });
+    app.exec(Command::AddScene { name: None, copy_of: None, share: false });
     assert!(app.anim.clip.is_none() && app.sub_sel.is_none() && app.selection().is_empty());
     assert_ne!(app.camera.target.x, 77.0);
     app.exec(Command::SwitchScene { id: doc::MAIN_SCENE.into() });
@@ -142,6 +142,47 @@ fn tabs_are_greyed_out_while_a_tool_is_running() {
 fn export_dialogs_say_which_scene_goes_out() {
     let mut app = App::new();
     assert_eq!(export_scene_note(&app.i18n, &app.session.doc), None);
-    app.exec(Command::AddScene { name: Some("廚房".into()), copy_of: None });
+    app.exec(Command::AddScene { name: Some("廚房".into()), copy_of: None, share: false });
     assert!(export_scene_note(&app.i18n, &app.session.doc).unwrap().contains("廚房"));
+}
+
+#[test]
+fn the_properties_panel_puts_an_object_into_other_scenes() {
+    let mut h = harness();
+    let id = add_box(&mut h);
+    press(&mut h, "＋ 新場景");
+    press(&mut h, "★ 場景 1");
+    let app = h.state_mut();
+    let kitchen = app.session.scenes().list()[1].id.clone();
+    app.exec(Command::RenameScene { id: kitchen.clone(), name: "廚房".into() });
+    app.session.selection = vec![id.clone()];
+    app.dock_select(crate::dock::DockTab::Props);
+    steps(&mut h);
+    let boxes = |h: &Harness<'static, App>| h.state().doc().scene_views().map(|v| v.nodes.len()).collect::<Vec<_>>();
+    let check = |h: &mut Harness<'static, App>| {
+        h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "廚房").click();
+        steps(h);
+    };
+    check(&mut h);
+    assert_eq!(boxes(&h), [1, 1]);
+    assert!(h.state().scene_shared(&id));
+    check(&mut h);
+    assert_eq!(boxes(&h), [1, 0]);
+    check(&mut h);
+    h.get_by_label("在這個場景改成獨立").click();
+    steps(&mut h);
+    assert_eq!((boxes(&h), h.state().scene_shared(&id)), (vec![1, 1], false));
+}
+
+#[test]
+fn duplicating_with_shared_models_marks_them_in_the_tree() {
+    let mut h = harness();
+    let id = add_box(&mut h);
+    press(&mut h, "⋯");
+    press(&mut h, "複製場景（共用模型）");
+    let app = h.state_mut();
+    app.scenes_mark_shared();
+    assert!(app.scene_shared(&id));
+    app.exec(Command::Rename { id, name: "桌子".into() });
+    assert!(app.doc().scene_views().all(|v| v.nodes[0].name() == "桌子"));
 }

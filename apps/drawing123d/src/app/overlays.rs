@@ -458,6 +458,9 @@ impl App {
                 &[("count", &shared_count.to_string())],
             ));
         }
+        if self.scene_shared(node.id()) {
+            label = self.tr_args("panel.scene.shared_item", &[("label", label.as_str())]);
+        }
         let text = if hidden {
             self.tr_args(
                 "panel.tree.item_hidden",
