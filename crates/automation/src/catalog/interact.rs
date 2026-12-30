@@ -82,6 +82,15 @@ pub(super) const ROUTE_ADD: OpDoc = OpDoc {
     example: r#"{"op":"interact_route_add","object":{"id":"s_1"},"zone":"門","scene_id":"森林","entry":"南邊"}"#,
 };
 
+pub(super) const GUIDE_SET: OpDoc = OpDoc {
+    name: "guide_set",
+    summary: "取代整份解說步驟：一步一步介紹模型，每一步選場景、鏡頭、動畫與要標示的零件，再寫說明。步驟屬於整個檔案，可以跨場景。用 info 的 guide 查每一步的秒數與找不到的東西。全部省略就是清空。",
+    params: &[
+        p("steps", "object[]", false, "步驟清單，依播放順序。每個可有 scene（場景 id 或名稱，省略＝目前的場景）、view（從哪裡看：{pos, target, fov, flat, roll, path}，格式同 interact_camera_set 的鏡頭；path 省略時位置沒改的步驟沿用原來錄的）或 shot（改用那個場景存好的鏡頭名稱或 id）、clip（那個場景的動畫段落 id）、mark（要標示的物件 {\"id\":…}）、text（說明，最多 160 字）、secs（停留秒數 0.5～600，省略＝照說明、動畫與鏡頭移動自動算）與 id（沿用原來的步驟）").default("[]"),
+    ],
+    example: r#"{"op":"guide_set","steps":[{"shot":"門口","text":"這是客廳"},{"scene":"廚房","mark":{"id":"s_1"},"text":"流理台在窗邊"}]}"#,
+};
+
 pub(super) const POSE_APPLY: OpDoc = OpDoc {
     name: "interact_pose_apply",
     summary: "把物件移到節點自由度的指定值並寫回模型；接在它身上的物件一起動。",

@@ -38,6 +38,7 @@ mod files;
 mod floating_panels;
 mod import_export_state;
 mod input_ui;
+mod guide_ui;
 mod interact_camera_ui;
 mod interact_contact_ui;
 mod interact_record_ui;

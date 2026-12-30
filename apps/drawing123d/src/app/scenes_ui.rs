@@ -39,7 +39,7 @@ enum SceneAct {
 }
 
 /// 還沒取名的場景依介面語系顯示。
-fn scene_name<'a>(i18n: &'a I18n, slot: &'a SceneSlot) -> &'a str {
+pub(super) fn scene_name<'a>(i18n: &'a I18n, slot: &'a SceneSlot) -> &'a str {
     if slot.name.is_empty() { i18n.t("panel.scene.first") } else { &slot.name }
 }
 

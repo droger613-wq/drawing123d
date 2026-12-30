@@ -265,6 +265,7 @@ impl Doc {
             display_unit: self.display_unit,
             custom_materials: std::mem::take(&mut self.custom_materials),
             textures: std::mem::take(&mut self.textures),
+            guide: std::mem::take(&mut self.guide),
             scenes,
         };
         self.load_data(shared);

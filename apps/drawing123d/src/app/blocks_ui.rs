@@ -15,6 +15,7 @@ use std::rc::Rc;
 
 impl App {
     pub(crate) fn blocks_toggle(&mut self) {
+        self.guide_close();
         self.blocks.stop();
         self.blocks.open = !self.blocks.open;
         self.blocks.active = self.blocks.open;

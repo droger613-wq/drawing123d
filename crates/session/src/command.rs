@@ -233,6 +233,10 @@ pub enum Command {
         places: geom::interact::Places,
         logic: Option<String>,
     },
+    /// 取代整份解說步驟，單筆 Undo。
+    SetGuide {
+        guide: geom::guide::Guide,
+    },
     /// 把拖好的姿態寫回模型位置，節點記住新的值，單筆 Undo。
     ApplyInteractPose {
         values: geom::interact::Values,

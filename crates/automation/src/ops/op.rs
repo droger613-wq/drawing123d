@@ -495,6 +495,11 @@ pub enum Op {
         scene_id: String,
         entry: Option<String>,
     },
+    /// 取代整份解說步驟；都不給就是清空。
+    GuideSet {
+        #[serde(default)]
+        steps: Vec<super::guide::StepSpec>,
+    },
     /// 把物件移到節點自由度的指定值。
     InteractPoseApply { id: String, values: std::collections::BTreeMap<String, f64> },
     /// 新增場景並切過去，`created` 帶場景 id；給 `copy_id` 就複製那個場景。

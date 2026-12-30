@@ -18,6 +18,8 @@ use viewport::{Camera, CameraAnim};
 const ENTER_SECS: f64 = 0.4;
 /// 一段最長錄幾秒。
 const LONGEST: f64 = 600.0;
+/// 解說的一步最長錄幾秒。
+const LONGEST_STEP: f64 = 30.0;
 
 fn pad_id() -> Id {
     Id::unique("interact_camera_pad")
@@ -34,11 +36,12 @@ fn single(p: [f64; 3]) -> glam::Vec3 {
 impl App {
     /// 面板開著、沒在試看也沒被別的工具占用，才能操控與錄製。
     pub(super) fn rig_on(&self) -> bool {
-        self.shots.open
-            && self.shots.preview.is_none()
-            && !self.interact.busy()
-            && self.blocks.picking.is_none()
-            && self.shots_blocked().is_none()
+        let free = self.shots.preview.is_none() && !self.interact.busy() && self.blocks.picking.is_none();
+        if self.guide_running() {
+            // 錄解說的鏡頭時，那一步的動畫可以一起播
+            return free && self.anim.rec.is_none() && self.sketch_session.is_none() && self.feature_session.is_none();
+        }
+        free && self.shots.open && self.shots_blocked().is_none()
     }
 
     /// 每一幀 egui 處理輸入之前：先收走按在箭頭上的手指，可以好幾根同時按。
@@ -350,14 +353,19 @@ impl App {
         samples.push((now, at));
         self.shots.rig.secs = now - samples[0].0;
         ctx.request_repaint();
-        if self.shots.rig.secs >= LONGEST {
+        let (longest, full) = if self.guide_running() {
+            (LONGEST_STEP, "panel.guide.record_full")
+        } else {
+            (LONGEST, "panel.interact_camera.record_full")
+        };
+        if self.shots.rig.secs >= longest {
             self.rig_stop(ctx);
-            self.set_ok(self.tr("panel.interact_camera.record_full").to_owned());
+            self.set_ok(self.tr(full).to_owned());
         }
     }
 
     pub(super) fn rig_play(&mut self, ctx: &egui::Context, id: &str) {
-        let Some(shot) = self.session.doc.interact.camera.shot(id).cloned() else { return };
+        let Some(shot) = self.shot_of(id).cloned() else { return };
         self.rig_look(ctx, &shot, true);
         self.shots.rig.secs = 0.0;
         self.shots.rig.pad.hide();
@@ -369,7 +377,7 @@ impl App {
     fn rig_play_step(&mut self, now: f64) {
         let Some(Run::Play { id, start, .. }) = &self.shots.rig.run else { return };
         let secs = now - start;
-        let path = self.session.doc.interact.camera.shot(id).and_then(|s| s.path.as_ref());
+        let path = self.shot_of(id).and_then(|s| s.path.as_ref());
         let moved = path.and_then(|p| p.moved(secs)).unwrap_or_default();
         let at = path.and_then(|p| p.at(secs, self.shots.rig.about.as_ref().map(anchor)));
         let done = path.is_none_or(|p| secs >= p.secs());
@@ -398,6 +406,9 @@ impl App {
         });
         let Some(path) = CameraPath::record(&samples, about) else { return };
         let Some(start) = path.at(0.0, None) else { return };
+        if let Some(id) = into.as_ref().filter(|id| self.session.doc.guide.step(id).is_some()) {
+            return self.guide_recorded(id.clone(), start, path);
+        }
         let mut setup = self.session.doc.interact.camera.clone();
         let kept = into.and_then(|id| setup.shots.iter().position(|s| s.id == id));
         let index = kept.unwrap_or_else(|| {
@@ -440,7 +451,7 @@ impl App {
                 (text, "panel.interact_camera.stop_record", Color32::from_rgb(197, 34, 31))
             }
             Some(Run::Play { id, .. }) => {
-                let path = self.session.doc.interact.camera.shot(id).and_then(|s| s.path.as_ref());
+                let path = self.shot_of(id).and_then(|s| s.path.as_ref());
                 let total = clock(path.map_or(0.0, CameraPath::secs));
                 let text = self.tr_args("panel.interact_camera.playing", &[("time", &time), ("total", &total)]);
                 (text, "panel.interact_camera.stop_play", ui_kit::LIGHT_CAD.accent)

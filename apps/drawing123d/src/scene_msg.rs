@@ -2,6 +2,13 @@
 
 /// 整句固定的訊息：(中文原文, 翻譯 key)。
 pub(crate) const EXACT: &[(&str, &str)] = &[
+    ("解說步驟沒有變更", "msg.core_session.guide_unchanged"),
+    ("已更新解說步驟", "msg.core_session.guide_updated"),
+    ("解說步驟的編號不正確", "err.core_session.guide_id"),
+    ("解說步驟的停留時間要在 0.5～600 秒", "err.core_session.guide_secs"),
+    ("解說步驟的說明最多 160 字", "err.core_session.guide_text"),
+    ("找不到解說步驟的動畫", "err.core_session.guide_clip"),
+    ("找不到要標示的物件", "err.core_session.guide_mark"),
     ("入口與觸發區沒有變更", "msg.core_session.places_unchanged"),
     ("已更新入口與觸發區", "msg.core_session.places_updated"),
     ("入口或觸發區的編號不正確", "err.core_session.places_id"),

@@ -1,5 +1,6 @@
 //! 互動節點的指令：新增／修改、刪除、把拖好的姿態寫回模型。
 use crate::{Command, Session};
+use geom::guide::Guide;
 use geom::interact::{CameraSetup, InteractNode, Places, Values};
 
 impl Session {
@@ -10,6 +11,7 @@ impl Session {
             Command::SetInteractLogic { workspace } => self.interact_logic(&workspace),
             Command::SetInteractCamera { setup } => self.interact_camera(setup),
             Command::SetInteractPlaces { places, logic } => self.interact_places(places, logic.as_deref()),
+            Command::SetGuide { guide } => self.guide_set(guide),
             Command::ApplyInteractPose { values } => self.interact_apply(&values),
             _ => unreachable!("exec_interact 只接受分派給它的指令"),
         }
@@ -70,6 +72,16 @@ impl Session {
         self.history.push(&prev);
         self.dirty = true;
         Ok("已更新入口與觸發區".into())
+    }
+
+    fn guide_set(&mut self, guide: Guide) -> Result<String, String> {
+        let prev = self.doc.to_data();
+        if !self.doc.set_guide(guide)? {
+            return Ok("解說步驟沒有變更".into());
+        }
+        self.history.push(&prev);
+        self.dirty = true;
+        Ok("已更新解說步驟".into())
     }
 
     fn interact_apply(&mut self, values: &Values) -> Result<String, String> {

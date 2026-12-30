@@ -13,6 +13,7 @@ pub mod create;
 pub mod extra;
 pub mod feature;
 pub mod freeform;
+pub mod guide;
 pub mod holes;
 pub mod import;
 pub mod interact;

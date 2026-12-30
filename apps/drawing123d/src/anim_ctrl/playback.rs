@@ -88,7 +88,7 @@ impl<'a> AnimCtrlCtx<'a> {
         // （0.38.1，預設開啟）：依段落清單順序找下一段非空段落直接
         // 接著播（跳過 0 秒空段落），例如物理烘焙段播完自動接下一段；
         // 沒有下一段才停在終點。
-        let next_clip = if self.state.play_next_off {
+        let next_clip = if self.state.play_next_off || self.state.solo {
             None
         } else {
             let clips = &self.doc().anim_clips;

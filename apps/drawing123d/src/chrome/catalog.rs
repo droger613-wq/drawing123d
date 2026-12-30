@@ -150,6 +150,9 @@ impl ChromeCtx<'_> {
                 tool("places", "tool.interact_places.label", "tool.interact_places.tip", Act::InteractPlaces)
                     .active(c.interact_places)
                     .when(!c.part_editing && !c.shared_hole_editing),
+                tool("guide", "tool.interact_guide.label", "tool.interact_guide.tip", Act::InteractGuide)
+                    .active(c.interact_guide)
+                    .when(!c.part_editing && !c.shared_hole_editing),
             ],
         }
     }

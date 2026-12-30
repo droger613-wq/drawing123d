@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use session::Command;
 
-const DEFAULT_FOV: f64 = 35.0;
+pub(super) const DEFAULT_FOV: f64 = 35.0;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,10 +57,7 @@ pub fn camera_set(
     let start = match start {
         None => None,
         Some(key) => Some(
-            shots
-                .iter()
-                .find(|s| s.id == key)
-                .or_else(|| shots.iter().find(|s| s.name == key))
+            find_shot(&shots, key)
                 .map(|s| s.id.clone())
                 .ok_or_else(|| ApiError::new(Code::NotFound, "找不到開場鏡頭").with_field("start"))?,
         ),
@@ -68,12 +65,22 @@ pub fn camera_set(
     Ok(Command::SetInteractCamera { setup: CameraSetup { shots, start, lock_turn, lock_zoom } })
 }
 
+/// 用 id 或名稱找鏡頭。
+pub(super) fn find_shot<'a>(shots: &'a [CameraShot], key: &str) -> Option<&'a CameraShot> {
+    shots.iter().find(|s| s.id == key).or_else(|| shots.iter().find(|s| s.name == key))
+}
+
+/// 錄下的移動太長，只列長度與以誰為主。
+pub(super) fn condense(path: &CameraPath) -> Value {
+    json!({ "secs": path.secs(), "samples": path.frames.len(), "about": path.about })
+}
+
 /// `info` 的鏡頭設定；錄下的移動只列長度與以誰為主，取樣太多不列。
 pub fn camera_json(doc: &Doc) -> Value {
     let setup = &doc.interact.camera;
     let mut out = serde_json::to_value(setup).unwrap_or(Value::Null);
     for (i, path) in setup.shots.iter().enumerate().filter_map(|(i, s)| Some((i, s.path.as_ref()?))) {
-        out["shots"][i]["path"] = json!({ "secs": path.secs(), "samples": path.frames.len(), "about": path.about });
+        out["shots"][i]["path"] = condense(path);
     }
     out
 }

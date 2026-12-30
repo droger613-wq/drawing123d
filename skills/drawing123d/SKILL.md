@@ -284,6 +284,15 @@ parts library, hole specs and custom materials are shared.
   it leads; `to: null` = no destination) and `scenes[].reachable`. Changing
   scene works when played in the desktop and web apps and in exported HTML that
   includes all scenes.
+- `guide_set` replaces the guide: ordered `steps` that explain the model across
+  scenes. Each step may have `scene` (id or name; default current), `view`
+  (`pos`, `target`, `fov`, `flat`, `roll`, `path`) or `shot` (a saved camera of
+  that scene), `clip`, `mark` (`{"id": …}`, the object to highlight), `text`
+  (max 160 characters) and `secs` (0.5-600; omit to work it out from the text,
+  clip and recorded move). Pass `id` to keep an existing step. `info` lists
+  `guide` with `plays_secs` per step, `total_secs` and `missing` (`scene`,
+  `clip`, `mark` that were deleted since). The desktop and web apps show the
+  steps; exports do not include them yet.
 
 ## Interaction nodes
 

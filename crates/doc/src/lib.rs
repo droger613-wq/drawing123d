@@ -19,11 +19,13 @@ mod node;
 mod places;
 mod scenes;
 pub mod scenes_export;
+mod guide;
 mod serde_io;
 mod thread;
 mod world_axes;
 
 pub use flatten::{EXPLODE_PERCENT_MAX, ExplodeOverride};
+pub use guide::StepLook;
 pub use holes::{HoleCountersink, HoleDepth, HoleFeature, HoleTarget,
                 SharedHole, SharedHoleFeature, SharedHoleTarget};
 pub use library::{InstanceNode, PartLibrary, PartLibraryEntry};
@@ -177,7 +179,9 @@ pub struct Doc {
     pub physics: geom::physics::PhysicsSetup,
     /// 互動節點，見 `DocData::interact`。
     pub interact: geom::interact::InteractSetup,
-    /// 場景清單與沒在編輯的場景（見 scenes.rs）；以上欄位是正在編輯的場景。
+    /// 解說步驟，跨場景（見 guide.rs）。
+    pub guide: geom::guide::Guide,
+    /// 場景清單與沒在編輯的場景（見 scenes.rs）；`guide` 以上欄位是正在編輯的場景。
     pub(crate) scenes: SceneSet,
     /// 正在編輯的場景裡共用模型的物件，見 scenes/links.rs。
     pub(crate) links: scenes::Links,

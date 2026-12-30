@@ -131,6 +131,8 @@ pub(crate) struct AnimState {
     /// 關閉「接續播放下一段」時為真（0.38.1）；預設 false＝接續播放開啟，
     /// 段落播完（播一次模式）自動依清單順序播下一段、跳過 0 秒空段落。
     pub(crate) play_next_off: bool,
+    /// 解說的一步只播自己選的段落，播完停住。
+    pub(crate) solo: bool,
     /// 是否以動畫姿態顯示（播放、拖時間軸時為真；「歸位」或改模型後回到模型位置）。
     pub(crate) previewing: bool,
     pub(crate) rec: Option<Recorder>,
@@ -239,6 +241,7 @@ impl AnimState {
     fn stop_preview(&mut self) {
         self.previewing = false;
         self.playing = false;
+        self.solo = false;
         self.physics_preview = None;
     }
 
@@ -341,6 +344,7 @@ pub(crate) fn ends_preview(cmd: &Command) -> bool {
             | Command::DeleteInteractNode { .. }
             | Command::SetInteractCamera { .. }
             | Command::SetInteractPlaces { .. }
+            | Command::SetGuide { .. }
             | Command::Copy { .. }
     )
 }

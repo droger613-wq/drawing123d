@@ -1,0 +1,147 @@
+//! 解說步驟的操作，並在 `info` 列出每一步的秒數與找不到的東西。
+
+use super::anim::TargetSpec;
+use super::camera::{condense, find_shot};
+use super::scenes;
+use crate::{ApiError, Code};
+use doc::Doc;
+use geom::guide::{Guide, GuideStep};
+use geom::interact::{CameraPath, CameraShot};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use session::Command;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewSpec {
+    pub pos: [f64; 3],
+    pub target: [f64; 3],
+    pub fov: Option<f64>,
+    #[serde(default)]
+    pub flat: bool,
+    #[serde(default)]
+    pub roll: f64,
+    /// 錄下的移動；省略時，位置沒改的步驟沿用原來錄的。
+    pub path: Option<CameraPath>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepSpec {
+    /// 沿用原來的步驟；省略＝新的步驟。
+    pub id: Option<String>,
+    /// 場景 id 或名稱；省略＝目前的場景。
+    pub scene: Option<String>,
+    pub view: Option<ViewSpec>,
+    /// 用那個場景存好的鏡頭，和 `view` 擇一。
+    pub shot: Option<String>,
+    pub clip: Option<String>,
+    pub mark: Option<TargetSpec>,
+    #[serde(default)]
+    pub text: String,
+    pub secs: Option<f64>,
+}
+
+fn view_of(doc: &Doc, spec: &StepSpec, scene: &str, id: &str) -> Result<Option<CameraShot>, ApiError> {
+    if let Some(key) = &spec.shot {
+        if spec.view.is_some() {
+            return Err(ApiError::new(Code::Usage, "view 和 shot 只能給一個").with_field("shot"));
+        }
+        let shot = doc.scene_view(scene).and_then(|v| find_shot(&v.interact.camera.shots, key).cloned());
+        let shot = shot.ok_or_else(|| ApiError::new(Code::NotFound, "那個場景沒有這個鏡頭").with_field("shot"))?;
+        return Ok(Some(CameraShot { id: id.to_owned(), name: String::new(), ..shot }));
+    }
+    let Some(v) = &spec.view else { return Ok(None) };
+    let was = doc.guide.step(id).and_then(|s| s.view.as_ref()).filter(|o| (o.pos, o.target) == (v.pos, v.target));
+    Ok(Some(CameraShot {
+        id: id.to_owned(),
+        name: String::new(),
+        pos: v.pos,
+        target: v.target,
+        fov: v.fov.unwrap_or(super::camera::DEFAULT_FOV),
+        flat: v.flat,
+        roll: v.roll,
+        path: v.path.clone().or_else(|| was.and_then(|o| o.path.clone())),
+    }))
+}
+
+pub fn guide_set(doc: &Doc, steps: &[StepSpec]) -> Result<Command, ApiError> {
+    let step = |s: &StepSpec| {
+        let scene = match &s.scene {
+            Some(key) => scenes::find(doc, key, "scene")?,
+            None => doc.scenes().active().to_owned(),
+        };
+        let id = s.id.clone().unwrap_or_else(|| doc::new_id("step"));
+        let view = view_of(doc, s, &scene, &id)?;
+        let mark = s.mark.as_ref().map(TargetSpec::target);
+        Ok(GuideStep { id, scene, view, clip: s.clip.clone(), mark, text: s.text.clone(), secs: s.secs })
+    };
+    let steps = steps.iter().map(step).collect::<Result<_, ApiError>>()?;
+    Ok(Command::SetGuide { guide: Guide { steps } })
+}
+
+/// `info` 的 `guide`：每一步停幾秒、哪些東西已經不在；錄下的移動只列長度。
+pub fn guide_json(doc: &Doc) -> Value {
+    let step = |s: &GuideStep| {
+        let look = doc.step_look(s);
+        let lost: Vec<&str> = [(look.scene_lost, "scene"), (look.clip_lost, "clip"), (look.mark_lost, "mark")]
+            .into_iter()
+            .filter_map(|(lost, what)| lost.then_some(what))
+            .collect();
+        let mut out = serde_json::to_value(s).unwrap_or(Value::Null);
+        if let Some(path) = s.view.as_ref().and_then(|v| v.path.as_ref()) {
+            out["view"]["path"] = condense(path);
+        }
+        out["plays_secs"] = json!(look.secs);
+        out["missing"] = json!(lost);
+        out
+    };
+    json!({ "steps": doc.guide.steps.iter().map(step).collect::<Vec<_>>(), "total_secs": doc.guide_secs() })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::info::info_json;
+    use crate::{Api, BatchOptions, Paths};
+    use serde_json::{Value, json};
+    use session::Session;
+
+    #[test]
+    fn 兩個場景排成解說步驟() {
+        let mut api = Api::new(Paths::unrestricted());
+        let mut s = Session::default();
+        let mut run = |s: &mut Session, ops: &[Value]| api.run_batch(s, ops, &BatchOptions::default());
+        run(&mut s, &[
+            json!({ "op": "add_prim", "kind": "box", "as": "屋頂" }),
+            json!({ "op": "interact_camera_set", "shots": [{ "name": "門口", "pos": [0, -300, 80], "target": [0, 0, 20], "roll": 5 }] }),
+        ])
+        .unwrap();
+        let first = s.doc.scenes().active().to_owned();
+        let roof = s.doc.nodes[0].id().to_owned();
+        run(&mut s, &[json!({ "op": "scene_add", "name": "廚房" })]).unwrap();
+        let path = json!({ "frames": [[0, 0, -90, 9, 0, 0, 0, 0], [4, 90, 0, 9, 0, 0, 0, 0]] });
+        let view = |path: Value| json!({ "pos": [0, -90, 9], "target": [0, 0, 0], "path": path });
+        run(&mut s, &[json!({ "op": "guide_set", "steps": [
+            { "scene": first, "shot": "門口", "mark": { "id": roof }, "text": "屋頂可以掀開" },
+            { "id": "st_b", "scene": "廚房", "view": view(path), "secs": 8 },
+        ] })])
+        .unwrap();
+        let guide = info_json(&s.doc, "in-memory")["guide"].clone();
+        assert_eq!(guide["steps"][0]["view"]["roll"], json!(5.0));
+        assert_eq!((&guide["steps"][0]["plays_secs"], &guide["total_secs"]), (&json!(3.0), &json!(11.0)));
+        assert_eq!((&guide["steps"][1]["view"]["path"]["secs"], &guide["steps"][1]["missing"]), (&json!(4.0), &json!([])));
+        // 位置沒改時沿用錄好的移動
+        run(&mut s, &[json!({ "op": "guide_set", "steps": [{ "id": "st_b", "view": view(Value::Null) }] })]).unwrap();
+        assert!(s.doc.guide.steps[0].view.as_ref().unwrap().path.is_some());
+        for bad in [
+            json!({ "scene": "沒有" }),
+            json!({ "shot": "沒有" }),
+            json!({ "clip": "沒有" }),
+            json!({ "mark": { "id": "沒有" } }),
+            json!({ "text": "字".repeat(161) }),
+        ] {
+            assert!(run(&mut s, &[json!({ "op": "guide_set", "steps": [bad] })]).is_err());
+        }
+        assert_eq!(s.doc.guide.steps.len(), 1);
+    }
+}

@@ -8,6 +8,7 @@ pub(crate) mod camera_pad;
 pub(crate) mod camera_panel;
 pub(crate) mod camera_rig;
 pub(crate) mod dot;
+pub(crate) mod guide_panel;
 mod panel;
 pub(crate) mod places_mark;
 pub(crate) mod places_panel;
