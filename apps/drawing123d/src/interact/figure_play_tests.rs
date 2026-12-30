@@ -41,8 +41,9 @@ fn deleted_ones_stop_and_edited_ones_are_reloaded() {
     let mut play = FigurePlay::default();
     play.start("a", &rig.motions[0]).unwrap();
     play.of("a", &wave).unwrap().at = 1.9;
-    let short = rig.motion_from_keys("短".into(), &Preset::Walk.keys()).unwrap();
-    rig.motions[0] = Motion { id: wave.clone(), ..short };
+    let mut short = rig.motion_from_keys("短".into(), &Preset::Walk.keys()).unwrap();
+    short.id = wave.clone();
+    rig.motions[0] = short;
     play.check(|_| Some(&rig));
     assert_eq!((play.of("a", &wave).unwrap().at, play.of("a", &wave).unwrap().secs()), (1.0, 1.0));
     rig.motions.remove(0);
