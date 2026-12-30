@@ -8,7 +8,7 @@ use crate::interact::camera_panel::NARROW;
 use crate::interact::camera_rig::Run;
 use crate::interact::guide_panel::{GuideCtx, GuideExit};
 use eframe::egui::{self, Align2, Color32, FontId, pos2, vec2};
-use geom::anim::clip_duration;
+use geom::anim::timing::clip_duration;
 use geom::guide::{Guide, GuideStep};
 use geom::interact::{CameraAt, CameraPath, CameraShot};
 use session::Command;

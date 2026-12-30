@@ -3,7 +3,8 @@
 
 use crate::scenes::SceneView;
 use crate::{Doc, SceneNode};
-use geom::anim::{AnimTarget, clip_duration};
+use geom::anim::AnimTarget;
+use geom::anim::timing::clip_duration;
 use geom::guide::{Guide, GuideStep, auto_secs};
 
 /// 一個步驟現在的狀況。
