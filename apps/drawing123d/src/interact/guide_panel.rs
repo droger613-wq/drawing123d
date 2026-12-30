@@ -4,6 +4,7 @@
 //! 這裡只收集修改，整份改好後由 `app/guide_ui.rs` 送一筆 Command。
 
 use super::camera_rig::clock;
+use super::guide_watch::Watch;
 use doc::{Doc, SceneView, StepLook};
 use eframe::egui::{self, Button, Color32, ComboBox, DragValue, Frame, Layout, RichText, TextEdit, Ui, vec2};
 use geom::anim::AnimTarget;
@@ -37,6 +38,8 @@ pub(crate) struct GuideState {
     pub(crate) secs: Option<(String, f64)>,
     /// 要亮起來的零件。
     pub(crate) lit: HashSet<String>,
+    /// 正在觀看；這時面板收起來。
+    pub(crate) watch: Option<Watch>,
 }
 
 pub(crate) enum GuideExit {
@@ -51,6 +54,9 @@ pub(crate) enum GuideExit {
     StopRecord,
     /// 結束動畫預覽，回到模型的樣子。
     Home,
+    /// 從第一步開始觀看。
+    Watch,
+    ExportHtml,
 }
 
 pub(crate) struct GuideCtx<'a> {
@@ -138,6 +144,12 @@ impl GuideCtx<'_> {
             let steps = &doc.guide.steps;
             if steps.is_empty() {
                 return;
+            }
+            for (key, on, exit) in [("watch", self.blocked.is_none(), GuideExit::Watch), ("export", true, GuideExit::ExportHtml)] {
+                let tip = self.i18n.t(&format!("panel.guide.{key}_tip"));
+                if self.button(ui, on, &format!("panel.guide.{key}")).on_hover_text(tip).clicked() {
+                    self.exits.push(exit);
+                }
             }
             let (count, secs) = (steps.len().to_string(), format!("{:.0}", doc.guide_secs()));
             let mut total = self.i18n.t_args("panel.guide.total", &[("count", &count), ("secs", &secs)]);

@@ -272,7 +272,7 @@ impl App {
         Director::ground(&self.shots_pose(), stick)
     }
 
-    fn shots_pose(&self) -> CameraPose {
+    pub(super) fn shots_pose(&self) -> CameraPose {
         let fov = self.shots.playing.as_ref().and_then(|p| p.director.fov);
         let fov = fov.unwrap_or_else(|| square_fov(f64::from(self.camera.fov_deg), f64::from(self.last_vp_aspect)));
         CameraPose { pos: from_vec(self.camera.pos), target: from_vec(self.camera.target), fov, flat: self.camera.flat, roll: self.camera.roll.into() }

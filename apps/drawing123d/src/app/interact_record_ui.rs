@@ -37,8 +37,8 @@ impl App {
     /// 面板開著、沒在試看也沒被別的工具占用，才能操控與錄製。
     pub(super) fn rig_on(&self) -> bool {
         let free = self.shots.preview.is_none() && !self.interact.busy() && self.blocks.picking.is_none();
-        if self.guide_running() {
-            // 錄解說的鏡頭時，那一步的動畫可以一起播
+        if self.guide_running() || self.watching() {
+            // 錄或看解說的鏡頭時，那一步的動畫可以一起播
             return free && self.anim.rec.is_none() && self.sketch_session.is_none() && self.feature_session.is_none();
         }
         free && self.shots.open && self.shots_blocked().is_none()
@@ -56,7 +56,7 @@ impl App {
     }
 
     fn rig_keys(&self, ctx: &egui::Context) -> RigPush {
-        if ctx.egui_wants_keyboard_input() {
+        if ctx.egui_wants_keyboard_input() || self.watching() {
             return RigPush::default();
         }
         ctx.input(|i| {

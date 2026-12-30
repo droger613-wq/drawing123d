@@ -150,6 +150,8 @@ pub struct ViewportParams<'a> {
     pub dim_overlays: &'a [DimOverlay],
     pub crosshair_cursor: bool,
     pub nav: Option<NavMode>,
+    /// 右上角要不要放 ViewCube 與主視圖按鈕
+    pub show_cube: bool,
     /// 右上角主視圖按鈕的提示文字；由呼叫端翻譯後傳入，viewport-egui 不依賴 i18n
     pub home_tip: &'a str,
     /// ViewCube 懸停時的提示文字
@@ -668,7 +670,7 @@ fn handle_viewcube(
 ) -> bool {
     // 右上角 3D ViewCube 與主視圖按鈕（分配於視口之後，確保優先接收指標事件）
     let mut pointer_in_cube = false;
-    if !camera.lock.turn && rect.width() > 165.0 && rect.height() > 150.0 {
+    if params.show_cube && !camera.lock.turn && rect.width() > 165.0 && rect.height() > 150.0 {
         let cube_size = 112.0;
         let cube_rect = Rect::from_min_size(Pos2::new(rect.right() - cube_size - 10.0, rect.top() + 10.0), Vec2::splat(cube_size));
         let home_rect = Rect::from_min_size(Pos2::new(cube_rect.left() - 28.0, cube_rect.top() + 2.0), Vec2::splat(24.0));

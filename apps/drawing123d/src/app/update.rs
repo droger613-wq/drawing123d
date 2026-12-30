@@ -97,6 +97,7 @@ impl eframe::App for App {
         self.frames_tick(&ctx);
         self.anim_tick(&ctx);
         self.interact_tick(&ctx);
+        self.watch_tick(&ctx);
         self.shots_tick(&ctx);
         self.rig_tick(&ctx);
         self.shots_show();
@@ -115,6 +116,7 @@ impl eframe::App for App {
             && !self.shared_dialog_open()
             && self.anim_output.frames_job.is_none()
             && self.anim_output.frames_dialog.is_none()
+            && !self.watch_keys(&ctx)
             && !self.interact_escape(&ctx)
             && !self.shots_escape(&ctx)
             && !self.rig_owns_keys(&ctx)
@@ -154,6 +156,37 @@ impl eframe::App for App {
             self.mat.picker.sync_from(flat.mat, &flat.color);
         }
 
+        let watching = self.watching();
+        if !watching {
+            self.frame_panels_ui(ui, &ctx);
+            self.material_window_block(&ctx);
+        }
+
+        let (vp_rect_for_prompt, gizmo_draw_info) = self.viewport_panel(&ctx, ui);
+
+        // 若使用者正在 2D 草圖模式，於畫布上方顯示草圖繪製工具條
+        if let Some(stage) = vp_rect_for_prompt {
+            if watching {
+                self.guide_label_ui(&ctx, stage);
+                self.watch_ui(&ctx, stage);
+            } else {
+                self.stage_overlays_ui(&ctx, stage);
+            }
+            self.drive_screenshot(&ctx, stage);
+        }
+
+        if !watching {
+            self.sketch_toolbar_block(&ctx, vp_rect_for_prompt);
+            self.floating_panels_block(&ctx, vp_rect_for_prompt, gizmo_draw_info);
+        }
+        self.unsaved_prompt_ui(&ctx);
+        self.save_name_dialog_ui(&ctx);
+    }
+}
+
+impl App {
+    /// 3D 畫面四周的面板；加入的順序決定誰佔滿整個寬度。
+    fn frame_panels_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let arch = self.profile == crate::UiProfile::Architectural;
         if arch {
             self.tray_sync();
@@ -178,45 +211,33 @@ impl eframe::App for App {
             self.dock_ui(ui);
         }
         self.ai_panel_ui(ui);
-        self.anim_rec_bar_ui(&ctx);
+        self.anim_rec_bar_ui(ctx);
+    }
 
-        self.material_window_block(&ctx);
-
-        let (vp_rect_for_prompt, gizmo_draw_info) = self.viewport_panel(&ctx, ui);
-
-        // 若使用者正在 2D 草圖模式，於畫布上方顯示草圖繪製工具條
-        if let Some(stage) = vp_rect_for_prompt {
-            self.picked_hole_overlay_ui(&ctx, stage);
-            self.anim_role_overlay_ui(&ctx, stage);
-            self.anim_collision_overlay_ui(&ctx, stage);
-            self.explode_arrows_overlay_ui(&ctx, stage);
-            self.physics_bounce_overlay_ui(&ctx, stage);
-            self.anim_trial_banner_ui(&ctx, stage);
-            self.modeling_window_ui(&ctx);
-            self.interact_window_ui(&ctx, stage);
-            self.shots_window_ui(&ctx, stage);
-            self.places_window_ui(&ctx, stage);
-            self.pad_overlay_ui(&ctx, stage);
-            self.play_overlay_ui(&ctx, stage);
-            self.travel_curtain_ui(&ctx, stage);
-            self.analysis_windows_ui(&ctx);
-            self.guide_label_ui(&ctx, stage);
-            self.anim_path_overlay_ui(&ctx, stage);
-            self.overlays_ui(&ctx, stage);
-            self.profile_hint_ui(&ctx);
-            self.hole_props_ui(&ctx, stage);
-            // 物件樹、屬性、零件庫、共用孔、螺紋孔都在左右停靠面板（dock.rs），
-            // 工具列「物件樹」分類的按鈕切換右側分頁。
-            self.part_edit_banner_ui(&ctx, stage);
-            self.shared_hole_edit_banner_ui(&ctx, stage);
-            self.drive_screenshot(&ctx, stage);
-        }
-
-        self.sketch_toolbar_block(&ctx, vp_rect_for_prompt);
-
-
-        self.floating_panels_block(&ctx, vp_rect_for_prompt, gizmo_draw_info);
-        self.unsaved_prompt_ui(&ctx);
-        self.save_name_dialog_ui(&ctx);
+    /// 疊在 3D 畫面上的東西。
+    fn stage_overlays_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        self.picked_hole_overlay_ui(ctx, stage);
+        self.anim_role_overlay_ui(ctx, stage);
+        self.anim_collision_overlay_ui(ctx, stage);
+        self.explode_arrows_overlay_ui(ctx, stage);
+        self.physics_bounce_overlay_ui(ctx, stage);
+        self.anim_trial_banner_ui(ctx, stage);
+        self.modeling_window_ui(ctx);
+        self.interact_window_ui(ctx, stage);
+        self.shots_window_ui(ctx, stage);
+        self.places_window_ui(ctx, stage);
+        self.pad_overlay_ui(ctx, stage);
+        self.play_overlay_ui(ctx, stage);
+        self.travel_curtain_ui(ctx, stage);
+        self.analysis_windows_ui(ctx);
+        self.guide_label_ui(ctx, stage);
+        self.anim_path_overlay_ui(ctx, stage);
+        self.overlays_ui(ctx, stage);
+        self.profile_hint_ui(ctx);
+        self.hole_props_ui(ctx, stage);
+        // 物件樹、屬性、零件庫、共用孔、螺紋孔都在左右停靠面板（dock.rs），
+        // 工具列「物件樹」分類的按鈕切換右側分頁。
+        self.part_edit_banner_ui(ctx, stage);
+        self.shared_hole_edit_banner_ui(ctx, stage);
     }
 }

@@ -39,6 +39,8 @@ pub struct ScenesPlan {
     pub start: usize,
     /// 沒有實體、沒放進檔案的場景名稱。
     pub empty: Vec<String>,
+    /// 解說步驟；沒要求或沒有步驟時為 `None`。
+    pub guide: Option<Value>,
 }
 
 fn entry(e: &Entry, plan: &AnimExportPlan) -> Value {
@@ -62,8 +64,11 @@ impl Doc {
 
     /// 全部場景的匯出規劃；一個有實體的場景都沒有時回錯誤。
     pub fn scenes_export_plan(&self, choice: ScenesChoice<'_>, opts: &BakeOpts) -> Result<ScenesPlan, String> {
-        let mut out = ScenesPlan { scenes: Vec::new(), start: 0, empty: Vec::new() };
+        let mut out = ScenesPlan { scenes: Vec::new(), start: 0, empty: Vec::new(), guide: None };
         for (slot, doc) in self.scenes().list().iter().zip(self.scene_docs()) {
+            if choice.content.guide && self.guide_skips(&slot.id, choice.clips, choice.content) {
+                continue;
+            }
             let name = if slot.name.is_empty() { choice.unnamed } else { &slot.name }.to_owned();
             let plan = match doc.scene_plan(choice, opts) {
                 Ok(plan) => plan,
@@ -82,6 +87,10 @@ impl Doc {
         }
         if out.scenes.is_empty() {
             return Err("沒有可以輸出的實體".into());
+        }
+        if choice.content.guide {
+            let list: Vec<_> = out.scenes.iter().map(|s| (s.id.as_str(), &s.plan)).collect();
+            out.guide = self.guide_viewer(&list);
         }
         Ok(out)
     }

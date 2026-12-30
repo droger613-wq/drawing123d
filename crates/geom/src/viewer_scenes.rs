@@ -10,7 +10,7 @@ pub struct ViewerScene<'a> {
     pub id: &'a str,
     pub name: &'a str,
     pub glb: &'a [u8],
-    /// 同 [`crate::viewer_html::viewer_html`] 的 `clips`、`interact` 與 `camera`。
+    /// 同 [`crate::viewer_html::ViewerParts`] 的 `clips`、`interact` 與 `camera`。
     pub clips: &'a [Value],
     pub interact: Option<&'a Value>,
     pub camera: Option<&'a Value>,

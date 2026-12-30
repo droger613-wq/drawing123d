@@ -18,6 +18,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Curtain } from './curtain.js';
 import { readBytes, readConfig, readGlb } from './embedded.js';
+import { Guide } from './guide.js';
 import { LABELS } from './labels.js';
 import { Speaker } from './sound.js';
 import { Stage } from './stage.js';
@@ -65,6 +66,7 @@ class Viewer {
     this.busy = false;
     /// 只有最後一次要求的場景會顯示
     this.turn = 0;
+    this.guide = cfg.guide ? this.makeGuide(cfg.guide) : null;
     this.fillBar();
     window.addEventListener('resize', () => this.resize());
     // 播放列在手機上可能變成兩排，畫面讓出位置
@@ -88,6 +90,26 @@ class Viewer {
     });
   }
 
+  /// 解說時換場景走同一條路，只是不跑積木；結束後照一般方式重新打開眼前的場景。
+  makeGuide(guide) {
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.textContent = this.labels.guide;
+    again.addEventListener('click', () => {
+      again.blur();
+      this.guide.open();
+    });
+    $('d123-bar').append(again);
+    return new Guide({
+      guide,
+      labels: this.labels,
+      host: this.host,
+      go: (index) => this.go(index),
+      stage: () => (this.busy || !this.stage?.quiet ? null : this.stage),
+      leave: () => this.go(this.guide.run.step.scene),
+    });
+  }
+
   resize() {
     this.host.style.bottom = `${$('d123-bar').offsetHeight}px`;
     const w = this.host.clientWidth || window.innerWidth;
@@ -108,7 +130,7 @@ class Viewer {
   async load(cfg) {
     const [gltf, makePhysics] = await Promise.all([
       new Promise((done, fail) => new GLTFLoader().parse(readGlb(cfg), '', done, fail)),
-      cfg.interact?.physics ? this.physics() : null,
+      cfg.interact?.physics && !this.guide?.on ? this.physics() : null,
     ]);
     return { gltf, makePhysics };
   }
@@ -119,14 +141,17 @@ class Viewer {
     $('d123-msg').textContent = '';
     this.index = index;
     if (this.menu) this.menu.value = String(index);
+    const quiet = !!this.guide?.on;
     this.stage = new Stage({
+      index, quiet,
       cfg: this.scenes[index], gltf, makePhysics, arrival,
       labels: this.labels, normal: this.normal, speaker: this.speaker,
-      many: !!this.menu, canvas: this.renderer.domElement, host: this.host, scene: this.scene,
+      many: !!(this.menu || this.guide), canvas: this.renderer.domElement, host: this.host, scene: this.scene,
       onGo: (go) => this.travel(go),
       // 走過場景之後重新開始，是從開場場景重來
       onRestart: () => arrival && (this.go(this.first), true),
     });
+    if (quiet) this.guide.arrive(this.stage);
     if (this.warn) $('d123-msg').textContent = this.warn;
   }
 
@@ -160,7 +185,10 @@ class Viewer {
 
   async run() {
     try {
-      this.show(this.first, await this.load(this.scenes[this.first]));
+      // 有解說的檔案，打開就從解說開始
+      this.guide?.begin();
+      const first = this.guide?.run.step.scene ?? this.first;
+      this.show(first, await this.load(this.scenes[first]));
     } catch (e) {
       this.fail(e);
       return;
@@ -172,7 +200,10 @@ class Viewer {
   tick(now) {
     const dt = Math.min(Math.max((now - this.last) / 1000, 0), 0.1);
     this.last = now;
-    if (!this.busy) this.stage.tick(dt, now);
+    if (!this.busy) {
+      this.stage.tick(dt, now);
+      this.guide?.tick(dt);
+    }
     this.renderer.render(this.scene, this.stage.camera);
     this.stage.drawn();
     requestAnimationFrame((next) => this.tick(next));
@@ -211,6 +242,7 @@ function automation(viewer) {
       physics: () => !!s().physics,
     },
     node: (name) => s()?.node(name) ?? null,
+    guide: viewer.guide,
   };
 }
 

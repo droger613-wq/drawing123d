@@ -5,7 +5,7 @@
 use geom::glb::{GlbAnimation, GlbItem, GlbSceneNode, write_glb_scene};
 use geom::bevy_project::{BevyInput, BevyPart, bevy_project, named};
 use crate::scenes_html::{HtmlScenes, scenes_html};
-use geom::viewer_html::{ViewerLang, ViewerStyle, viewer_html};
+use geom::viewer_html::{ViewerLang, ViewerParts, ViewerStyle, viewer_html};
 use geom::import2d::in_face;
 use geom::interact::PlayData;
 use geom::{ExportFace, ExportItem, Geom, export_pairs};
@@ -25,11 +25,13 @@ pub struct HtmlOpts {
     pub interact: Option<Value>,
     /// 開場鏡頭與玩家的操作限制。
     pub camera: Option<Value>,
+    /// 解說步驟。
+    pub guide: Option<Value>,
     /// 2D 面；`nodes` 的網格編號接在 `meshes` 後面。
     pub faces: Vec<ExportFace>,
     /// 有值時包成 Bevy 專案的 zip，不是 HTML。
     pub bevy: Option<BevyOpts>,
-    /// 有值時放進好幾個場景；上面的 `clips`、`interact`、`camera`、`faces` 與另外給的網格都不用。
+    /// 有值時放進好幾個場景；上面的 `clips`、`interact`、`camera`、`guide`、`faces` 與另外給的網格都不用。
     pub scenes: Option<HtmlScenes>,
 }
 
@@ -136,7 +138,10 @@ pub fn scene_export<K: GeometryKernel + ?Sized>(
     }
     let glb = scene_glb(kernel, meshes, nodes, animations, linear, faces)?;
     Ok(match html {
-        Some(h) => viewer_html(&glb, &h.title, h.lang, h.style, &h.clips, h.interact.as_ref(), h.camera.as_ref()).into_bytes(),
+        Some(h) => {
+            let parts = ViewerParts { clips: &h.clips, interact: h.interact.as_ref(), camera: h.camera.as_ref(), guide: h.guide.as_ref() };
+            viewer_html(&glb, &h.title, h.lang, h.style, parts).into_bytes()
+        }
         None => glb,
     })
 }

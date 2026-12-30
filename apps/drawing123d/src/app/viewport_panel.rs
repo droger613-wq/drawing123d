@@ -64,6 +64,9 @@ impl App {
         let rect = ui.available_rect_before_wrap();
         self.last_vp_aspect = (rect.width() / rect.height().max(1.0)).max(0.01);
         let (events, gizmo_draw_info, base_center) = self.viewport_show(ui, rect);
+        if self.watching() {
+            return (Some(rect), None); // 觀看解說時只能轉畫面，不選取物件
+        }
         self.draw_face_snap_label(ui, rect);
         self.shots_guide(ui, rect);
         self.draw_sketch_plane_chooser(ui, rect);
@@ -97,7 +100,7 @@ impl App {
             ViewportParams {
                 rect,
                 mode: self.view.display_mode,
-                show_grid: self.view.show_grid,
+                show_grid: self.view.show_grid && !self.watching(),
                 exposure: self.view.render_exposure,
                 environment: self.view.render_env,
                 background: self.view.render_bg,
@@ -119,6 +122,7 @@ impl App {
                 dim_overlays: &dim_overlays,
                 crosshair_cursor,
                 nav,
+                show_cube: !self.watching(),
                 home_tip: self.i18n.t("tool.view_home.tip"),
                 snap_labels: snap_labels(&self.i18n),
                 cube_tip: self.i18n.t("tool.viewcube.tip"),

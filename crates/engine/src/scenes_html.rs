@@ -27,6 +27,8 @@ pub struct HtmlScenes {
     pub list: Vec<HtmlScene>,
     /// 從第幾個開始。
     pub start: usize,
+    /// 解說步驟，跨場景。
+    pub guide: Option<Value>,
 }
 
 pub(crate) fn scenes_html<K: GeometryKernel + ?Sized>(
@@ -52,5 +54,5 @@ pub(crate) fn scenes_html<K: GeometryKernel + ?Sized>(
             entries: &s.entries,
         })
         .collect();
-    Ok(viewer_html_scenes(&html.title, html.lang, html.style, &list, scenes.start).into_bytes())
+    Ok(viewer_html_scenes(&html.title, html.lang, html.style, &list, scenes.start, scenes.guide.as_ref()).into_bytes())
 }

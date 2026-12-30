@@ -33,6 +33,8 @@ pub(crate) enum ExportFocus {
     Physics,
     /// 「匯出…」選 Bevy：放目前做得到的動畫與鏡頭。
     Bevy,
+    /// 解說面板：只放解說步驟，以及它用到的場景與動畫。
+    Guide,
 }
 
 /// 匯出對話框狀態。
@@ -55,6 +57,8 @@ pub(crate) struct AnimExportDialog {
     pub physics: Option<bool>,
     /// 是否放進開場鏡頭與操作限制；沒有設定或匯出 GLB 時為 `None`。
     pub camera: Option<bool>,
+    /// 是否放進解說步驟；沒有步驟或不是匯出 HTML 時為 `None`。
+    pub guide: Option<bool>,
     /// 用到物理的積木要帶著物理。
     pub physics_needed: bool,
     /// 是否放進全部場景；只有一個場景，或不是匯出 HTML 時為 `None`。
@@ -91,9 +95,10 @@ impl<'a> AnimCtrlCtx<'a> {
             logic: None,
             physics: None,
             camera: None,
+            guide: None,
             physics_needed: false,
             // 從動畫、鏡頭等面板匯出的是眼前這個場景的東西
-            scenes: several.then_some(matches!(focus, ExportFocus::All | ExportFocus::Logic)),
+            scenes: several.then_some(matches!(focus, ExportFocus::All | ExportFocus::Logic | ExportFocus::Guide)),
             focus,
             only_selected: None,
             bevy,
@@ -278,6 +283,7 @@ impl<'a> AnimCtrlCtx<'a> {
             html: d.html,
             lang: d.lang,
             style: d.style,
+            guide: if content.guide { doc.guide_viewer(&[(doc.scenes().active(), &plan)]) } else { None },
             bevy: d.bevy.map(|part| (part, self.doc().play_data(content))),
             plan,
             msg,

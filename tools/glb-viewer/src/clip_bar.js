@@ -37,7 +37,7 @@ export class ClipBar {
 
   /// 停在上一段的播放列回到可以用的樣子，再列出段落。
   fill(optional) {
-    const none = this.clips.length === 0;
+    const none = this.first < 0;
     this.hide(none && optional);
     for (const el of [this.select, ...this.controls]) el.disabled = none;
     this.select.innerHTML = '';
@@ -45,6 +45,11 @@ export class ClipBar {
     this.clips.forEach((c, i) => {
       if (!c.userData.d123_logic_only) this.option(c.name || `#${i + 1}`, String(i));
     });
+  }
+
+  /// 第一個列在選單的段落；沒有時是 -1。
+  get first() {
+    return this.clips.findIndex((c) => !c.userData.d123_logic_only);
   }
 
   option(text, value) {
@@ -65,7 +70,7 @@ export class ClipBar {
 
   /// 選單最前面加上不播段落的那一項；沒有可選的段落時整列收起來。
   addFree(label) {
-    if (this.clips.every((c) => c.userData.d123_logic_only)) {
+    if (this.first < 0) {
       this.hide(true);
       return;
     }
@@ -169,6 +174,14 @@ export class ClipBar {
     this.slider.step = String(Math.max(clip.duration / 1000, 0.001));
     this.setPlaying(false);
     this.sync();
+  }
+
+  /// 解說用：換到第 `i` 段，停在開頭或結尾，只播一次；`i` 是 null 時停在靜止姿態。
+  cue(i, end) {
+    this.pick(i);
+    this.loopBox.checked = false;
+    this.applyLoop();
+    if (end) this.setTime(this.duration());
   }
 
   setTime(t) {

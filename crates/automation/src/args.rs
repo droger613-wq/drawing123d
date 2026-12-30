@@ -92,7 +92,7 @@ pub struct ExportArgs {
     /// render 渲染樣式（環境光、無格線邊線，預設）。
     #[serde(default)]
     pub style: Option<String>,
-    /// HTML 要放的內容：all（預設，動畫、互動節點、積木與物理）、animation、interact、logic 或 physics。
+    /// HTML 要放的內容：all（預設，全部）、animation、interact、logic、physics、camera 或 guide。
     #[serde(default)]
     pub include: Option<String>,
     /// Bevy 專案（.zip）：只要 `drawing123d` 資料夾，換進已經有的專案。

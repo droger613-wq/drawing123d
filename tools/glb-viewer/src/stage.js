@@ -18,32 +18,39 @@ export class Stage {
   /// `cfg` 是這個場景的設定，`gltf` 是剛讀好、還沒人用過的模型。
   /// `makePhysics` 是準備好的物理引擎；沒有物理或做不起來時是 null。
   /// `arrival` 是從哪個入口進來、帶著哪些變數；直接打開時是 null。
-  constructor({ cfg, gltf, labels, normal, canvas, host, scene, makePhysics, speaker, many, arrival, onGo, onRestart }) {
+  /// `index` 是第幾個場景；`quiet` 為真時只給人看（解說用），不能拖、不跑積木與物理。
+  constructor({ cfg, gltf, labels, normal, canvas, host, scene, makePhysics, speaker, many, arrival, index, quiet, onGo, onRestart }) {
     this.labels = labels;
     this.host = host;
     this.scene = scene;
     this.root = gltf.scene;
+    this.gltf = gltf;
+    Object.assign(this, { index, quiet: !!quiet });
+    /// 正在解說的那一步
+    this.tour = null;
     this.onGo = onGo;
     this.onRestart = onRestart;
     this.end = new AbortController();
     const { signal } = this.end;
-    this.setup = arrive(gltf, cfg.interact, arrival?.entry) ?? null;
+    this.setup = quiet ? null : (arrive(gltf, cfg.interact, arrival?.entry) ?? null);
     if (arrival && this.setup?.logic) this.setup = { ...this.setup, logic: { ...this.setup.logic, carried: arrival.vars } };
     this.camera = new PerspectiveCamera(40, 1, 0.001, 1000);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
-    this.view = new CameraView(cfg.camera, this.camera, this.controls);
+    // 解說的每一步自己帶鏡頭，不用開場鏡頭與操作限制
+    const shots = quiet ? null : cfg.camera;
+    this.view = new CameraView(shots, this.camera, this.controls);
     /// 拖動模式、執行積木、即時物理；檔案沒有時是 null
     this.drag = this.logic = this.physics = null;
     if (this.setup?.physics && makePhysics) this.physics = makePhysics(this.setup);
     scene.add(this.root);
     this.bar = new ClipBar({
       labels, gltf, metas: cfg.clips, signal,
-      // 只有鏡頭或看場景時，沒有動畫就不放播放列
+      // 只有鏡頭、解說或看場景時，沒有動畫就不放播放列
       optional: many || !!cfg.camera,
       onPick: (i) => (i === null ? this.setDragging(true) : this.pick(i)),
     });
-    this.keys = new Keys({ signal, logic: () => (this.logicOn ? this.logic : null), onSpace: () => $('d123-play').click() });
+    this.keys = new Keys({ signal, logic: () => (this.logicOn ? this.logic : null), onSpace: () => quiet || $('d123-play').click() });
     this.bounds = this.bar.bounds();
     this.grid = normal ? addNormalOverlay(this.root, this.bounds) : null;
     if (this.grid) scene.add(this.grid);
@@ -52,11 +59,11 @@ export class Stage {
     this.syncCamera();
     this.fit();
     /// 開場鏡頭錄的時候為主的物件
-    this.main = mainObject(gltf, cfg.camera?.start, this.view);
+    this.main = mainObject(gltf, shots?.start, this.view);
     this.view.open();
     this.bar.setPlaying(false);
     if (this.setup) this.addDragging(gltf, canvas, speaker);
-    else this.bar.pick(this.bar.clips.length ? 0 : -1);
+    else this.bar.pick(this.bar.first);
   }
 
   listen(signal) {
@@ -84,8 +91,29 @@ export class Stage {
     this.drag.home();
   }
 
+  // ---------- 解說 ----------
+
+  setTour(tour) {
+    this.tour?.dispose();
+    this.tour = tour;
+  }
+
+  /// 換成跟著另一個物件；原來藏起來的主角畫回來。
+  follow(main) {
+    this.main?.show(true);
+    this.main = main;
+  }
+
+  /// 模型檔第 `node` 個節點。
+  byGlb(node) {
+    let found = null;
+    this.root.traverse((o) => (found ??= this.gltf.parser.associations.get(o)?.nodes === node ? o : null));
+    return found;
+  }
+
   /// 不再使用：聲音、物理、畫面上的東西與監聽全部收掉。
   dispose() {
+    this.setTour(null);
     this.logic?.stop();
     this.end.abort();
     this.physics?.live.free();
@@ -252,6 +280,7 @@ export class Stage {
   }
 
   tick(dt, now) {
+    this.tour?.tick(dt, now);
     this.bar.tick(dt);
     if (this.logicOn) this.logic.tick(dt);
     else this.tickPlain(dt);
@@ -274,6 +303,7 @@ export class Stage {
 
   /// 這一幀畫完之後。
   drawn() {
+    this.tour?.drawn();
     this.main.release();
   }
 

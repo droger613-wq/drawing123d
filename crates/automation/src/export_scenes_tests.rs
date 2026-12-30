@@ -75,3 +75,39 @@ fn one_scene_can_still_be_exported_alone() {
     export(&dir, "en.html", en).unwrap();
     assert_eq!(config(&dir, "en.html")["scenes"][0]["name"], "Scene 1");
 }
+
+#[test]
+fn the_guide_goes_along_or_alone() {
+    let dir = test_dir("export-scenes-guide");
+    saved(&dir);
+    let include = |what: &str, scenes: Option<&str>| ExportArgs {
+        include: Some(what.into()),
+        scenes: scenes.map(str::to_owned),
+        force: true,
+        ..Default::default()
+    };
+    let refused = |out: &str, a: ExportArgs| export(&dir, out, a).unwrap_err().code;
+    assert_eq!(refused("g.html", include("guide", None)), Code::Usage, "還沒有步驟");
+    assert_eq!(export(&dir, "all.html", ExportArgs { force: true, ..Default::default() }).unwrap()["guide_steps"], json!(0));
+
+    let paths = Paths::rooted(&dir).unwrap();
+    let mut s = project::load(&paths, "p.d123").unwrap().session;
+    let mut api = Api::new(paths);
+    let hero = json!({ "id": s.doc.nodes[0].id() });
+    let steps = json!([{ "scene": "森林", "text": "森林" }, { "text": "回家", "mark": hero, "secs": 4 }]);
+    api.run_batch(&mut s, &[json!({ "op": "guide_set", "steps": steps })], &BatchOptions::default()).unwrap();
+    project::save(&s, &dir.join("p.d123")).unwrap();
+
+    // 不寫就一起放；只放解說時不帶積木
+    assert_eq!(export(&dir, "all.html", ExportArgs { force: true, ..Default::default() }).unwrap()["guide_steps"], json!(2));
+    let out = export(&dir, "g.html", include("guide", None)).unwrap();
+    assert_eq!((&out["guide_steps"], &out["scenes"][0]["logic"]), (&json!(2), &json!(false)));
+    let guide = &config(&dir, "g.html")["guide"];
+    assert_eq!((&guide["steps"][0]["scene"], &guide["steps"][1]["secs"]), (&json!(1), &json!(4.0)));
+    assert!(guide["steps"][1]["mark"]["node"].is_u64(), "{guide}");
+    // 只匯出目前的場景：只有這個場景的步驟
+    let out = export(&dir, "one.html", include("guide", Some("current"))).unwrap();
+    assert_eq!((&out["guide_steps"], &config(&dir, "one.html")["guide"]["steps"][0]["text"]), (&json!(1), &json!("回家")));
+    assert_eq!(refused("g.zip", include("guide", None)), Code::Usage, "Bevy 專案還不能放");
+    export(&dir, "all.zip", include("all", None)).unwrap();
+}

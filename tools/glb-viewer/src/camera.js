@@ -176,6 +176,26 @@ export class CameraView {
     return true;
   }
 
+  // ---------- 解說 ----------
+
+  /// 移到 `shot` 的起點；`secs` 是 0 時直接到。
+  glide(shot, secs) {
+    const from = this.pose();
+    this.halt();
+    this.shifts.clear();
+    if (secs > 0) this.moving = { from, to: shot, orbit: true, secs, elapsed: 0 };
+    else {
+      this.see(shot.fov, shot.flat);
+      this.place(shot);
+    }
+  }
+
+  /// 從頭播放錄下的移動。
+  play(shot) {
+    this.halt();
+    this.playback = { shot, secs: 0 };
+  }
+
   // ---------- 積木移動鏡頭 ----------
 
   /// 錄製推著走的物件這一幀移開多遠（物件 → 模型座標 mm）。每一幀算物件的姿態前呼叫，`dt` 和接著的 `run` 相同。
