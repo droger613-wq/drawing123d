@@ -21,6 +21,18 @@ pub(crate) const PRESETS: [&str; Preset::ALL.len()] = [
 /// 動作最長（秒）。
 const LONGEST: f64 = 60.0;
 
+/// 拖動作的時間；回傳有沒有真的拖。拉桿自己會四捨五入，不能算成拖過，不然一播就停。
+pub(super) fn time_slider(ui: &mut Ui, at: &mut f64, secs: f64) -> bool {
+    let shown = ((*at * 100.0).round() / 100.0).min(secs);
+    let mut to = shown;
+    ui.add(Slider::new(&mut to, 0.0..=secs).max_decimals(2));
+    let moved = (to - shown).abs() > 0.006;
+    if moved {
+        *at = to;
+    }
+    moved
+}
+
 impl FigureCtx<'_> {
     /// 加內建的動作或自己擺一段。
     pub(super) fn add_motion_ui(&mut self, ui: &mut Ui, figure: &str) {
@@ -60,7 +72,7 @@ impl FigureCtx<'_> {
         ui.horizontal(|ui| {
             ui.label(i18n.t("panel.figure_motion.at"));
             let secs = draft.secs;
-            if ui.add(Slider::new(&mut draft.at, 0.0..=secs).max_decimals(2)).changed() {
+            if time_slider(ui, &mut draft.at, secs) {
                 draft.playing = false;
             }
         });
@@ -114,3 +126,7 @@ impl FigureCtx<'_> {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "figure_motion_panel_tests.rs"]
+mod tests;
