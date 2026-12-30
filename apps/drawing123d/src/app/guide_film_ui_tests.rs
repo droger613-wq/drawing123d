@@ -75,8 +75,8 @@ fn frame(h: &mut Bench) {
 fn the_dialog_says_what_the_film_will_hold() {
     let mut h = bench();
     h.get_by_label("匯出 MP4…").click();
-    h.step();
-    h.step();
+    // 新出現的視窗第一幀只量大小，要再幾幀才看得到
+    (0..4).for_each(|_| h.step());
     let dialog = h.state().guide.film_dialog.as_ref().unwrap();
     assert!(dialog.bilingual && dialog.choices == 1);
     // 0.5＋0.5 秒，中間淡出 0.2 秒

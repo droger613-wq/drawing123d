@@ -66,24 +66,3 @@ fn a_view_that_never_answers_gives_up() {
     }
     assert_eq!(last, Err(FilmError::Silent));
 }
-
-/// 暫時：印出一個小檔案，拿去用播放軟體核對。
-#[test]
-fn temp_dump() {
-    use std::io::Write;
-    let mut film = Film::new(FilmWant { short: 360, ..WANT }, "x.mp4".into(), 0.0, 1.0).unwrap();
-    for i in 0..60 {
-        let look = Look {
-            mark: Some((egui::vec2(300.0 + i as f32, 160.0), "圓柱 1".into())),
-            dark: if i > 50 { (i - 50) as f64 / 10.0 } else { 0.0 },
-            text: "先把底板放平，再把圓柱對準中間的孔，慢慢往下壓到底。Press it all the way down.".into(),
-        };
-        film.shoot(look, None);
-        film.answer(190);
-        film.advance();
-        film.develop().unwrap();
-    }
-    let guide = Guide { music: Some(geom::guide_sound::GuideMusic { sound: "calm".into(), volume: 60.0 }), ..Default::default() };
-    let bytes = film.finish(&guide).unwrap();
-    let _ = writeln!(std::io::stderr(), "\nDUMPFILM {} DUMPEND", geom::b64::encode(&bytes));
-}
