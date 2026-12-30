@@ -1,7 +1,7 @@
 //! 底層（`session`、`doc`、`geom`、`engine`、`cadrum`）回傳的訊息是中文，這裡在顯示前換成目前語系。
-//! 網格轉實體與自由曲面的訊息在 `mesh_msg.rs`、`nurbs_msg.rs`，匯入、網格造型與物理的在 `detail_msg.rs`，其餘都收在這裡。
+//! 網格轉實體與自由曲面的訊息在 `mesh_msg.rs`、`nurbs_msg.rs`，匯入、網格造型與物理的在 `detail_msg.rs`，多個場景與出入口的在 `scene_msg.rs`，其餘都收在這裡。
 //! 新增訊息只要在兩張表各加一列，並在兩個語系檔補上同一個 key。
-use crate::detail_msg;
+use crate::{detail_msg, scene_msg};
 use i18n::I18n;
 
 /// 整句固定的訊息：(中文原文, 翻譯 key)。zh-TW 的翻譯值必須和原文逐字相同（測試守門）。
@@ -342,13 +342,6 @@ const EXACT: &[(&str, &str)] = &[
     ("互動程式沒有變更", "msg.core_session.logic_unchanged"),
     ("鏡頭沒有變更", "msg.core_session.camera_unchanged"),
     ("已更新鏡頭", "msg.core_session.camera_updated"),
-    ("入口與觸發區沒有變更", "msg.core_session.places_unchanged"),
-    ("已更新入口與觸發區", "msg.core_session.places_updated"),
-    ("入口或觸發區的編號不正確", "err.core_session.places_id"),
-    ("入口或觸發區的位置必須是有限數值", "err.core_session.places_finite"),
-    ("觸發區的寬、深、高要大於 0", "err.core_session.zone_size"),
-    ("找不到從入口出現的物件", "err.core_session.entry_object"),
-    ("正在試玩別的場景，請先停止試玩", "err.core_session.visiting"),
     ("鏡頭的位置或視角不正確", "err.core_session.camera_view"),
     ("錄下的鏡頭移動不正確", "err.core_session.camera_path"),
     ("鏡頭名稱不可空白", "err.core_session.camera_name"),
@@ -376,20 +369,6 @@ const EXACT: &[(&str, &str)] = &[
     ("路徑或面的資料不正確", "err.core_session.interact_track_bad"),
     ("這個面太細，請改選較簡單的面", "err.core_session.interact_track_heavy"),
     ("自由度的值必須是有限數值", "err.core_session.interact_value_finite"),
-    // 多個場景（帶名稱的在 PATTERNS）
-    ("已改成這個場景獨立的物件", "msg.core_session.scene_unshared"),
-    ("物件沒有和其他場景共用", "msg.core_session.scene_not_shared"),
-    ("只能選目前以外的場景", "err.core_session.scene_not_other"),
-    ("請先選取要放進場景的物件", "err.core_session.scene_place_empty"),
-    ("場景名稱沒有變更", "msg.core_session.scene_name_unchanged"),
-    ("已調整場景順序", "msg.core_session.scene_moved"),
-    ("場景順序沒有變更", "msg.core_session.scene_order_unchanged"),
-    ("開場場景沒有變更", "msg.core_session.scene_start_unchanged"),
-    ("找不到這個場景", "err.core_session.scene_missing"),
-    ("場景名稱不可空白", "err.core_session.scene_name_blank"),
-    ("已經有同名的場景", "err.core_session.scene_name_taken"),
-    ("至少要留一個場景", "err.core_session.scene_keep_one"),
-    ("檔案裡的場景清單不正確", "err.core_session.scene_list_bad"),
     // V0.20 階段 4：挖孔與共用孔規格（session/doc 新增訊息；帶變數的在 PATTERNS）
     ("已刪除孔", "msg.core_session.hole_deleted"),
     // 真螺紋牙型：退回底孔／牙數上限提示（doc thread_notice，session 串接）
@@ -447,16 +426,6 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["已自動加上 ", " 條約束"], "msg.core_session.auto_constrained"),
     (&["已匯入網格「", "」。這是網格不是實體：要布林運算或匯出 STEP，請按「修改」→「網格轉實體」"], "msg.core_session.mesh_imported"),
     (&["已匯入 STEP「", "」"], "msg.core_session.step_imported"),
-    (&["已放進場景「", "」"], "msg.core_session.scene_placed"),
-    (&["物件已經在場景「", "」裡"], "msg.core_session.scene_already_in"),
-    (&["已從場景「", "」移出"], "msg.core_session.scene_removed_from"),
-    (&["場景「", "」裡沒有這個物件"], "msg.core_session.scene_not_in"),
-    (&["已新增場景「", "」"], "msg.core_session.scene_added"),
-    (&["已複製場景「", "」"], "msg.core_session.scene_copied"),
-    (&["已刪除場景「", "」"], "msg.core_session.scene_deleted"),
-    (&["場景已改名為「", "」"], "msg.core_session.scene_renamed"),
-    (&["開場場景改為「", "」"], "msg.core_session.scene_start_set"),
-    (&["已切換到場景「", "」"], "msg.core_session.scene_switched"),
     (&["已匯入裝配體「", "」（", " 個實例，共用 ", " 個原型）"], "msg.core_session.assembly_imported"),
     (&["已匯入組裝「", "」（", " 個實例，共用 ", " 個原型）"], "msg.core_session.assembly_node_imported"),
     (&["已重新匯入組裝「", "」（", " 個實例，共用 ", " 個原型）"], "msg.core_session.assembly_reimported"),
@@ -632,12 +601,13 @@ fn localize_line(i18n: &I18n, line: &str) -> String {
 
 /// 整段文字剛好是表裡的一句時回傳翻譯。
 fn whole(i18n: &I18n, text: &str) -> Option<String> {
-    if let Some((_, key)) = EXACT.iter().chain(detail_msg::EXACT).find(|(zh, _)| *zh == text) {
+    if let Some((_, key)) = EXACT.iter().chain(detail_msg::EXACT).chain(scene_msg::EXACT).find(|(zh, _)| *zh == text) {
         return Some(i18n.t(key).to_owned());
     }
     let (key, values) = PATTERNS
         .iter()
         .chain(detail_msg::PATTERNS)
+        .chain(scene_msg::PATTERNS)
         .filter_map(|(parts, key)| captures(text, parts).map(|v| (parts, key, v)))
         // 變數裡含「；」或換行，代表樣板吃進了好幾句；這種情況交給上層逐句處理
         .filter(|(_, _, v)| v.iter().all(|s| !s.contains('；') && !s.contains('\n')))
@@ -750,26 +720,26 @@ mod tests {
     }
 
     fn samples() -> Vec<String> {
-        let exact = EXACT.iter().map(|(zh, _)| (*zh).to_owned());
-        let patterns = PATTERNS.iter().map(|(parts, _)| join(parts, ["1", "2", "3", "4"]));
+        let exact = EXACT.iter().chain(scene_msg::EXACT).map(|(zh, _)| (*zh).to_owned());
+        let patterns = PATTERNS.iter().chain(scene_msg::PATTERNS).map(|(parts, _)| join(parts, ["1", "2", "3", "4"]));
         exact.chain(patterns).collect()
     }
 
     #[test]
     fn zh_tw_values_match_the_source_text() {
         let zh = I18n::new("zh-TW");
-        for (text, key) in EXACT {
+        for (text, key) in EXACT.iter().chain(scene_msg::EXACT) {
             assert_eq!(zh.t(key), *text, "{key}");
         }
-        for (parts, key) in PATTERNS {
+        for (parts, key) in PATTERNS.iter().chain(scene_msg::PATTERNS) {
             assert_eq!(zh.t(key), join(parts, ["{a}", "{b}", "{c}", "{d}"]), "{key}");
         }
     }
 
     #[test]
     fn source_text_still_exists_in_lower_layers() {
-        let exact = EXACT.iter().map(|(zh, _)| *zh);
-        let parts = PATTERNS.iter().flat_map(|(p, _)| p.iter().copied());
+        let exact = EXACT.iter().chain(scene_msg::EXACT).map(|(zh, _)| *zh);
+        let parts = PATTERNS.iter().chain(scene_msg::PATTERNS).flat_map(|(p, _)| p.iter().copied());
         for text in exact.chain(parts) {
             assert!(SOURCES.iter().any(|s| s.contains(text)), "底層找不到這段文字：{text}");
         }

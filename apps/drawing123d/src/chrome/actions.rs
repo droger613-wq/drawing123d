@@ -302,8 +302,8 @@ impl App {
         false
     }
 
-    /// 切換功能前的清理：取消擺放/待定位/安排狀態，收起物件樹面板。
-    fn act_prepare(&mut self, act: Act) {
+    /// 離開互動的節點、鏡頭與試玩。
+    fn act_leave_interact(&mut self, act: Act) {
         // 換到別的功能就結束互動的放置與預覽；面板開關、檢視類的動作不影響
         let camera = act == Act::InteractCamera;
         let interact = camera || matches!(act, Act::InteractNodes | Act::InteractTrack | Act::InteractBlocks);
@@ -319,6 +319,11 @@ impl App {
         if !camera && (!looks || interact || act == Act::Animation) {
             self.shots_close();
         }
+    }
+
+    /// 切換功能前的清理：取消擺放/待定位/安排狀態，收起物件樹面板。
+    fn act_prepare(&mut self, act: Act) {
+        self.act_leave_interact(act);
         if !matches!(
             act,
             Act::Prim(_)

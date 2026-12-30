@@ -21,7 +21,7 @@ use viewport::axis;
 use viewport::facesnap::FaceSnapKind;
 use viewport::gizmo::gizmo_scale;
 use viewport::subpick::{edge_circle, pick_edge, pick_scene_solid, pick_sketch};
-use viewport_egui::{DragMods, PointMarker, ThickLineSegment};
+use viewport_egui::{DragMods, PointMarker, SketchFillOverlay, ThickLineSegment};
 
 pub(super) const NODE_COLOR: [f32; 4] = [0.95, 0.45, 0.10, 1.0];
 
@@ -603,7 +603,14 @@ impl App {
     // ---------- 畫面標示 ----------
 
     /// 放置中畫圓點；預覽中在每個能動的節點畫出可動的方向。
-    pub(super) fn interact_overlays(&self, h: f32, lines: &mut Vec<ThickLineSegment>, marks: &mut Vec<PointMarker>) {
+    pub(super) fn interact_overlays(
+        &self,
+        h: f32,
+        fills: &mut Vec<SketchFillOverlay>,
+        lines: &mut Vec<ThickLineSegment>,
+        marks: &mut Vec<PointMarker>,
+    ) {
+        self.places_overlays(h, fills, lines, marks);
         let Some((_, scene)) = &self.interact.scene else { return };
         if let Some(d) = self.interact.draft.as_ref().filter(|d| d.along.is_some()) {
             self.interact_draw_along(d, scene, h, lines, marks);

@@ -270,6 +270,17 @@ parts library, hole specs and custom materials are shared.
 - `scene_rename`, `scene_move` (`index` from 0), `scene_start` (opening scene)
   and `scene_delete` (at least one must remain) take `id`: a scene id, its
   name, or an alias.
+- Connect scenes: `interact_places_set` replaces the current scene's `entries`
+  (`name`, `at` = where the object's bottom centre lands, `turn`, `object`) and
+  `zones` (`name`, `at` = bottom centre, `size` [w,d,h], `turn`), plus
+  `own_vars` (variables reset to 0 on every visit; others carry over to the
+  same-named variable). Then `interact_route_add` (`object`, `zone` or omit it
+  for a click, `scene_id`, `entry`) writes the blocks that change scene. Set
+  the entry in the destination scene and the zone in the departure scene.
+  `info` lists `interact_places`, `routes` (every change-scene block and where
+  it leads; `to: null` = no destination) and `scenes[].reachable`. Changing
+  scene works when played in the desktop and web apps; exported HTML runs zones
+  but stays in the exported scene.
 
 ## Interaction nodes
 
@@ -341,6 +352,9 @@ Setting a node never moves the model.
   `d123_paint` (`OBJ`, input `COLOR`) takes the standard color blocks
   (`colour_picker` with `COLOUR: "#rrggbb"`, `colour_rgb`, `colour_blend`,
   `colour_random`) or a variable holding a color.
+  Scene blocks: `d123_on_zone` (event, `OBJ`, `WAY: in|out`, `ZONE` = a zone id)
+  and `d123_go_scene` (`ENTRY` = `sceneId` or `sceneId/entryId`, input `SECS`
+  for the fade; it ends its stack).
   Camera blocks: `d123_camera_to` (`SHOT` = a camera view id, input `SECS`),
   `d123_camera_play` (`SHOT`; plays that view's recorded `path`; when it was recorded around an object, that object moves along),
   `d123_camera_look` (`OBJ`, `SECS`), `d123_camera_zoom` (inputs `SCALE`,

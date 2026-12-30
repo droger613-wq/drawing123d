@@ -95,7 +95,7 @@ impl Doc {
         let read = if text.is_empty() { Ok(Workspace::default()) } else { Workspace::from_json(text) };
         let mut ws = read.map_err(|_| "積木資料的格式不正確".to_owned())?;
         let mut ids = ws.fresh_ids();
-        let mut create = |kind: &str| Block::create(kind, &mut ids).ok_or_else(|| format!("缺少積木 {kind}"));
+        let mut create = |kind: &str| Block::create(kind, &mut ids).ok_or_else(|| "沒有換場景的積木".to_owned());
         let mut go = create("d123_go_scene")?;
         go.set_text("ENTRY", to);
         let mut head = create(if zone.is_some() { "d123_on_zone" } else { "d123_on_click" })?;
@@ -112,11 +112,11 @@ impl Doc {
                     b.set_text("ENTRY", to);
                 }
             }
-            Some(last) => ws.place(vec![go], &Place::After(last.id)).map_err(|_| "積木接不上去".to_owned())?,
+            Some(last) => ws.place(vec![go], &Place::After(last.id)).map_err(|_| "換場景的積木接不上去".to_owned())?,
             None => {
                 let low = ws.stacks.iter().filter_map(|s| position(s.first())).map(|p| p.1).reduce(f64::max);
                 let at = Place::Free { x: 20.0, y: low.map_or(20.0, |y| y + 200.0) };
-                ws.place(vec![head, go], &at).map_err(|_| "積木接不上去".to_owned())?;
+                ws.place(vec![head, go], &at).map_err(|_| "換場景的積木接不上去".to_owned())?;
             }
         }
         Ok(ws.to_json())
