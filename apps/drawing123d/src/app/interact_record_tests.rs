@@ -1,4 +1,4 @@
-//! 錄製鏡頭的整套操作：真正按住控制球的箭頭，走每幀流程。
+//! 錄製鏡頭的整套操作：真正按住控制球的按鈕，走每幀流程。
 
 use super::*;
 use crate::chrome::Act;
@@ -9,12 +9,11 @@ use std::time::Duration;
 
 const PC: Vec2 = vec2(1362.0, 872.0);
 const PHONE: Vec2 = vec2(390.0, 844.0);
-/// 控制球各部分的順序，見 `camera_ball::PARTS`。
+/// 控制球各部分的順序，見 `camera_pad::KEYS`。
 const RIGHT: usize = 0;
 const UP: usize = 2;
 const AHEAD: usize = 4;
-const TURN_RIGHT: usize = 6;
-const TILT_RIGHT: usize = 10;
+const ROLL_RIGHT: usize = 7;
 
 struct Ui {
     h: Harness<'static, App>,
@@ -46,7 +45,7 @@ impl Ui {
         let ctx = out.h.ctx.clone();
         out.h.state_mut().run_act(Act::InteractCamera, egui::Rect::NOTHING, &ctx);
         out.steps(3);
-        assert!(out.app().shots.open && out.app().shots.rig.ball.size > 0.0);
+        assert!(out.app().shots.open && out.app().shots.rig.pad.size > 0.0);
         out
     }
 
@@ -82,14 +81,27 @@ impl Ui {
     }
 
     fn at(&self, part: usize) -> Pos2 {
-        self.app().shots.rig.ball.part_at(part)
+        self.app().shots.rig.pad.key_at(part)
     }
 
-    /// 按住一支箭頭幾幀，放開後等它停下來。
+    /// 拖曳中間的視角方塊。
+    fn drag_cube(&mut self, by: Vec2) {
+        let from = self.app().shots.rig.pad.center;
+        self.mouse(from, true);
+        self.steps(1);
+        for k in 1..=5 {
+            self.input(vec![Event::PointerMoved(from + by * (k as f32 / 5.0))]);
+            self.steps(1);
+        }
+        self.mouse(from + by, false);
+        self.steps(3);
+    }
+
+    /// 按住一個按鈕幾幀，放開後等它停下來。
     fn hold(&mut self, part: usize, frames: usize) {
         let at = self.at(part);
         self.mouse(at, true);
-        assert_ne!(self.app().shots.rig.ball.push(), RigPush::default(), "按到第 {part} 支");
+        assert_ne!(self.app().shots.rig.pad.push(), RigPush::default(), "按到第 {part} 個");
         self.steps(frames);
         self.mouse(at, false);
         self.steps(60);
@@ -133,9 +145,10 @@ fn holding_an_arrow_keeps_moving_and_letting_go_stops() {
     u.steps(20);
     assert_eq!(u.cam(), still);
     let from = u.cam();
-    u.hold(TURN_RIGHT, 20);
+    u.drag_cube(vec2(60.0, 0.0));
     assert!(gap(u.cam().pos, from.pos) > 5.0 && gap(u.cam().target, from.target) < 0.01, "繞著中心轉");
-    u.hold(TILT_RIGHT, 20);
+    u.press("左右傾斜按鈕");
+    u.hold(ROLL_RIGHT, 20);
     assert!(u.cam().roll > 5.0);
     u.press("擺正");
     assert_eq!(u.cam().roll, 0.0);
@@ -145,14 +158,15 @@ fn holding_an_arrow_keeps_moving_and_letting_go_stops() {
 #[test]
 fn a_recorded_move_is_saved_in_one_step_and_plays_back() {
     let mut u = Ui::new(PC);
-    let undo = u.app().session.history.undo_len();
+    let undo = u.app().history_undo_len();
     let start = u.cam();
+    u.press("左右傾斜按鈕");
     u.press("從目前畫面開始錄製");
     u.hold(AHEAD, 15);
-    u.hold(TILT_RIGHT, 15);
+    u.hold(ROLL_RIGHT, 15);
     let end = u.cam();
     u.press("停止錄製");
-    assert_eq!(u.app().session.history.undo_len(), undo + 1);
+    assert_eq!(u.app().history_undo_len(), undo + 1);
     let shot = u.shots()[0].clone();
     let path = shot.path.clone().unwrap();
     assert!(path.secs() > 3.0 && path.about.is_none(), "{}", path.secs());
@@ -226,7 +240,7 @@ fn an_object_can_be_the_subject_in_third_and_first_person() {
     assert!((eye[0] - center[0]).hypot(eye[1] - center[1]) < 0.01 && eye[2] > center[2]);
     assert!(u.app().build_render_instances().is_empty(), "自己不畫");
     u.press("從目前畫面開始錄製");
-    u.hold(TURN_RIGHT, 15);
+    u.drag_cube(vec2(60.0, 0.0));
     assert!(gap(u.cam().pos, eye) < 0.01, "原地轉頭");
     u.hold(AHEAD, 15);
     assert!(gap(u.cam().pos, eye) > 1.0);
@@ -246,11 +260,11 @@ fn on_a_phone_two_fingers_push_two_arrows_beside_the_frame() {
     let mut u = Ui::new(PHONE);
     u.press("從目前畫面開始錄製");
     let stage = u.app().chrome.last_stage.unwrap();
-    assert!(stage.contains_rect(u.app().shots.rig.ball.rect()), "整個控制球都在畫面裡");
+    assert!(stage.contains_rect(u.app().shots.rig.pad.rect()), "整個控制球都在畫面裡");
     let touch = |id, phase, pos| Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(id), phase, pos, force: None };
     let (right, ahead) = (u.at(RIGHT), u.at(AHEAD));
     u.input(vec![touch(1, TouchPhase::Start, right), touch(2, TouchPhase::Start, ahead)]);
-    assert_eq!(u.app().shots.rig.ball.push(), RigPush { right: 1.0, ahead: 1.0, ..Default::default() });
+    assert_eq!(u.app().shots.rig.pad.push(), RigPush { right: 1.0, ahead: 1.0, ..Default::default() });
     let from = u.cam();
     u.steps(15);
     assert!(gap(u.cam().pos, from.pos) > 5.0);

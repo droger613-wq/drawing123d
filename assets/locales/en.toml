@@ -2913,7 +2913,9 @@ first_tip = "Look out from the object: turn with the cube, walk with the arrows.
 third = "Third person"
 third_tip = "Always face the object: left, right, up and down circle it, forward and back change the distance"
 speed = "Move speed"
-speed_tip = "How fast the arrows at the bottom right move the camera. On a computer, W A S D also move and Q E go down and up"
+speed_tip = "How fast the buttons at the bottom right move the camera. On a computer, W A S D also move and Q E go down and up"
+roll = "Tilt buttons"
+roll_tip = "Show two more buttons that lean the picture to the left or right"
 level = "Level"
 record = "Record from here"
 record_tip = "Every camera move is recorded until you press Stop or Esc"
@@ -2927,7 +2929,9 @@ play = "Play"
 playing = "Playing {time} / {total}"
 stop_play = "Stop playing"
 
-[panel.interact_camera.ball]
+[panel.interact_camera.pad]
+roll_left = "LEAN L"
+roll_right = "LEAN R"
 right = "RIGHT"
 left = "LEFT"
 up = "UP"

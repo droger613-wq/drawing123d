@@ -3,7 +3,7 @@
 //! 錄製時視角怎麼動就怎麼記（控制球、方塊、拖曳都算），停止後一次寫進文件。
 
 use super::state::App;
-use crate::interact::camera_ball::corner;
+use crate::interact::camera_pad::corner;
 use crate::interact::camera_panel::NARROW;
 use crate::interact::camera_rig::{About, Run, Size, clock};
 use eframe::egui::{self, Align2, Area, Color32, Id, Key, RichText, Sense, vec2};
@@ -19,8 +19,8 @@ const ENTER_SECS: f64 = 0.4;
 /// 一段最長錄幾秒。
 const LONGEST: f64 = 600.0;
 
-fn ball_id() -> Id {
-    Id::unique("interact_camera_ball")
+fn pad_id() -> Id {
+    Id::unique("interact_camera_pad")
 }
 
 fn exact(p: glam::Vec3) -> [f64; 3] {
@@ -43,12 +43,12 @@ impl App {
 
     /// 每一幀 egui 處理輸入之前：先收走按在箭頭上的手指，可以好幾根同時按。
     pub(super) fn rig_input(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        let ball = &self.shots.rig.ball;
+        let pad = &self.shots.rig.pad;
         // 上面蓋著別的視窗時，按到的是那個視窗
-        let hit = |pos| ball.hit(pos).filter(|_| ctx.layer_id_at(pos).is_some_and(|l| l.id == ball_id()));
+        let hit = |pos| pad.hit(pos).filter(|_| ctx.layer_id_at(pos).is_some_and(|l| l.id == pad_id()));
         let touched = self.shots.rig.fingers.filter(&mut raw.events, hit);
         for (zone, what) in touched {
-            self.shots.rig.ball.touched(zone, what);
+            self.shots.rig.pad.touched(zone, what);
         }
     }
 
@@ -84,7 +84,7 @@ impl App {
         }
         if !self.rig_on() {
             self.rig_stop(ctx);
-            self.shots.rig.ball.hide();
+            self.shots.rig.pad.hide();
             self.shots.rig.moving = RigPush::default();
             if !self.shots.open {
                 self.rig_free();
@@ -104,7 +104,7 @@ impl App {
     }
 
     fn rig_move(&mut self, ctx: &egui::Context, dt: f64) {
-        let want = crate::interact::camera_ball::plus(&self.shots.rig.ball.push(), &self.rig_keys(ctx));
+        let want = crate::interact::camera_pad::plus(&self.shots.rig.pad.push(), &self.rig_keys(ctx));
         let push = self.shots.rig.ease(&want, dt);
         if push.is_some() {
             self.camera.anim = None;
@@ -302,7 +302,7 @@ impl App {
         let Some(shot) = self.session.doc.interact.camera.shot(id).cloned() else { return };
         self.rig_look(ctx, &shot, true);
         self.shots.rig.secs = 0.0;
-        self.shots.rig.ball.hide();
+        self.shots.rig.pad.hide();
         let start = ctx.input(|i| i.time);
         self.shots.rig.run = Some(Run::Play { id: id.to_owned(), start, rev: self.doc_rev });
         ctx.request_repaint();
@@ -408,29 +408,29 @@ impl App {
         }
     }
 
-    pub(super) fn rig_ball_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+    pub(super) fn rig_pad_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
         if !self.rig_on() || matches!(self.shots.rig.run, Some(Run::Play { .. })) {
-            self.shots.rig.ball.hide();
+            self.shots.rig.pad.hide();
             return;
         }
         let narrow = stage.width() < NARROW;
         let panel = self.shots.rect.filter(|_| narrow && self.shots.rig.run.is_none()).map(|r| r.top() - 4.0);
-        let ball = &mut self.shots.rig.ball;
-        (ball.center, ball.size) = corner(stage, narrow, panel);
-        let ball = &self.shots.rig.ball;
-        let names = ["right", "left", "up", "down", "ahead", "back"].map(|n| format!("panel.interact_camera.ball.{n}"));
+        let pad = &mut self.shots.rig.pad;
+        (pad.center, pad.size) = corner(stage, narrow, panel);
+        let pad = &self.shots.rig.pad;
+        let names = ["right", "left", "up", "down", "ahead", "back", "roll_left", "roll_right"].map(|n| format!("panel.interact_camera.pad.{n}"));
         let names = names.each_ref().map(|key| self.i18n.t(key));
         let labels = super::viewport_panel::cube_labels(&self.i18n);
         let tip = self.i18n.t("tool.viewcube.tip");
         let camera = &mut self.camera;
-        Area::new(ball_id()).fixed_pos(ball.rect().min).constrain(false).show(ctx, |ui| {
-            ui.allocate_exact_size(ball.rect().size(), Sense::click_and_drag());
-            let hover = ctx.pointer_hover_pos().filter(|p| ctx.layer_id_at(*p).is_some_and(|l| l.id == ball_id()));
+        Area::new(pad_id()).fixed_pos(pad.rect().min).constrain(false).show(ctx, |ui| {
+            ui.allocate_exact_size(pad.rect().size(), Sense::click_and_drag());
+            let hover = ctx.pointer_hover_pos().filter(|p| ctx.layer_id_at(*p).is_some_and(|l| l.id == pad_id()));
             let painter = ui.painter().clone();
-            ball.paint_back(&painter, hover, &names);
+            pad.paint(&painter, hover, &names, false);
             let now = ui.input(|i| i.time);
-            viewport_egui::viewcube(ui, camera, ball.cube_rect(), now, tip, &labels);
-            ball.paint_front(&painter, hover, &names);
+            viewport_egui::viewcube(ui, camera, pad.cube_rect(), now, tip, &labels);
+            pad.paint(&painter, hover, &names, true);
         });
     }
 }

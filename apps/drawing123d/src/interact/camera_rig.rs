@@ -1,6 +1,6 @@
 //! 操控鏡頭與錄製的狀態：以誰為主、控制球、正在錄或播的那一段。
 
-use super::camera_ball::Ball;
+use super::camera_pad::CameraPad;
 use crate::blocks::pad::Fingers;
 use geom::Vec3;
 use geom::anim::AnimTarget;
@@ -46,7 +46,7 @@ pub(crate) enum Run {
 }
 
 pub(crate) struct Rig {
-    pub(crate) ball: Ball,
+    pub(crate) pad: CameraPad,
     pub(crate) fingers: Fingers,
     /// 移動速度的倍數。
     pub(crate) speed: f64,
@@ -61,7 +61,7 @@ pub(crate) struct Rig {
 impl Default for Rig {
     fn default() -> Self {
         Self {
-            ball: Ball::default(),
+            pad: CameraPad::default(),
             fingers: Fingers::default(),
             speed: 1.0,
             moving: RigPush::default(),
@@ -88,8 +88,6 @@ impl Rig {
             right: step(m.right, want.right),
             up: step(m.up, want.up),
             ahead: step(m.ahead, want.ahead),
-            turn: step(m.turn, want.turn),
-            tilt: step(m.tilt, want.tilt),
             roll: step(m.roll, want.roll),
         };
         (self.moving != RigPush::default()).then_some(self.moving)

@@ -229,7 +229,7 @@ impl App {
         if !self.shots.open {
             return;
         }
-        self.rig_ball_ui(ctx, stage);
+        self.rig_pad_ui(ctx, stage);
         if self.shots.rig.run.is_some() {
             return self.rig_banner_ui(ctx, stage);
         }

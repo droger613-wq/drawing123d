@@ -2913,7 +2913,9 @@ first_tip = "從物件的眼睛看出去：方塊轉頭看四周，箭頭往前�
 third = "第三人稱"
 third_tip = "一直看著物件：左右上下繞著它轉，前後拉近拉遠"
 speed = "移動速度"
-speed_tip = "按住右下角的箭頭移動鏡頭時多快。電腦也可以按 W A S D 移動、Q E 下降和上升"
+speed_tip = "按住控制球的按鈕移動鏡頭時多快。電腦也可以按 W A S D 移動、Q E 下降和上升"
+roll = "左右傾斜按鈕"
+roll_tip = "在控制球多顯示兩個按鈕，讓畫面往左或往右歪"
 level = "擺正"
 record = "從目前畫面開始錄製"
 record_tip = "開始後視角怎麼移動就怎麼錄，按停止或 Esc 就存起來"
@@ -2927,7 +2929,9 @@ play = "播放"
 playing = "播放 {time} / {total}"
 stop_play = "停止播放"
 
-[panel.interact_camera.ball]
+[panel.interact_camera.pad]
+roll_left = "左傾"
+roll_right = "右傾"
 right = "右"
 left = "左"
 up = "上"

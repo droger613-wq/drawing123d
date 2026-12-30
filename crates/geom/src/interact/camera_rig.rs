@@ -8,10 +8,8 @@ use crate::Vec3;
 use crate::anim::math::{add, cross, len, normalize, scale3 as scale, sub};
 use std::f64::consts::FRAC_PI_2;
 
-/// 每秒移動視距的多少、轉幾弧度、傾斜幾度。
+/// 每秒移動視距的多少、傾斜幾度。
 const MOVE: f64 = 0.35;
-const TURN: f64 = 0.9;
-const TILT: f64 = 0.7;
 const ROLL: f64 = 40.0;
 /// 第一人稱每秒走幾個自己的高度。
 const WALK: f64 = 0.9;
@@ -24,9 +22,6 @@ pub struct RigPush {
     pub right: f64,
     pub up: f64,
     pub ahead: f64,
-    /// 往右、往上轉。
-    pub turn: f64,
-    pub tilt: f64,
     /// 往右歪。
     pub roll: f64,
 }
@@ -44,7 +39,6 @@ pub enum RigView {
 pub fn rig_step(now: &CameraAt, push: &RigPush, view: RigView, dt: f64) -> CameraAt {
     let dist = len(sub(now.pos, now.target)).max(NEAREST);
     let next = CameraAt { roll: now.roll + push.roll * ROLL * dt, ..*now };
-    let (turn, tilt) = (push.turn * TURN * dt, push.tilt * TILT * dt);
     let closer = |r: f64, least: f64| (r * (-push.ahead * MOVE * dt).exp()).max(least.min(r));
     match view {
         RigView::Free { flat } => {
@@ -56,22 +50,19 @@ pub fn rig_step(now: &CameraAt, push: &RigPush, view: RigView, dt: f64) -> Camer
             if !flat {
                 target = add(target, scale(ahead, by(push.ahead)));
             }
-            swing(next, target, r, turn, tilt)
+            swing(next, target, r, 0.0, 0.0)
         }
         RigView::Around { center, nearest } => {
             let r = closer(dist, nearest.max(NEAREST));
             let side = |k: f64| k * MOVE * 2.0 * dt;
-            swing(next, center, r, turn + side(push.right), tilt + side(push.up))
+            swing(next, center, r, side(push.right), side(push.up))
         }
         RigView::Eyes { reach } => {
-            // 從看著的位置回頭看，方位角就是看出去的方向
-            let (_, az, pitch) = around(&pose(now.target, now.pos));
-            let az = az.unwrap_or(FRAC_PI_2);
-            let (sin, cos) = az.sin_cos();
+            let ahead = sub(now.target, now.pos);
+            let [cos, sin, _] = normalize([ahead[0], ahead[1], 0.0]).unwrap_or([0.0, 1.0, 0.0]);
             let step = [cos * push.ahead + sin * push.right, sin * push.ahead - cos * push.right, push.up];
-            let eye = add(now.pos, scale(step, WALK * reach * dt));
-            let ahead = toward(az - turn, limit(pitch, tilt));
-            CameraAt { pos: eye, target: add(eye, scale(ahead, reach.max(NEAREST))), ..next }
+            let by = scale(step, WALK * reach * dt);
+            CameraAt { pos: add(now.pos, by), target: add(now.target, by), ..next }
         }
     }
 }
@@ -145,13 +136,14 @@ mod tests {
     }
 
     #[test]
-    fn turning_keeps_the_distance_and_stops_at_the_top() {
-        let push = RigPush { turn: 1.0, tilt: 1.0, roll: -1.0, ..Default::default() };
-        let c = hold(START, push, RigView::Free { flat: false });
+    fn circling_keeps_the_distance_and_stops_at_the_top() {
+        let push = RigPush { right: 1.0, up: 1.0, roll: -1.0, ..Default::default() };
+        let view = RigView::Around { center: [0.0; 3], nearest: 1.0 };
+        let c = hold(START, push, view);
         let r = len(c.pos);
         assert!((r - 100.0).abs() < 1e-6 && c.pos[0] > 10.0 && c.pos[2] > 10.0, "{c:?}");
         assert!((c.roll + ROLL).abs() < 1e-9);
-        let top = (0..5).fold(START, |c, _| hold(c, push, RigView::Free { flat: false }));
+        let top = (0..5).fold(START, |c, _| hold(c, push, view));
         assert!(top.pos[2] < 99.99 && top.pos[2] > 99.9, "{top:?}");
     }
 
@@ -166,13 +158,14 @@ mod tests {
     }
 
     #[test]
-    fn first_person_looks_around_on_the_spot_and_walks_level() {
+    fn first_person_walks_level_wherever_it_looks() {
         let view = RigView::Eyes { reach: 20.0 };
-        let c = hold(START, RigPush { turn: 1.0, tilt: 0.5, ..Default::default() }, view);
-        assert!(close(c.pos, START.pos), "眼睛不動");
-        assert!(c.target[0] > 10.0 && c.target[2] > 5.0, "往右、往上看：{c:?}");
+        // 往右上方看，走的時候仍然沿著地面，看的方向不變
+        let c = CameraAt { target: [10.0, -90.0, 10.0], ..START };
         let walked = hold(c, RigPush { ahead: 1.0, ..Default::default() }, view);
-        assert!(walked.pos[0] > c.pos[0] + 5.0 && walked.pos[2] == c.pos[2], "沿地面走：{walked:?}");
+        let by = 18.0 * std::f64::consts::FRAC_1_SQRT_2;
+        assert!(close(walked.pos, [by, by - 100.0, 0.0]), "{walked:?}");
+        assert!(close(sub(walked.target, walked.pos), sub(c.target, c.pos)), "{walked:?}");
         let side = hold(START, RigPush { right: 1.0, ..Default::default() }, view);
         assert!(close(side.pos, [18.0, -100.0, 0.0]), "{side:?}");
     }
