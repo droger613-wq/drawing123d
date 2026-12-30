@@ -1,6 +1,7 @@
 //! 解說匯出影片：對話框，以及做到哪一格。怎麼播在 `app/guide_film_ui.rs`，和觀看時走同樣的流程。
 
 use super::guide_caption::{MarkLabel, subtitle};
+use super::guide_panel::TOUCH;
 use crate::overlay::Overlay;
 use eframe::egui::{self, Color32, Id, Modal, ProgressBar, RichText, Ui, Vec2};
 use geom::guide::Guide;
@@ -50,6 +51,7 @@ impl FilmDialog {
         Modal::new(Id::unique("guide_film_dialog")).show(ctx, |ui| {
             // 手機螢幕比 400 窄，留出邊界才不會切掉文字
             ui.set_width(400.0_f32.min(ctx.content_rect().width() - 32.0));
+            ui.spacing_mut().interact_size.y = TOUCH;
             ui.label(RichText::new(t("title")).strong().size(15.0));
             ui.label(RichText::new(t("note")).size(11.5).color(LIGHT_CAD.muted));
             ui.add_space(6.0);
@@ -90,6 +92,7 @@ pub(crate) fn progress(ctx: &egui::Context, i18n: &I18n, film: &Film) -> bool {
     let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
     Modal::new(Id::unique("guide_film_progress")).show(ctx, |ui| {
         ui.set_width(340.0_f32.min(ctx.content_rect().width() - 32.0));
+        ui.spacing_mut().interact_size.y = TOUCH;
         ui.label(RichText::new(i18n.t("dialog.film.progress_title")).strong().size(15.0));
         let part = (film.movie.secs() / film.total.max(0.1)).min(1.0) as f32;
         ui.add(ProgressBar::new(part).text(format!("{:.0}%", part * 100.0)));
