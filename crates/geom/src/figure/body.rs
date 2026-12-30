@@ -150,22 +150,26 @@ impl Frame {
         Tip { out: self.shoulder() + reach, y: self.mid.y, z }
     }
 
-    /// 手張開時最外側的點是指尖，往裡一點的點看得出手臂多斜；看不出來是 `None`。
+    /// 手張開時最外側的點是指尖，往裡一段的點配一條直線就是手臂；看不出來是 `None`。
     fn arms(&self, points: &[DVec3]) -> Option<(f64, Tip)> {
         if self.half < self.tall * 0.25 {
             return None;
         }
-        let out = |p: &DVec3| (p.x - self.mid.x).abs() / self.half;
-        let mean = |keep: &dyn Fn(&DVec3) -> bool| {
-            let (n, sum) = points.iter().filter(|p| keep(p)).fold((0.0, DVec3::ZERO), |(n, s), p| (n + 1.0, s + *p));
-            (n > 0.0).then(|| sum / n)
-        };
-        let tip = mean(&|p| out(p) > 0.94)?;
-        let near = mean(&|p| (0.72..0.84).contains(&out(p)) && (p.z - tip.z).abs() < self.tall * 0.1);
-        let up = near.map_or(0.0, |p| (p.z - tip.z) / (self.half * 0.19)).clamp(0.0, 1.5);
-        let far = self.half * 0.97;
-        let shoulder = (tip.z + up * (far - self.shoulder()) - self.floor) / self.tall;
-        (0.3..0.9).contains(&shoulder).then_some((shoulder, Tip { out: far, y: tip.y, z: tip.z }))
+        // 左右疊在一起看；`x` 是離中線多遠
+        let out = |p: &DVec3| DVec3::new((p.x - self.mid.x).abs(), p.y, p.z);
+        let mean = |ps: &[DVec3]| (!ps.is_empty()).then(|| ps.iter().sum::<DVec3>() / ps.len() as f64);
+        let far: Vec<DVec3> = points.iter().map(out).filter(|p| p.x > self.half * 0.94).collect();
+        let tip = mean(&far)?;
+        let arm = (self.half * 0.7)..(self.half * 0.92);
+        let near = |p: &DVec3| arm.contains(&p.x) && (p.z - tip.z).abs() < self.tall * 0.15;
+        let near: Vec<DVec3> = points.iter().map(out).filter(near).collect();
+        let c = mean(&near).unwrap_or(tip);
+        let (up, wide) = near.iter().fold((0.0, 0.0), |(u, w), p| (u + (p.x - c.x) * (c.z - p.z), w + (p.x - c.x).powi(2)));
+        let slope = if wide > 1e-6 { (up / wide).clamp(0.0, 1.5) } else { 0.0 };
+        let z = |x: f64| c.z + slope * (c.x - x);
+        let shoulder = (z(self.shoulder()) - self.floor) / self.tall;
+        let end = self.half * 0.97;
+        (0.3..0.9).contains(&shoulder).then_some((shoulder, Tip { out: end, y: tip.y, z: z(end) }))
     }
 
     /// 肩膀以下照大人的比例縮放。
