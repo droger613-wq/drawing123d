@@ -70,10 +70,12 @@ impl Doc {
     /// 執行積木要的資料：產生的程式、節點的範圍、動畫段落的長度。沒有積木時是 `None`。
     /// 試玩與匯出的 HTML 用同一份，格式見 `logic-run` 的 `runtime.js`。
     pub fn logic_setup(&self) -> Option<Value> {
-        if !self.has_logic() {
-            return None;
-        }
-        let ws = Workspace::from_json(&self.interact.logic).ok()?;
+        self.has_logic().then(|| self.play_setup())
+    }
+
+    /// 同 [`Doc::logic_setup`]，沒有積木也照樣給：從別的場景走進來時，節點仍然可以拖。
+    pub fn play_setup(&self) -> Value {
+        let ws = Workspace::from_json(&self.interact.logic).unwrap_or_default();
         let nodes: Map<String, Value> = self.interact.nodes.iter().map(|n| (n.id.clone(), node_setup(n))).collect();
         let clips: Map<String, Value> = self.anim_clips.iter().map(|c| (c.id.clone(), clip_setup(c))).collect();
         let mut out = json!({ "code": logic_ast::generate(&ws), "nodes": nodes, "clips": clips });
@@ -100,7 +102,7 @@ impl Doc {
         if !self.interact.places.own_vars.is_empty() {
             out["own"] = json!(self.interact.places.own_vars);
         }
-        Some(out)
+        out
     }
 
     /// 有沒有會用到物理的積木。

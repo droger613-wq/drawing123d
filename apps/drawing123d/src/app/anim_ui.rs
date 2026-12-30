@@ -380,6 +380,7 @@ impl App {
                     self.doc_rev = self.doc_rev.wrapping_add(1);
                 }
                 AnimCtrlExit::BeginRecording { append } => {
+                    self.travel_stop();
                     self.cancel_modes_for_recording();
                     let snapshot = self.recording_snapshot();
                     let mut append_to = None;
@@ -610,6 +611,7 @@ impl App {
     }
 
     pub(crate) fn open_anim_export_for(&mut self, html: bool, path: Option<PathBuf>, focus: ExportFocus) {
+        self.travel_stop();
         self.with_anim_ctrl_ctx(|ctx| ctx.open_anim_export(html, path, focus));
     }
 

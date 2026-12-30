@@ -780,6 +780,7 @@ impl App {
     /// 不進 Undo（開檔是換一份文件，不是編輯），歷程/選取/未存檔
     /// 旗標由呼叫端依情境處理。
     pub(crate) fn load_doc_data(&mut self, data: DocData) -> usize {
+        self.travel_stop();
         self.session.doc.load_data(data)
     }
 

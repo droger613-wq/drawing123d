@@ -22,6 +22,7 @@ mod blocks_exchange;
 mod blocks_pad_ui;
 mod blocks_play;
 mod blocks_spawn;
+mod blocks_travel;
 mod blocks_ui;
 mod brush_tools;
 #[cfg(test)]

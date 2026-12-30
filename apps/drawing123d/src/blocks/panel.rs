@@ -102,12 +102,12 @@ impl BlocksCtx<'_> {
             (false, false) => Some("panel.blocks.play_empty"),
             (false, true) => None,
         };
-        if self.core.lit.is_some() || self.state.prep.is_some() {
+        if self.core.lit.is_some() || self.state.preparing() {
             let stop = Button::new(RichText::new(self.tr("panel.blocks.stop")).strong());
             if ui.add(stop).on_hover_text(self.tr("panel.blocks.stop_tip")).clicked() {
                 self.exits.push(BlocksExit::Stop);
             }
-            if self.state.prep.is_some() {
+            if self.state.preparing() {
                 ui.label(RichText::new(self.tr("panel.blocks.preparing")).color(LIGHT_CAD.muted).size(12.0));
             }
         } else {

@@ -93,7 +93,7 @@ impl App {
                 .to_owned();
             let json = self
                 .session
-                .doc
+                .home()
                 .to_project_json()
                 .map_err(|e| self.tr_args("err.file.save_failed", &[("e", &e.to_string())]))?;
             // 先開儲存視窗命名再寫入（不支援的瀏覽器跳命名對話框
@@ -133,7 +133,7 @@ impl App {
                 p
             };
             self.session
-                .doc
+                .home()
                 .to_project_json()
                 .and_then(|json| std::fs::write(&path, json).map_err(|e| e.to_string()))
                 .map_err(|e| self.tr_args("err.file.save_failed", &[("e", &e.to_string())]))?;

@@ -18,6 +18,7 @@ pub(crate) mod play;
 mod side;
 mod snap;
 pub(crate) mod text;
+mod travel;
 
 use eframe::egui::{self, Vec2, vec2};
 use i18n::I18n;
@@ -25,6 +26,7 @@ use logic_ast::{Category, Issue, Stack, Workspace};
 use std::collections::HashSet;
 use std::rc::Rc;
 pub(crate) use exchange::{Incoming, Merged};
+pub(crate) use travel::Travel;
 use text::Lookup;
 
 /// 文件目前的積木與檢查結果；文件改變才重建。
@@ -72,6 +74,10 @@ pub(crate) struct BlocksState {
     pub(crate) model: Option<(u64, Rc<Model>)>,
     /// 按了試玩，正在準備物理。
     pub(crate) prep: Option<Prep>,
+    /// 試玩中正在換場景。
+    pub(crate) travel: Option<Travel>,
+    /// 試玩走進別的場景之前的視角。
+    pub(crate) home_view: Option<viewport::Camera>,
     /// 選取的積木用到的物件（最上層編號），在 3D 畫面亮起。
     pub(crate) marks: HashSet<String>,
     marks_of: Option<(u64, String)>,
@@ -106,6 +112,8 @@ impl Default for BlocksState {
             picking: None,
             model: None,
             prep: None,
+            travel: None,
+            home_view: None,
             marks: HashSet::new(),
             marks_of: None,
             typing: None,
@@ -142,6 +150,11 @@ impl BlocksState {
         self.picking = None;
         self.prep = None;
         self.incoming = None;
+    }
+
+    /// 按了試玩，還沒開始或正在換場景。
+    pub(crate) fn preparing(&self) -> bool {
+        self.prep.is_some() || self.travel.as_ref().is_some_and(Travel::away)
     }
 
     /// 選取這塊積木並捲進畫面。

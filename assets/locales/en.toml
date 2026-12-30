@@ -3771,6 +3771,7 @@ file_bad = "{file} is not a Blockly file"
 file_deep = "The blocks in {file} are too long or too deeply nested to import"
 run = "The program cannot run: {error}"
 step = "“{block}” failed, so this stack stopped: {error}"
+no_scene = "The scene or entrance to go to no longer exists. Playing stopped"
 physics = "Physics cannot start: {error}"
 
 [err.interact]

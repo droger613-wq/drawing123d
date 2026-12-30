@@ -55,6 +55,12 @@ impl App {
 
     /// 結束放置與預覽，模型不變。
     pub(crate) fn interact_stop(&mut self) {
+        self.interact_clear();
+        self.travel_home();
+    }
+
+    /// 只收起放置與預覽；試玩走進別的場景時仍留在那裡。
+    pub(super) fn interact_clear(&mut self) {
         self.interact.draft = None;
         self.interact.preview = None;
         self.anim.interact_pose = None;
@@ -63,6 +69,7 @@ impl App {
     /// 每幀一次：文件被別的操作改掉、動畫開始播放或視窗關掉時結束放置與預覽。
     pub(super) fn interact_tick(&mut self, ctx: &egui::Context) {
         self.play_prep_tick(ctx);
+        self.travel_tick(ctx);
         if !self.interact.busy() {
             return;
         }
@@ -82,7 +89,7 @@ impl App {
 
     /// Esc 逐層退出：拖動 → 點選承載物 → 放置或預覽。有處理就回 true。
     pub(super) fn interact_escape(&mut self, ctx: &egui::Context) -> bool {
-        if !self.interact.busy()
+        if !self.interact.busy() && self.blocks.travel.is_none()
             || self.anim_output.anim_export_dialog.is_some()
             || self.input.field_focused
             || ctx.egui_wants_keyboard_input()
@@ -191,6 +198,11 @@ impl App {
     /// 開始放置或預覽前收起進行中的工具，左鍵才會交給互動。
     pub(super) fn interact_take_over(&mut self) {
         self.interact_stop();
+        self.interact_seize();
+    }
+
+    /// 收起工具，左鍵交給互動。
+    pub(super) fn interact_seize(&mut self) {
         self.interact.rev = self.doc_rev;
         self.blocks.picking = None;
         self.cancel_modes_for_recording();

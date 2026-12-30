@@ -10,6 +10,7 @@ use geom::anim::{AnimScene, AnimTarget};
 use logic_run::{Event, Output, Runner};
 use play::copies::{Copies, CopyPart};
 use play::names::{draggable, resolve};
+use play::zones::ZoneWatch;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -34,6 +35,7 @@ pub(crate) struct Play {
     pub(crate) answer: Option<(u64, String)>,
     pub(crate) pad: Pad,
     pub(crate) copies: Copies,
+    pub(crate) zones: ZoneWatch,
     /// 有聲音積木、裝置也打得開時才有；停止試玩就跟著安靜。
     pub(crate) speaker: Option<Speaker>,
     clickable: HashSet<String>,
@@ -55,6 +57,7 @@ impl Play {
             answer: None,
             pad: Pad::new(setup),
             copies: Copies::default(),
+            zones: ZoneWatch::new(setup),
             speaker: None,
             clickable,
             lit: HashMap::new(),

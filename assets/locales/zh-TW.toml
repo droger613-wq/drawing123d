@@ -3771,6 +3771,7 @@ file_bad = "{file} 不是 Blockly 的檔案"
 file_deep = "{file} 的積木接得太長或太多層，無法匯入"
 run = "程式不能執行：{error}"
 step = "「{block}」執行時出錯，這一串已停止：{error}"
+no_scene = "要去的場景或入口已經不在，試玩已停止"
 physics = "物理不能開始：{error}"
 
 [err.interact]

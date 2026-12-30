@@ -495,6 +495,7 @@ impl App {
     fn run_document_action(&mut self, action: DocumentAction, ctx: &egui::Context) {
         match action {
             DocumentAction::New => {
+                self.travel_stop();
                 self.exec(Command::NewDoc);
                 self.scenes_reset();
                 // 新文件套用 App 預設顯示單位（0.26.0）

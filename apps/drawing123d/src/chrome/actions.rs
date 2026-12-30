@@ -306,6 +306,10 @@ impl App {
         if !interact && (!act.keeps_dock() || act == Act::Animation) {
             self.interact_stop();
         }
+        // 這些要作用在使用者自己的文件上，不是試玩走進去的場景
+        if act.keeps_dock() && !matches!(act, Act::Nav(_) | Act::Help | Act::InteractBlocks | Act::InteractScenes | Act::ObjectTree) {
+            self.travel_stop();
+        }
         // 鏡頭面板開著時左鍵用來轉視角，要做別的就關掉；看視角和匯出不影響
         let looks = matches!(act, Act::Nav(_) | Act::SelectAll) || act.keeps_dock();
         if !camera && (!looks || interact || act == Act::Animation) {

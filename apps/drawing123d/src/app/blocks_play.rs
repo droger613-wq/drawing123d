@@ -4,7 +4,7 @@
 
 use super::interact_ui::Picked;
 use super::state::App;
-use crate::blocks::Prep;
+use crate::blocks::{Prep, Travel};
 use crate::blocks::physics::{self, Frame, PlayPhysics};
 use crate::blocks::play::Play;
 use crate::interact::Preview;
@@ -21,9 +21,15 @@ use ui_kit::{LIGHT_CAD, disable_ime_while_focused, focus_field, normalize_ime_di
 
 impl App {
     pub(super) fn play_start(&mut self) {
-        let Some(setup) = self.session.doc.logic_setup() else { return };
         self.interact_take_over();
         self.blocks.stop();
+        if let Some(setup) = self.session.doc.logic_setup() {
+            self.play_prepare(setup);
+        }
+    }
+
+    /// 用到物理時先在背景準備，再開始。
+    pub(super) fn play_prepare(&mut self, setup: Value) {
         if setup.get("physics").is_none() {
             return self.play_run(&setup, None);
         }
@@ -59,7 +65,8 @@ impl App {
     }
 
     fn play_run(&mut self, setup: &Value, physics: Option<PlayPhysics>) {
-        self.interact_take_over();
+        self.interact_clear();
+        self.interact_seize();
         // 重新試玩要從開場鏡頭再來
         self.shots_end();
         let clickable = self.session.doc.logic_clickable().into_iter().collect();
@@ -90,6 +97,9 @@ impl App {
     pub(super) fn play_tick(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
         let stick = self.pad_stick(ctx);
+        if self.blocks.travel.as_ref().is_some_and(Travel::away) {
+            return;
+        }
         let Some(preview) = &mut self.interact.preview else { return };
         let Some(play) = &mut preview.play else { return };
         let dt = play.advance(now);
@@ -117,6 +127,7 @@ impl App {
         let commands = out.physics.clone();
         let views = out.camera.clone();
         let objects = out.objects.clone();
+        let scene = out.scene.clone();
         if let Some(speaker) = &mut play.speaker {
             speaker.run(&out.sounds);
         }
@@ -126,9 +137,13 @@ impl App {
         self.play_physics(dt, &commands);
         self.play_copies_moved();
         self.interact_refresh();
+        self.play_zones();
         self.shots_orders(&views, dt);
         if let Some(f) = fault {
             self.play_fault(f);
+        }
+        if let Some(go) = scene {
+            self.travel_begin(go, now);
         }
         ctx.request_repaint();
     }

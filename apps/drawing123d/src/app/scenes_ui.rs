@@ -102,11 +102,17 @@ impl App {
             Some("err.scene.recording")
         } else if self.sketch_session.is_some() || self.feature_session.is_some() || self.arrange.is_some() {
             Some("err.interact.tool_busy")
-        } else if self.interact.play().is_some() || self.blocks.prep.is_some() {
+        } else if self.interact.play().is_some() || self.blocks.preparing() {
             Some("err.interact.playing")
         } else {
             calculating.then_some("err.scene.calculating")
         }
+    }
+
+    /// 畫面目前屬於哪個場景。
+    #[cfg(test)]
+    pub(super) fn scenes_active(&self) -> &str {
+        &self.scenes.shown
     }
 
     /// 分頁列現在有沒有顯示。
@@ -262,8 +268,13 @@ impl App {
         let now = self.session.doc.scenes().active().to_owned();
         self.interact_stop();
         self.shots_leave();
-        let old = std::mem::replace(&mut self.scenes.shown, now);
-        self.scenes.views.insert(old, self.camera.clone());
+        self.scenes.views.insert(self.scenes.shown.clone(), self.camera.clone());
+        self.scene_show(now);
+    }
+
+    /// 畫面接到目前文件的場景 `now`；離開前要記的視角由呼叫端先記好。
+    pub(super) fn scene_show(&mut self, now: String) {
+        self.scenes.shown = now;
         self.scenes.rename = None;
         let handles = self.gizmo.enabled;
         self.cancel_active_tools();
@@ -295,7 +306,7 @@ impl App {
     }
 
     /// 鏡頭面板可以繼續開著，但不再看著舊場景的鏡頭；視角回到一般的看法。
-    fn shots_leave(&mut self) {
+    pub(super) fn shots_leave(&mut self) {
         self.shots.preview = None;
         self.shots_end();
         self.shots.viewing = None;
