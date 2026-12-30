@@ -3,31 +3,44 @@ import assert from 'node:assert/strict';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { CameraView } from '../src/camera.js';
 import { GuideRun, clipFor } from '../src/guide_run.js';
+import { bilingual, say } from '../src/guide_words.js';
 
 const steps = [
   { scene: 0, clip: 2, secs: 3 },
-  { scene: 0, secs: 2 },
-  { scene: 1, secs: 4 },
-  { scene: 0, secs: 1 },
+  { scene: 0, secs: 2, leave: 'choice', choices: [{ text: '回頭', to: 0 }, { text: '尾聲', text_en: 'End', to: 3 }, { text: '結束', to: null }] },
+  { scene: 1, secs: 4, leave: 'auto' },
+  { scene: 0, secs: 1, leave: 'end' },
 ];
-assert.deepEqual(clipFor(steps, 0), { clip: 2, play: true });
-assert.deepEqual(clipFor(steps, 1), { clip: 2, play: false }, '停在前一步播完的樣子');
-assert.deepEqual(clipFor(steps, 2), { clip: null, play: false });
-assert.deepEqual(clipFor(steps, 3), { clip: null, play: false }, '離開過場景就從頭來');
+assert.deepEqual(clipFor(steps, [], 0), { clip: 2, play: true });
+assert.deepEqual(clipFor(steps, [0], 1), { clip: 2, play: false }, '停在前一步播完的樣子');
+assert.deepEqual(clipFor(steps, [0, 1], 2), { clip: null, play: false });
+assert.deepEqual(clipFor(steps, [0, 1, 2], 3), { clip: null, play: false }, '離開過場景就從頭來');
+assert.deepEqual(clipFor(steps, [0, 1], 3), { clip: 2, play: false }, '照走過的路，不照清單');
 
 const run = new GuideRun(steps);
-assert.ok(!run.move(-1) && run.at === 0);
+assert.ok(!run.back() && run.at === 0);
 run.enter(1);
 assert.ok(!run.tick(99), '沒有自動播放就等人按');
 run.auto = true;
 run.enter(1);
 assert.ok(!run.tick(3.5), '鏡頭移過來的時間不算');
-assert.ok(run.tick(0.6) && run.move(1));
+assert.ok(run.tick(0.6) && run.forward());
 assert.equal(run.at, 1);
-run.at = 3;
 run.enter(0);
-assert.ok(!run.tick(2) && !run.auto, '最後一步停下來');
-assert.ok(run.last && !run.move(1));
+assert.ok(!run.tick(99) && run.auto && !run.forward(), '有選項時等人選');
+run.jump(3);
+run.enter(0);
+assert.ok(!run.tick(2) && !run.auto && run.over, '結束的那一步停下來');
+assert.ok(run.last && !run.forward());
+assert.ok(run.back() && run.at === 1 && run.back() && run.at === 0, '照走過的路退回去');
+run.jump(2);
+run.enter(1);
+assert.ok(!run.tick(4) && run.tick(1.1), '自動換的步驟不用按');
+
+// 中英文
+assert.ok(bilingual(steps) && !bilingual(steps.slice(0, 1)));
+assert.deepEqual(steps[1].choices.map((c) => say(c, 'en')), ['回頭', 'End', '結束']);
+assert.equal(say({ text: '', text_en: 'Roof' }, 'zh-TW'), 'Roof');
 
 // 鏡頭：先移到起點，再播錄好的移動
 const controls = { target: new Vector3(), update() {} };

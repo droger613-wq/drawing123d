@@ -116,3 +116,25 @@ fn one_scene_alone_keeps_its_own_steps() {
     assert!(doc.guide_viewer(&[("main", &plan)]).unwrap()["steps"][0].get("mark").is_none());
     assert!(doc.guide_viewer(&[("別的", &plan)]).is_none());
 }
+
+#[test]
+fn choices_point_at_steps_in_the_file() {
+    use geom::guide::{Choice, Next};
+    let mut doc = house();
+    let go = |text: &str, to: Option<&str>| Choice { text: text.into(), to: to.map(str::to_owned), ..Default::default() };
+    let mut guide = doc.guide.clone();
+    guide.steps[0].next = Next::Choice(vec![go("看冰箱", Some("s2")), go("結束", None)]);
+    guide.steps[0].text_en = "Lift the roof".into();
+    guide.steps[1].next = Next::Mark;
+    doc.set_guide(guide).unwrap();
+    let plan = doc.scenes_export_plan(choice(false, ONLY), &BakeOpts::default()).unwrap();
+    let steps = &plan.guide.unwrap()["steps"];
+    assert_eq!((&steps[0]["leave"], &steps[1]["leave"]), (&json!("choice"), &json!("end")), "最後一步就是結束");
+    assert_eq!((&steps[0]["choices"][0]["to"], &steps[0]["choices"][1]["to"]), (&json!(1), &Value::Null));
+    assert_eq!(steps[0]["text_en"], "Lift the roof");
+    // 只放一個場景：去別的場景的選項拿掉
+    doc.switch_scene("main").unwrap();
+    let plan = doc.scene_export_plan(&[], &|_, _| true, &BakeOpts::default(), ONLY).unwrap();
+    let guide = doc.guide_viewer(&[("main", &plan)]).unwrap();
+    assert_eq!(guide["steps"][0]["choices"].as_array().unwrap().len(), 1);
+}

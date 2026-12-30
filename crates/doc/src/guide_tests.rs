@@ -58,3 +58,16 @@ fn deleting_things_keeps_the_step_and_its_text() {
     assert!(doc.set_guide(guide).is_err());
     assert_eq!(doc.guide.steps[0].text, "改過", "壞資料不能蓋掉原來的");
 }
+
+#[test]
+fn a_choice_can_only_lead_to_a_step_that_is_there() {
+    let (mut doc, ..) = two_scenes();
+    let ask = |to: &str| Next::Choice(vec![geom::guide::Choice { text: "去".into(), to: Some(to.into()), ..Default::default() }]);
+    let steps = vec![GuideStep { next: ask("st_2"), ..step("st_1", "main") }, step("st_2", "main")];
+    assert!(doc.set_guide(Guide { steps: steps.clone() }).unwrap());
+    assert_eq!(doc.guide_secs(), 2.5, "只問去哪裡的那一步不算");
+    // 去的步驟刪掉後，選項留著並標出來
+    assert!(doc.set_guide(Guide { steps: steps[..1].to_vec() }).unwrap());
+    assert!(doc.step_look(&doc.guide.steps[0]).choice_lost);
+    assert!(doc.set_guide(Guide { steps: vec![GuideStep { next: ask("沒有"), ..steps[0].clone() }] }).is_err());
+}

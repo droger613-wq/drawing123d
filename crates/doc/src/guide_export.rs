@@ -3,13 +3,30 @@
 use crate::Doc;
 use crate::anim_export::{AnimExportPlan, Interactive};
 use geom::anim::AnimClip;
-use geom::guide::{GuideStep, LEAD};
+use geom::guide::{Guide, GuideStep, LEAD, Leave};
 use geom::interact::object_id;
 use serde_json::{Value, json};
 
 /// 物件在模型檔的節點編號。
 fn node_of(plan: &AnimExportPlan, id: &str) -> Option<usize> {
     plan.nodes.iter().position(|n| n.extras.as_ref().is_some_and(|x| x["d123"]["id"] == id))
+}
+
+/// 這一步怎麼往下走；選項改成去第幾步，`null` 是結束。
+fn leave_viewer(shown: &Guide, index: usize, out: &mut Value) {
+    let leave = shown.leave(index, out.get("mark").is_some());
+    out["leave"] = json!(match &leave {
+        Leave::Button => return,
+        Leave::Auto => "auto",
+        Leave::Mark => "mark",
+        Leave::Choices(_) => "choice",
+        Leave::End => "end",
+    });
+    if let Leave::Choices(list) = leave {
+        let at = |id: &String| shown.steps.iter().position(|s| s.id == *id);
+        let one = |c: &geom::guide::Choice| json!({ "text": c.text, "text_en": c.text_en, "to": c.to.as_ref().and_then(at) });
+        out["choices"] = list.into_iter().map(one).collect();
+    }
 }
 
 impl Doc {
@@ -28,17 +45,23 @@ impl Doc {
     /// 給離線 HTML 檢視器的解說；`scenes` 是放進檔案的場景 id 與規劃，照檔案裡的順序。
     /// 場景沒放進檔案的步驟略過，一步都不剩時是 `None`。
     pub fn guide_viewer(&self, scenes: &[(&str, &AnimExportPlan)]) -> Option<Value> {
-        let steps: Vec<Value> = (self.guide.steps.iter())
-            .filter_map(|s| {
-                let at = scenes.iter().position(|(id, _)| *id == s.scene)?;
-                Some(self.step_viewer(s, at, scenes[at].1))
-            })
-            .collect();
+        let place = |s: &GuideStep| scenes.iter().position(|(id, _)| *id == s.scene);
+        let shown = Guide { steps: self.guide.steps.iter().filter(|s| place(s).is_some()).cloned().collect() };
+        let step = |(index, s): (usize, &GuideStep)| {
+            let at = place(s)?;
+            let mut out = self.step_viewer(s, at, scenes[at].1);
+            leave_viewer(&shown, index, &mut out);
+            Some(out)
+        };
+        let steps: Vec<Value> = shown.steps.iter().enumerate().filter_map(step).collect();
         (!steps.is_empty()).then(|| json!({ "lead": LEAD, "steps": steps }))
     }
 
     fn step_viewer(&self, step: &GuideStep, scene: usize, plan: &AnimExportPlan) -> Value {
         let mut out = json!({ "scene": scene, "text": step.text, "secs": self.step_look(step).secs });
+        if !step.text_en.is_empty() {
+            out["text_en"] = json!(step.text_en);
+        }
         if let Some(view) = &step.view {
             let mut shot = view.viewer(true);
             if let Some(about) = view.path.as_ref().and_then(|p| p.about.as_ref()) {

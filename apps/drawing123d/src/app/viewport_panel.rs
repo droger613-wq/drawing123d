@@ -15,7 +15,7 @@ use viewport::subpick::{
     pick_vertex,
 };
 use viewport_egui::{
-    DimOverlay, DragMods, FaceHighlight, PointMarker, SketchFillOverlay, ThickLineSegment, ViewportEvent,
+    DimOverlay, DragMods, FaceHighlight, NavMode, PointMarker, SketchFillOverlay, ThickLineSegment, ViewportEvent,
     ViewportParams, show_viewport,
 };
 use viewport_gpu::{GizmoDrawState, RenderInstance};
@@ -63,14 +63,17 @@ impl App {
     ) -> (Option<egui::Rect>, Option<(Vec3, f32)>) {
         let rect = ui.available_rect_before_wrap();
         self.last_vp_aspect = (rect.width() / rect.height().max(1.0)).max(0.01);
-        let (events, gizmo_draw_info, base_center) = self.viewport_show(ui, rect);
+        let nav = self.shots_nav().or(self.chrome.nav);
+        let (events, gizmo_draw_info, base_center) = self.viewport_show(ui, rect, nav);
         if self.watching() {
+            self.watch_events(ctx, rect, &events);
             return (Some(rect), None); // 觀看解說時只能轉畫面，不選取物件
         }
         self.draw_face_snap_label(ui, rect);
         self.shots_guide(ui, rect);
         self.draw_sketch_plane_chooser(ui, rect);
-        for ev in events {
+        // 左鍵用來轉畫面時不選取
+        for ev in events.into_iter().filter(|_| nav.is_none()) {
             self.viewport_event(ctx, ev, base_center);
         }
         (Some(rect), gizmo_draw_info)
@@ -80,6 +83,7 @@ impl App {
         &mut self,
         ui: &mut egui::Ui,
         rect: egui::Rect,
+        nav: Option<NavMode>,
     ) -> (Vec<ViewportEvent>, Option<(Vec3, f32)>, Vec3) {
         let (gizmo_draw, gizmo_draw_info, base_center, gizmo_center, g_scale) =
             self.viewport_gizmo_draw(rect.height());
@@ -93,7 +97,6 @@ impl App {
             face_highlights, sketch_fills, thick_lines, point_markers, dim_overlays,
             sketch_snap_hit, crosshair_cursor,
         ) = self.viewport_frame_data(rect, gizmo_center, g_scale);
-        let nav = self.shots_nav().or(self.chrome.nav);
         let watching = self.watching();
         let events = show_viewport(
             ui,

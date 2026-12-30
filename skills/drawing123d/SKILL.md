@@ -288,10 +288,15 @@ parts library, hole specs and custom materials are shared.
   scenes. Each step may have `scene` (id or name; default current), `view`
   (`pos`, `target`, `fov`, `flat`, `roll`, `path`) or `shot` (a saved camera of
   that scene), `clip`, `mark` (`{"id": …}`, the object to highlight), `text`
-  (max 160 characters) and `secs` (0.5-600; omit to work it out from the text,
-  clip and recorded move). Pass `id` to keep an existing step. `info` lists
-  `guide` with `plays_secs` per step, `total_secs` and `missing` (`scene`,
-  `clip`, `mark` that were deleted since). The desktop and web apps edit and
+  (Chinese) and `text_en` (max 160 characters each; viewers can switch when both
+  are used), `next` and `secs` (0.5-600; omit to work it out from the text,
+  clip and recorded move). `next` is how viewers move on: `"button"` (default),
+  `"auto"`, `"mark"` (tap the highlighted part), `"end"`, or
+  `{"choice": [{"text": …, "text_en": …, "to": …}]}` with up to 6 choices of 40
+  characters; `to` is a step number from 1 or a step `id`, omitted = finish.
+  Branches rejoin with a one-choice step or finish with `"end"`. Pass `id` to
+  keep an existing step. `info` lists `guide` with `plays_secs` per step, `total_secs` and `missing` (`scene`,
+  `clip`, `mark`, `choice` that were deleted since). The desktop and web apps edit and
   play the steps. `export --out a.html` includes them and opens with the first
   one; `--include guide` exports only the steps with the scenes, clips and
   recorded moves they use, and `guide_steps` in the result is how many went in.

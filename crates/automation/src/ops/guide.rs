@@ -5,7 +5,7 @@ use super::camera::{condense, find_shot};
 use super::scenes;
 use crate::{ApiError, Code};
 use doc::Doc;
-use geom::guide::{Guide, GuideStep};
+use geom::guide::{Choice, Guide, GuideStep, Next};
 use geom::interact::{CameraPath, CameraShot};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -39,7 +39,62 @@ pub struct StepSpec {
     pub mark: Option<TargetSpec>,
     #[serde(default)]
     pub text: String,
+    #[serde(default)]
+    pub text_en: String,
     pub secs: Option<f64>,
+    #[serde(default)]
+    pub next: NextSpec,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NextSpec {
+    #[default]
+    Button,
+    Auto,
+    Mark,
+    Choice(Vec<ChoiceSpec>),
+    End,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChoiceSpec {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub text_en: String,
+    /// 去哪一步；省略＝結束解說。
+    pub to: Option<StepRef>,
+}
+
+/// 第幾步（從 1 起算）或步驟的 id。
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum StepRef {
+    Number(usize),
+    Id(String),
+}
+
+fn next_of(spec: &NextSpec, ids: &[String]) -> Result<Next, ApiError> {
+    let to = |r: &StepRef| match r {
+        StepRef::Id(id) => Ok(id.clone()),
+        StepRef::Number(n) => {
+            let id = n.checked_sub(1).and_then(|i| ids.get(i)).cloned();
+            id.ok_or_else(|| ApiError::new(Code::NotFound, format!("沒有第 {n} 步")).with_field("to"))
+        }
+    };
+    let choice = |c: &ChoiceSpec| {
+        let to = c.to.as_ref().map(to).transpose()?;
+        Ok(Choice { text: c.text.clone(), text_en: c.text_en.clone(), to })
+    };
+    Ok(match spec {
+        NextSpec::Button => Next::Button,
+        NextSpec::Auto => Next::Auto,
+        NextSpec::Mark => Next::Mark,
+        NextSpec::Choice(list) => Next::Choice(list.iter().map(choice).collect::<Result<_, ApiError>>()?),
+        NextSpec::End => Next::End,
+    })
 }
 
 fn view_of(doc: &Doc, spec: &StepSpec, scene: &str, id: &str) -> Result<Option<CameraShot>, ApiError> {
@@ -66,17 +121,18 @@ fn view_of(doc: &Doc, spec: &StepSpec, scene: &str, id: &str) -> Result<Option<C
 }
 
 pub fn guide_set(doc: &Doc, steps: &[StepSpec]) -> Result<Command, ApiError> {
-    let step = |s: &StepSpec| {
+    let ids: Vec<String> = steps.iter().map(|s| s.id.clone().unwrap_or_else(|| doc::new_id("step"))).collect();
+    let step = |(s, id): (&StepSpec, &String)| {
         let scene = match &s.scene {
             Some(key) => scenes::find(doc, key, "scene")?,
             None => doc.scenes().active().to_owned(),
         };
-        let id = s.id.clone().unwrap_or_else(|| doc::new_id("step"));
-        let view = view_of(doc, s, &scene, &id)?;
+        let view = view_of(doc, s, &scene, id)?;
         let mark = s.mark.as_ref().map(TargetSpec::target);
-        Ok(GuideStep { id, scene, view, clip: s.clip.clone(), mark, text: s.text.clone(), secs: s.secs })
+        let (id, clip, next) = (id.clone(), s.clip.clone(), next_of(&s.next, &ids)?);
+        Ok(GuideStep { id, scene, view, clip, mark, text: s.text.clone(), text_en: s.text_en.clone(), secs: s.secs, next })
     };
-    let steps = steps.iter().map(step).collect::<Result<_, ApiError>>()?;
+    let steps = steps.iter().zip(&ids).map(step).collect::<Result<_, ApiError>>()?;
     Ok(Command::SetGuide { guide: Guide { steps } })
 }
 
@@ -84,7 +140,7 @@ pub fn guide_set(doc: &Doc, steps: &[StepSpec]) -> Result<Command, ApiError> {
 pub fn guide_json(doc: &Doc) -> Value {
     let step = |s: &GuideStep| {
         let look = doc.step_look(s);
-        let lost: Vec<&str> = [(look.scene_lost, "scene"), (look.clip_lost, "clip"), (look.mark_lost, "mark")]
+        let lost: Vec<&str> = [(look.scene_lost, "scene"), (look.clip_lost, "clip"), (look.mark_lost, "mark"), (look.choice_lost, "choice")]
             .into_iter()
             .filter_map(|(lost, what)| lost.then_some(what))
             .collect();
@@ -105,6 +161,25 @@ mod tests {
     use crate::{Api, BatchOptions, Paths};
     use serde_json::{Value, json};
     use session::Session;
+
+    #[test]
+    fn 選項去指定的步驟() {
+        let mut api = Api::new(Paths::unrestricted());
+        let mut s = Session::default();
+        let mut run = |s: &mut Session, steps: Value| api.run_batch(s, &[json!({ "op": "guide_set", "steps": steps })], &BatchOptions::default());
+        let ask = json!({ "choice": [{ "text": "再看一次", "text_en": "Again", "to": 1 }, { "text": "尾聲", "to": "tail" }, { "text": "結束" }] });
+        run(&mut s, json!([{ "text": "開頭", "text_en": "Start", "next": "auto" }, { "next": ask }, { "id": "tail", "next": "end" }])).unwrap();
+        let guide = info_json(&s.doc, "in-memory")["guide"].clone();
+        let steps = &guide["steps"];
+        assert_eq!((&steps[0]["next"], &steps[2]["next"], &steps[0]["text_en"]), (&json!("auto"), &json!("end"), &json!("Start")));
+        let choices = &steps[1]["next"]["choice"];
+        assert_eq!((&choices[0]["to"], &choices[1]["to"]), (&steps[0]["id"], &json!("tail")));
+        assert!(choices[2].get("to").is_none());
+        for bad in [json!(9), json!(0), json!("沒有")] {
+            assert!(run(&mut s, json!([{ "next": { "choice": [{ "text": "去", "to": bad }] } }])).is_err());
+        }
+        assert_eq!(s.doc.guide.steps.len(), 3);
+    }
 
     #[test]
     fn 兩個場景排成解說步驟() {

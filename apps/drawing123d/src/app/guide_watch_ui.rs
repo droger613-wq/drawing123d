@@ -2,12 +2,17 @@
 //!
 //! 鏡頭錄好的移動、動畫與標示沿用編排時的那一套（`guide_ui.rs`、`interact_record_ui.rs`）。
 
+use super::interact_ui::Cursor;
 use super::state::App;
-use crate::interact::guide_watch::{Beat, Caption, Phase, Watch, WatchExit};
+use crate::interact::guide_caption::Caption;
+use crate::interact::guide_watch::{Beat, Phase, Watch, WatchExit};
 use eframe::egui::{self, Color32, Key};
-use geom::guide::{GuideStep, LEAD};
+use geom::guide::{GuideStep, LEAD, Leave};
 use geom::interact::{CameraMove, shown_fov};
+use geom::viewer_html::ViewerLang;
 use session::Command;
+use viewport::subpick::pick_scene_solid;
+use viewport_egui::ViewportEvent;
 
 /// 一幀最多算這麼久，視窗被蓋住再回來才不會跳過好幾步。
 const MAX_DT: f64 = 0.1;
@@ -30,8 +35,9 @@ impl App {
         self.places.open = false;
         self.shots_close();
         self.session.selection.clear();
-        let mut watch = Watch::new(first.id.clone());
-        watch.auto = self.guide.watch.as_ref().is_some_and(|w| w.auto);
+        let was = self.guide.watch.take();
+        let mut watch = Watch::new(first.id.clone(), was.as_ref().map_or(self.guide.lang, |w| w.lang));
+        watch.auto = was.is_some_and(|w| w.auto);
         self.guide.watch = Some(watch);
         if first.scene == self.session.doc.scenes().active() {
             self.watch_enter(&first, 0.0);
@@ -52,11 +58,42 @@ impl App {
         self.session.doc.guide.steps.iter().enumerate().find(|(_, s)| s.id == *at)
     }
 
-    fn watch_move(&mut self, by: isize) {
-        let Some((index, _)) = self.watch_step() else { return };
-        let to = index.checked_add_signed(by).and_then(|i| self.session.doc.guide.steps.get(i)).cloned();
-        let (Some(step), Some(watch)) = (to, &mut self.guide.watch) else { return };
-        watch.at = step.id.clone();
+    /// 這一步怎麼往下走。
+    fn watch_leave(&self) -> Option<Leave<'_>> {
+        let (index, step) = self.watch_step()?;
+        let marked = step.mark.is_some() && !self.session.doc.step_look(step).mark_lost;
+        Some(self.session.doc.guide.leave(index, marked))
+    }
+
+    /// 清單的下一步；要選或已經結束時不動。
+    fn watch_next(&mut self) {
+        if matches!(self.watch_leave(), None | Some(Leave::Choices(_) | Leave::End)) {
+            return;
+        }
+        let after = self.watch_step().and_then(|(i, _)| self.session.doc.guide.steps.get(i + 1));
+        if let Some(to) = after.map(|s| s.id.clone()) {
+            self.watch_go(to);
+        }
+    }
+
+    fn watch_go(&mut self, to: String) {
+        let Some(watch) = &mut self.guide.watch else { return };
+        let from = std::mem::replace(&mut watch.at, to);
+        watch.trail.push(from);
+        self.watch_moved();
+    }
+
+    fn watch_back(&mut self) {
+        let Some(watch) = &mut self.guide.watch else { return };
+        let Some(to) = watch.trail.pop() else { return };
+        watch.at = to;
+        self.watch_moved();
+    }
+
+    /// 換了一步：同一個場景就把鏡頭移過去，不同場景先淡出。
+    fn watch_moved(&mut self) {
+        let step = self.watch_step().map(|(_, s)| s.clone());
+        let (Some(step), Some(watch)) = (step, &mut self.guide.watch) else { return };
         watch.phase = Phase::Out;
         if step.scene == self.session.doc.scenes().active() {
             self.watch_enter(&step, if step.view.is_some() { LEAD } else { 0.0 });
@@ -100,18 +137,18 @@ impl App {
         if !self.watching() {
             return;
         }
-        let Some((index, step)) = self.watch_step().map(|(i, s)| (i, s.clone())) else {
+        let Some(step) = self.watch_step().map(|(_, s)| s.clone()) else {
             // 步驟不見了（開了別的檔案）
             self.guide.watch = None;
             return;
         };
         let stay = self.session.doc.step_look(&step).secs;
-        let last = index + 1 == self.session.doc.guide.steps.len();
         let dt = f64::from(ctx.input(|i| i.stable_dt)).clamp(0.0, MAX_DT);
         let loading = self.guide.watch.as_ref().is_some_and(|w| w.phase == Phase::Load);
         let ready = loading && self.travel_ready();
+        let Some(leave) = self.watch_leave().map(|l| l.kind()) else { return };
         let Some(watch) = &mut self.guide.watch else { return };
-        match watch.tick(dt, stay, last, ready) {
+        match watch.tick(dt, stay, &leave, ready) {
             Beat::Rest => {}
             Beat::Swap => {
                 self.exec(Command::SwitchScene { id: step.scene.clone() });
@@ -122,7 +159,7 @@ impl App {
             }
             Beat::Enter => self.watch_enter(&step, 0.0),
             Beat::Begin => self.watch_begin(ctx, &step),
-            Beat::Next => self.watch_move(1),
+            Beat::Next => self.watch_next(),
         }
         self.watch_glide(dt);
         if self.guide.watch.as_ref().is_some_and(|w| !w.still()) {
@@ -158,6 +195,29 @@ impl App {
         self.shots.rig.run = None;
     }
 
+    /// 在 3D 畫面上點一下：這一步要點零件時，點到零件或它的名稱就換下一步。
+    pub(super) fn watch_events(&mut self, ctx: &egui::Context, stage: egui::Rect, events: &[ViewportEvent]) {
+        let showing = self.guide.watch.as_ref().is_some_and(|w| w.phase == Phase::Show);
+        if !showing || self.watch_leave() != Some(Leave::Mark) {
+            return;
+        }
+        for event in events {
+            let ViewportEvent::Clicked { local_x: x, local_y: y, width: w, height: h, .. } = *event else { continue };
+            let label = self.guide_label(ctx, stage).is_some_and(|l| l.rect.contains(stage.min + egui::vec2(x, y)));
+            if label || self.watch_hits_mark(Cursor { x, y, w, h }) {
+                return self.watch_next();
+            }
+        }
+    }
+
+    /// 被別的東西擋住也算，小零件才點得到。
+    fn watch_hits_mark(&self, c: Cursor) -> bool {
+        let (orig, dir) = self.camera.ray_from_screen(c.x, c.y, c.w, c.h);
+        let mut solids = self.collect_solid_pick_targets();
+        solids.retain(|s| self.guide.lit.contains(s.solid_id));
+        pick_scene_solid(orig, dir, &solids).is_some()
+    }
+
     /// 說明、按鈕與換場景的黑幕。
     pub(super) fn watch_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
         self.watch_let_go(ctx);
@@ -166,22 +226,41 @@ impl App {
             let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("guide_watch_dark"));
             ctx.layer_painter(layer).rect_filled(stage, 0.0, Color32::from_black_alpha((watch.dark * 255.0) as u8));
         }
-        let total = self.session.doc.guide.steps.len();
-        let caption = Caption { i18n: &self.i18n, text: &step.text, index, total, auto: watch.auto };
-        if let Some(exit) = caption.ui(ctx, stage) {
+        let Some(leave) = self.watch_leave() else { return };
+        let guide = &self.session.doc.guide;
+        let exit = Caption {
+            i18n: &self.i18n,
+            lang: watch.lang,
+            swap: guide.bilingual(),
+            text: step.say(watch.lang),
+            leave,
+            back: !watch.trail.is_empty(),
+            index,
+            total: guide.steps.len(),
+            auto: watch.auto,
+        }
+        .ui(ctx, stage);
+        if let Some(exit) = exit {
             self.watch_exit(exit);
         }
     }
 
     pub(super) fn watch_exit(&mut self, exit: WatchExit) {
         match exit {
-            WatchExit::Back => self.watch_move(-1),
-            WatchExit::Next => self.watch_move(1),
+            WatchExit::Back => self.watch_back(),
+            WatchExit::Next => self.watch_next(),
+            WatchExit::Choose(Some(to)) => self.watch_go(to),
+            WatchExit::Choose(None) => self.watch_end(),
+            WatchExit::Swap => {
+                if let Some(watch) = &mut self.guide.watch {
+                    watch.lang = if watch.lang == ViewerLang::En { ViewerLang::ZhTw } else { ViewerLang::En };
+                }
+            }
             WatchExit::Again => self.watch_start(),
             WatchExit::End => self.watch_end(),
             WatchExit::Auto(on) => {
-                let Some((index, step)) = self.watch_step() else { return };
-                let (stay, last) = (self.session.doc.step_look(step).secs, index + 1 == self.session.doc.guide.steps.len());
+                let Some((_, step)) = self.watch_step() else { return };
+                let (stay, last) = (self.session.doc.step_look(step).secs, self.watch_leave() == Some(Leave::End));
                 let Some(watch) = &mut self.guide.watch else { return };
                 watch.auto = on;
                 // 看完了再按自動播放，就從頭開始

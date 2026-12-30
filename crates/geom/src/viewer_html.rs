@@ -61,7 +61,7 @@ impl ViewerLang {
         }
     }
 
-    fn tag(self) -> &'static str {
+    pub fn tag(self) -> &'static str {
         match self {
             ViewerLang::ZhTw => "zh-TW",
             ViewerLang::En => "en",
@@ -204,6 +204,10 @@ const STYLE: &str = r#"html,body{margin:0;height:100%;overflow:hidden;font:14px 
 #d123-bar [hidden],[data-guide] #d123-bar,[data-guide] #d123-help,#d123-guide[hidden],#d123-guide-top[hidden],#d123-guide [hidden],#d123-mark[hidden]{display:none}
 #d123-guide{position:absolute;z-index:2;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(720px,calc(100% - 24px));box-sizing:border-box;padding:14px 18px;border-radius:14px;background:#0f2036ee;color:#fff;font-size:17px;line-height:1.5}
 #d123-guide p{margin:0 0 10px;white-space:pre-line;overflow-wrap:anywhere}
+#d123-guide-choices{display:grid;gap:8px;margin-bottom:10px}
+#d123-guide #d123-guide-choices button{text-align:left;padding:8px 16px;background:#ffffff1f;overflow-wrap:anywhere}
+#d123-guide-hint{color:#fbbf24;font-size:16px}
+#d123-mark[data-tap]{pointer-events:auto;cursor:pointer}
 #d123-guide-row{display:flex;gap:8px;align-items:center}
 #d123-guide-count{display:flex;gap:5px;margin-right:auto}
 #d123-guide-count i{width:9px;height:9px;border-radius:50%;background:#ffffff4d}

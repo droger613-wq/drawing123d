@@ -48,6 +48,7 @@ function makeWorld(normal) {
 class Viewer {
   constructor() {
     const cfg = readConfig();
+    this.lang = cfg.lang;
     this.labels = LABELS[cfg.lang] || LABELS.en;
     this.normal = cfg.style === 'normal';
     /// 只有一個場景的檔案，場景的設定就寫在最外層
@@ -102,7 +103,7 @@ class Viewer {
     $('d123-bar').append(again);
     return new Guide({
       guide,
-      labels: this.labels,
+      lang: this.lang,
       host: this.host,
       go: (index) => this.go(index),
       stage: () => (this.busy || !this.stage?.quiet ? null : this.stage),

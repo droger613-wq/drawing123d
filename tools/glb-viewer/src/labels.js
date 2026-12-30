@@ -32,6 +32,8 @@ export const LABELS = {
     again: '從頭看',
     auto: '自動播放',
     endGuide: '結束解說',
+    tapMark: '點亮起來的零件',
+    otherLang: 'English',
   },
   en: {
     play: 'Play',
@@ -65,5 +67,7 @@ export const LABELS = {
     again: 'Start over',
     auto: 'Auto play',
     endGuide: 'Close guide',
+    tapMark: 'Tap the glowing part',
+    otherLang: '中文',
   },
 };

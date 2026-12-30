@@ -1,15 +1,18 @@
 // 解說播到哪一步、該不該換下一步；不碰畫面。對應桌面版 `interact/guide_watch.rs`。
 
-/// 播第 `index` 步時模型要停在哪一段動畫：自己有就播；沒有就停在同一個場景前面幾步播完的樣子。
-export function clipFor(steps, index) {
-  const own = steps[index].clip;
+/// 播第 `at` 步時模型要停在哪一段動畫：自己有就播；沒有就停在同一個場景前面幾步播完的樣子。
+/// `trail` 是走過的步驟。
+export function clipFor(steps, trail, at) {
+  const own = steps[at].clip;
   if (own != null) return { clip: own, play: true };
-  for (let i = index - 1; i >= 0 && steps[i].scene === steps[index].scene; i--) {
-    if (steps[i].clip != null) return { clip: steps[i].clip, play: false };
+  for (let i = trail.length - 1; i >= 0 && steps[trail[i]].scene === steps[at].scene; i--) {
+    const { clip } = steps[trail[i]];
+    if (clip != null) return { clip, play: false };
   }
   return { clip: null, play: false };
 }
 
+/// 每一步的 `leave` 是怎麼往下走，匯出時就算好：沒有＝按「下一步」、`auto`、`mark`、`choice` 或 `end`。
 export class GuideRun {
   constructor(steps) {
     this.steps = steps;
@@ -19,6 +22,8 @@ export class GuideRun {
 
   start() {
     this.at = 0;
+    /// 走過的步驟，「上一步」照著退
+    this.trail = [];
     this.enter(0);
   }
 
@@ -33,22 +38,39 @@ export class GuideRun {
   }
 
   get last() {
-    return this.at === this.steps.length - 1;
+    return this.step.leave === 'end';
   }
 
-  /// 往前或往後一步；已經到底時回傳 false。
-  move(by) {
-    const to = this.at + by;
-    if (to < 0 || to >= this.steps.length) return false;
+  /// 停夠久了。
+  get over() {
+    return this.secs >= this.lead + this.step.secs;
+  }
+
+  /// 到第 `to` 步。
+  jump(to) {
+    this.trail.push(this.at);
     this.at = to;
+  }
+
+  /// 清單的下一步；要選或已經結束時回傳 false。
+  forward() {
+    if (this.last || this.step.leave === 'choice') return false;
+    this.jump(this.at + 1);
     return true;
   }
 
-  /// 走一段時間；自動播放而且這一步停夠了就回傳 true。
+  back() {
+    if (!this.trail.length) return false;
+    this.at = this.trail.pop();
+    return true;
+  }
+
+  /// 走一段時間；這一步停夠了、該換下一步就回傳 true。有選項時等人選。
   tick(dt) {
     this.secs += dt;
-    if (!this.auto || this.secs < this.lead + this.step.secs) return false;
+    const { leave } = this.step;
+    if (!(this.auto || leave === 'auto') || !this.over) return false;
     if (this.last) this.auto = false;
-    return !this.last;
+    return !this.last && leave !== 'choice';
   }
 }
