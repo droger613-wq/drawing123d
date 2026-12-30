@@ -38,11 +38,11 @@ impl Session {
     fn interact_logic(&mut self, workspace: &str) -> Result<String, String> {
         let prev = self.doc.to_data();
         if !self.doc.set_interact_logic(workspace)? {
-            return Ok("積木沒有變更".into());
+            return Ok("互動程式沒有變更".into());
         }
         self.history.push(&prev);
         self.dirty = true;
-        Ok("已更新互動積木".into())
+        Ok("已更新互動程式".into())
     }
 
     fn interact_camera(&mut self, setup: CameraSetup) -> Result<String, String> {
