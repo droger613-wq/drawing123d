@@ -280,15 +280,7 @@ impl Doc {
         self.interact = data.interact;
         self.scenes = data.scenes.repaired();
         self.links = data.links;
-        for key in self.scenes.parked().flat_map(|c| c.links.values()).chain(self.links.values()) {
-            reserve_id(key);
-        }
-        for slot in self.scenes.list() {
-            reserve_id(&slot.id);
-        }
-        for c in self.scenes.parked() {
-            reserve_content(&c.nodes, &c.annotations, &c.anim_clips, &c.interact);
-        }
+        self.reserve_scene_ids();
         reserve_content(&self.nodes, &self.annotations, &self.anim_clips, &self.interact);
         for part in &self.part_library.parts {
             reserve_id(&part.part_id);
@@ -404,6 +396,19 @@ impl Doc {
             walk_names(n, &mut self.counters);
         }
         fixed
+    }
+
+    /// 場景、共用編號與收起來的場景用過的 id，之後不再發出。
+    fn reserve_scene_ids(&self) {
+        for key in self.scenes.parked().flat_map(|c| c.links.values()).chain(self.links.values()) {
+            reserve_id(key);
+        }
+        for slot in self.scenes.list() {
+            reserve_id(&slot.id);
+        }
+        for c in self.scenes.parked() {
+            reserve_content(&c.nodes, &c.annotations, &c.anim_clips, &c.interact);
+        }
     }
 
     pub fn to_project_json(&self) -> Result<String, String> {

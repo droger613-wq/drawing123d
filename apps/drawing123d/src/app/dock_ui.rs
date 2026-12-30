@@ -6,6 +6,7 @@
 //! 本來就是組合根的工作；dock.rs 只剩分頁與旗標換算邏輯。
 
 use eframe::egui::{self, Color32, CornerRadius, Margin, RichText, Stroke, Ui};
+use doc::SceneNode;
 use glam::Vec3;
 use session::Command;
 use ui_kit::LIGHT_CAD;
@@ -133,6 +134,55 @@ impl App {
         }
         for n in &nodes {
             self.draw_tree_node(ui, n, n.id(), true);
+        }
+    }
+
+    /// 物件樹一列的文字：圖示、名稱、孔數、共用與隱藏標示。
+    pub(super) fn tree_item_text(&self, node: &SceneNode) -> String {
+        let (icon, hidden) = match node {
+            SceneNode::Solid(s) => ("◆", s.hidden),
+            SceneNode::Group(g) => ("▣", g.hidden),
+            SceneNode::Sketch(sk) => (
+                if sk.face_contours.is_some() {
+                    "■"
+                } else {
+                    "✎"
+                },
+                sk.hidden,
+            ),
+            SceneNode::Assembly(a) => ("▦", a.hidden),
+            SceneNode::Instance(i) => ("◇", i.hidden),
+        };
+        let mut label = crate::panels::node_label(node, &self.i18n);
+        if let SceneNode::Instance(i) = node
+            && !i.holes.is_empty()
+        {
+            label.push_str(&self.tr_args(
+                "panel.holes.count",
+                &[("count", &i.holes.len().to_string())],
+            ));
+        }
+        let shared_count = match node {
+            SceneNode::Solid(sol) => sol.shared_holes.len(),
+            SceneNode::Instance(i) => i.shared_holes.len(),
+            _ => 0,
+        };
+        if shared_count > 0 {
+            label.push_str(&self.tr_args(
+                "panel.shared.count",
+                &[("count", &shared_count.to_string())],
+            ));
+        }
+        if self.scene_shared(node.id()) {
+            label = self.tr_args("panel.scene.shared_item", &[("label", label.as_str())]);
+        }
+        if hidden {
+            self.tr_args(
+                "panel.tree.item_hidden",
+                &[("icon", icon), ("label", label.as_str())],
+            )
+        } else {
+            format!("{icon} {label}")
         }
     }
 

@@ -10,7 +10,6 @@ use glam::{DMat4, DVec3, Vec3};
 use session::Command;
 use viewport::subpick::{edge_world_segments, face_triangle_positions};
 use viewport_egui::{DimOverlay, FaceHighlight, PointMarker, SketchFillOverlay, ThickLineSegment};
-use crate::panels;
 use crate::sketch_dim;
 use super::state::{App, PickFilter, SubSelection, HoverSub};
 
@@ -424,51 +423,8 @@ impl App {
             .selection
             .iter()
             .any(|s| s == node.id() || s == top_id);
-        let (icon, hidden) = match node {
-            SceneNode::Solid(s) => ("◆", s.hidden),
-            SceneNode::Group(g) => ("▣", g.hidden),
-            SceneNode::Sketch(sk) => (
-                if sk.face_contours.is_some() {
-                    "■"
-                } else {
-                    "✎"
-                },
-                sk.hidden,
-            ),
-            SceneNode::Assembly(a) => ("▦", a.hidden),
-            SceneNode::Instance(i) => ("◇", i.hidden),
-        };
-        let mut label = panels::node_label(node, &self.i18n);
-        if let SceneNode::Instance(i) = node
-            && !i.holes.is_empty()
-        {
-            label.push_str(&self.tr_args(
-                "panel.holes.count",
-                &[("count", &i.holes.len().to_string())],
-            ));
-        }
-        let shared_count = match node {
-            SceneNode::Solid(sol) => sol.shared_holes.len(),
-            SceneNode::Instance(i) => i.shared_holes.len(),
-            _ => 0,
-        };
-        if shared_count > 0 {
-            label.push_str(&self.tr_args(
-                "panel.shared.count",
-                &[("count", &shared_count.to_string())],
-            ));
-        }
-        if self.scene_shared(node.id()) {
-            label = self.tr_args("panel.scene.shared_item", &[("label", label.as_str())]);
-        }
-        let text = if hidden {
-            self.tr_args(
-                "panel.tree.item_hidden",
-                &[("icon", icon), ("label", label.as_str())],
-            )
-        } else {
-            format!("{icon} {label}")
-        };
+        let hidden = node.hidden();
+        let text = self.tree_item_text(node);
         ui.horizontal_wrapped(|ui| {
             if let SceneNode::Assembly(a) = node {
                 let expanded = self.assembly_is_expanded(&a.id);
