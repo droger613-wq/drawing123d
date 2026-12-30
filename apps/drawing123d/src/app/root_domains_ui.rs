@@ -168,6 +168,9 @@ impl App {
                 AnalysisExit::InsertMesh(key, mesh) => {
                     self.meshes.insert(key, mesh);
                 }
+                AnalysisExit::RemoveMesh(key) => {
+                    self.meshes.remove(&key);
+                }
             }
         }
         result
