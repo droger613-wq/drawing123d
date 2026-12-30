@@ -9,7 +9,7 @@ fn sample() -> Workspace {
 #[test]
 fn camera_blocks_write_the_tested_program() {
     assert_eq!(generate(&sample()), include_str!("samples/camera.js"));
-    assert_eq!(catalog().iter().filter(|d| d.category == Category::Camera).count(), 7);
+    assert_eq!(catalog().iter().filter(|d| d.category == Category::Camera).count(), 8);
 }
 
 #[test]
@@ -45,7 +45,8 @@ fn a_deleted_view_is_reported() {
     assert_eq!(check(&sample(), &refs), []);
     refs.shots.clear();
     let found = check(&sample(), &refs);
-    assert_eq!((found.len(), found[0].kind, found[0].part.as_str()), (1, IssueKind::Missing, "SHOT"));
+    assert_eq!(found.len(), 2, "移到與播放都用到它");
+    assert!(found.iter().all(|i| (i.kind, i.part.as_str()) == (IssueKind::Missing, "SHOT")));
 }
 
 #[test]

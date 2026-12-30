@@ -116,9 +116,12 @@ impl App {
         let from = self.rig_at();
         let mut to = self.rig_hold(from);
         if let Some(push) = push {
-            to = rig_step(&to, &push, self.rig_view(), dt);
-            if let Some(a) = self.shots.rig.about.as_mut().filter(|a| a.first) {
-                a.eye = to.pos;
+            let held = to;
+            to = rig_step(&held, &push, self.rig_view(), dt);
+            if let Some(a) = &mut self.shots.rig.about {
+                // 物件和鏡頭一起走；繞著轉不算
+                let by = if a.first { sub(to.pos, held.pos) } else { sub(to.target, held.target) };
+                (a.moved, a.eye) = (add(a.moved, by), add(a.eye, by));
             }
         }
         // 差得比單精度的尾數還小就不寫回，畫面才不會抖
@@ -141,19 +144,19 @@ impl App {
         match &self.shots.rig.about {
             None => RigView::Free { flat: self.shots.flat },
             Some(a) if a.first => RigView::Eyes { reach: a.size.height },
-            Some(a) => RigView::Around { center: a.size.center, nearest: a.size.radius * 1.1 },
+            Some(_) => RigView::Around,
         }
     }
 
-    /// 以物件為主時，拖曳、縮放與方塊只能轉動或拉遠近，不能離開它。
+    /// 以物件為主時，拖曳、縮放與方塊只能轉動或拉遠近，不能離開它；要移動就用按鈕推著它走。
     fn rig_hold(&self, c: CameraAt) -> CameraAt {
         let Some(a) = self.shots.rig.about.as_ref().filter(|a| !a.entering) else { return c };
         if a.first {
             let ahead = normalize(sub(c.target, c.pos)).unwrap_or([0.0, 1.0, 0.0]);
             return CameraAt { pos: a.eye, target: add(a.eye, scale3(ahead, a.size.height)), ..c };
         }
-        let by = sub(a.size.center, c.target);
-        CameraAt { pos: add(c.pos, by), target: a.size.center, ..c }
+        let by = sub(a.center(), c.target);
+        CameraAt { pos: add(c.pos, by), target: a.center(), ..c }
     }
 
     // ---------- 以誰為主 ----------
@@ -172,13 +175,17 @@ impl App {
     fn rig_about(&mut self, target: &AnimTarget, first: bool) -> Option<About> {
         let scene = self.interact_scene();
         scene.nodes.get(target)?;
+        // 量的是模型裡的位置，不是被推到的地方
+        let pose = self.anim.interact_pose.take();
         let size = self.rig_size(&scene, target);
+        self.anim.interact_pose = pose;
         let mine = scene.nodes.keys().filter(|t| scene.is_ancestor_or_self(target, t));
         Some(About {
             target: target.clone(),
             first,
             entering: true,
             eye: eye_of(&size),
+            moved: [0.0; 3],
             hidden: mine.map(|t| t.leaf_id().to_owned()).collect(),
             size,
         })
@@ -192,8 +199,12 @@ impl App {
         };
         let Some(new) = self.rig_about(&target, first) else { return self.rig_free() };
         if let Some(a) = &mut self.shots.rig.about {
-            let moved = sub(eye_of(&new.size), eye_of(&a.size));
-            a.eye = add(a.eye, moved);
+            let by = sub(eye_of(&new.size), eye_of(&a.size));
+            if len(by) > 1e-6 {
+                // 模型裡的物件被搬動了：從新的位置重新開始推
+                a.eye = add(sub(a.eye, a.moved), by);
+                a.moved = [0.0; 3];
+            }
             (a.size, a.hidden) = (new.size, new.hidden);
         }
     }
@@ -206,8 +217,13 @@ impl App {
     }
 
     pub(super) fn rig_choose(&mut self, ctx: &egui::Context, about: Option<(AnimTarget, bool)>) {
+        let pushed = self.shots.rig.about.as_ref().map(|a| (a.target.clone(), a.moved));
         self.rig_free();
-        let Some(a) = about.and_then(|(target, first)| self.rig_about(&target, first)) else { return };
+        let Some(mut a) = about.and_then(|(target, first)| self.rig_about(&target, first)) else { return };
+        if let Some((_, by)) = pushed.filter(|(target, _)| *target == a.target) {
+            // 同一個物件換第一、第三人稱，留在推到的地方
+            (a.moved, a.eye) = (by, add(a.eye, by));
+        }
         let back = normalize(sub(exact(self.camera.pos), exact(self.camera.target))).unwrap_or([0.0, -1.0, 0.0]);
         let (pos, target) = if a.first {
             // 平視現在看的方向
@@ -215,7 +231,7 @@ impl App {
             (a.eye, add(a.eye, scale3(ahead, a.size.height)))
         } else {
             let half = f64::from(self.camera.fov_deg.to_radians() * 0.5).sin().max(0.05);
-            (add(a.size.center, scale3(back, a.size.radius / half * 1.6)), a.size.center)
+            (add(a.center(), scale3(back, a.size.radius / half * 1.6)), a.center())
         };
         if a.first {
             self.shots.flat = false;
@@ -260,8 +276,16 @@ impl App {
         let about = path.about.as_ref().and_then(|a| Some((play::names::find(&scene, &a.object)?.clone(), a.first)));
         let about = about.and_then(|(target, first)| self.rig_about(&target, first));
         let start = path.at(0.0, about.as_ref().map(anchor)).unwrap_or(still);
-        self.shots.rig.about = about.map(|a| About { eye: start.pos, ..a });
+        let moved = path.moved(0.0).unwrap_or_default();
+        self.shots.rig.about = about.map(|a| About { eye: start.pos, moved, ..a });
         start
+    }
+
+    /// 被推走的物件回到模型裡的位置，鏡頭跟著回去。
+    pub(super) fn rig_home(&mut self) {
+        let Some(a) = &mut self.shots.rig.about else { return };
+        a.eye = sub(a.eye, a.moved);
+        a.moved = [0.0; 3];
     }
 
     /// 第一人稱時自己不畫。
@@ -280,14 +304,17 @@ impl App {
             // 還在移過去就按下錄製：直接到定位
             (self.camera.pos, self.camera.target) = (a.to_pos, a.to_target);
         }
+        if let Some(a) = &mut self.shots.rig.about {
+            a.entering = false;
+        }
         self.shots.rig.secs = 0.0;
-        let samples = vec![(ctx.input(|i| i.time), self.rig_at())];
+        let samples = vec![(ctx.input(|i| i.time), self.rig_hold(self.rig_at()))];
         self.shots.rig.run = Some(Run::Record { into, samples, rev: self.doc_rev });
         ctx.request_repaint();
     }
 
     fn rig_sample(&mut self, ctx: &egui::Context, now: f64) {
-        let at = self.rig_at();
+        let at = self.rig_hold(self.rig_at());
         let Some(Run::Record { samples, .. }) = &mut self.shots.rig.run else { return };
         samples.push((now, at));
         self.shots.rig.secs = now - samples[0].0;
@@ -312,6 +339,7 @@ impl App {
         let Some(Run::Play { id, start, .. }) = &self.shots.rig.run else { return };
         let secs = now - start;
         let path = self.session.doc.interact.camera.shot(id).and_then(|s| s.path.as_ref());
+        let moved = path.and_then(|p| p.moved(secs)).unwrap_or_default();
         let at = path.and_then(|p| p.at(secs, self.shots.rig.about.as_ref().map(anchor)));
         let done = path.is_none_or(|p| secs >= p.secs());
         self.shots.rig.secs = secs;
@@ -319,7 +347,7 @@ impl App {
         if let Some(at) = at {
             self.rig_put(&at);
             if let Some(a) = &mut self.shots.rig.about {
-                (a.eye, a.entering) = (at.pos, false);
+                (a.eye, a.moved, a.entering) = (at.pos, moved, false);
             }
         }
         if done {
@@ -330,11 +358,12 @@ impl App {
     /// 停止錄製或播放；錄的那一段寫進文件。
     pub(super) fn rig_stop(&mut self, ctx: &egui::Context) {
         let Some(Run::Record { into, mut samples, .. }) = self.shots.rig.run.take() else { return };
-        samples.push((ctx.input(|i| i.time), self.rig_at()));
+        samples.push((ctx.input(|i| i.time), self.rig_hold(self.rig_at())));
         let about = self.shots.rig.about.as_ref().map(|a| CameraAbout {
             object: object_id(&a.target),
             first: a.first,
             at: anchor(a),
+            carry: true,
         });
         let Some(path) = CameraPath::record(&samples, about) else { return };
         let Some(start) = path.at(0.0, None) else { return };
@@ -418,7 +447,7 @@ impl App {
         let pad = &mut self.shots.rig.pad;
         (pad.center, pad.size) = corner(stage, narrow, panel);
         let pad = &self.shots.rig.pad;
-        let names = ["right", "left", "up", "down", "ahead", "back", "roll_left", "roll_right"].map(|n| format!("panel.interact_camera.pad.{n}"));
+        let names = ["right", "left", "up", "down", "ahead", "back"].map(|n| format!("panel.interact_camera.pad.{n}"));
         let names = names.each_ref().map(|key| self.i18n.t(key));
         let labels = super::viewport_panel::cube_labels(&self.i18n);
         let tip = self.i18n.t("tool.viewcube.tip");
@@ -440,7 +469,7 @@ fn eye_of(s: &Size) -> [f64; 3] {
     add(s.center, [0.0, 0.0, s.height * EYE])
 }
 
-/// 錄的位置相對物件的哪一點。
+/// 錄的位置相對物件的哪一點；是物件還沒被推走時的位置。
 fn anchor(a: &About) -> [f64; 3] {
     if a.first { eye_of(&a.size) } else { a.size.center }
 }

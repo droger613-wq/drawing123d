@@ -296,6 +296,7 @@ const camera = workspace(at(0, chain(
   block('d123_on_start', 'e1', { AGAIN: 'ignore' }),
   block('d123_camera_player', 's1', { ALLOW: 'off', WHAT: 'turn' }),
   block('d123_camera_to', 's2', { SHOT: 'cam_door' }, { SECS: n(2, 'n1') }),
+  block('d123_camera_play', 's6', { SHOT: 'cam_door' }),
   block('d123_camera_look', 's3', { OBJ: 's_lamp' }, { SECS: n(1, 'n2') }),
   block('d123_camera_zoom', 's4', null, { SCALE: n(2, 'n3'), SECS: n(0.5, 'n4') }),
   block('d123_camera_player', 's5', { ALLOW: 'on', WHAT: 'turn' }),

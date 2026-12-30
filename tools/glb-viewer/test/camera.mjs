@@ -1,7 +1,7 @@
 // 鏡頭：視角換算和 Rust 的 `geom::interact::camera` 相同，鎖定時控制真的關掉。
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, Raycaster, Vector2, Vector3 } from 'three';
-import { CameraView, blend, helpText, shownFov } from '../src/camera.js';
+import { CameraView, along, blend, helpText, shownFov } from '../src/camera.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, `${a} ≠ ${b}`);
 near(shownFov(35, 1.8), 35);
@@ -101,4 +101,63 @@ near(chase.camera.position.z, 1.5);
 chase.view.run([{ do: 'shot', shot: 'a', secs: 0, late: 0 }], 0, world);
 assert.equal(chase.view.follow, null);
 assert.ok(!moved.view.restart(), '沒有再動過就不打斷玩家');
+
+// 播放錄製：和 crates/play 的測試相同的情境，跟著物件平移、帶傾斜，播完就放手
+const frames = [[0, 0, 0, 0, 0, 0, -0.2, 0], [2, 0.1, 0, 0, 0.1, 0, -0.2, 20]];
+assert.deepEqual(along(frames, 1).map((v) => +v.toFixed(6)), [1, 0.05, 0, 0, 0.05, 0, -0.2, 10]);
+assert.deepEqual([along(frames, -1), along(frames, 9)], frames);
+const rec = (first) => ({ pos: [0, 0, 0], target: [0, 0, -0.2], fov: 30, secs: 2, frames, about: { object: 's', first, at: [0, 0, 0] } });
+let place = [0.1, 0, 0];
+const around = (shot) => ({ shot: () => shot, center: () => place, box: () => ({ eye: place, height: 0.02 }) });
+const film = make(null);
+const third = around(rec(false));
+film.view.run([{ do: 'play', shot: 'c', secs: 2, late: 0 }], 0.1, third);
+near(film.camera.position.x, 0.1);
+place = [0.1, 0.05, 0];
+film.view.run([], 1, third);
+film.camera.position.toArray().forEach((v, i) => near(v, [0.15, 0.05, 0][i]));
+assert.ok(film.view.playback && film.view.roll === 10 && film.view.fov === 30);
+// 往右歪：畫面的上方偏向右邊
+film.controls.update();
+film.view.project();
+const up = new Vector3(0, 1, 0).applyQuaternion(film.camera.quaternion);
+near(up.x, Math.sin(Math.PI / 18));
+film.view.run([], 1.5, third);
+assert.ok(!film.view.playback && film.view.roll === 20);
+film.camera.position.set(1, 1, 1);
+film.view.run([], 1, third);
+assert.deepEqual(film.camera.position.toArray(), [1, 1, 1], '播完玩家可以自己轉');
+place = [0.1, 0, 0];
+const eyes = around(rec(true));
+film.view.run([{ do: 'play', shot: 'c', secs: 2, late: 0 }], 0, eyes);
+film.view.run([], 1.9, eyes);
+assert.equal(film.view.me, 's', '從它的眼睛看出去，播放中不畫');
+film.view.run([], 0.2, eyes);
+assert.equal(film.view.me, undefined);
+// 推著物件走的錄製：物件照錄的移動，鏡頭不能把那一段再加一次；播完留在最後的位置
+const push = make(null);
+const shove = rec(false);
+shove.about = { ...shove.about, at: [0, 0, -0.2], carry: true };
+const home = [0.1, 0.05, 0];
+const pushing = around(shove);
+const step = (orders, dt) => {
+  const by = push.view.carry(dt).get('s') ?? [0, 0, 0];
+  place = home.map((v, i) => v + [by[0], by[2], -by[1]][i] / 1000);
+  push.view.run(orders, dt, pushing);
+  return by;
+};
+assert.deepEqual(step([{ do: 'play', shot: 'c', secs: 2, late: 0 }], 0.1), [0, 0, 0]);
+step([], 1).forEach((v, i) => near(v, [50, 0, 0][i]));
+push.controls.target.toArray().forEach((v, i) => near(v, place[i]));
+step([], 2).forEach((v, i) => near(v, [100, 0, 0][i]));
+assert.ok(!push.view.playback);
+step([], 1).forEach((v, i) => near(v, [100, 0, 0][i]));
+// 開場的錄製自己播，重新開始從頭再播
+const opening = make({ start: rec(false) });
+assert.ok(opening.view.open() && opening.view.playback);
+opening.view.run([], 3, third);
+assert.ok(!opening.view.playback && !opening.view.restart(() => {}, false));
+assert.ok(opening.view.restart(() => {}, true) && opening.view.playback);
+opening.view.run([{ do: 'follow', object: 's', side: 'keep' }], 0, third);
+assert.deepEqual([opening.view.playback, opening.view.roll], [null, 0], '做別的事就不再播');
 console.log('鏡頭：通過');

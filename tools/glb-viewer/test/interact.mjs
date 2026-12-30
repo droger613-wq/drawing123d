@@ -149,3 +149,19 @@ for (const m of [IDENTITY, move(1, 2, 3), chain(move(5, -4, 9), rot(0, 20), rot(
 if (process.argv.includes('--write')) fs.writeFileSync(file, JSON.stringify(now) + '\n');
 near(now, JSON.parse(fs.readFileSync(file, 'utf8')), 'case');
 console.log('互動節點計算：全部通過');
+
+// 被鏡頭錄製推走的物件：加在節點的移動之上，接在上面的跟著走
+{
+  const linkage = new Linkage({
+    objects: [{ parent: null, rest: move(0, 0, 0) }, { parent: null, rest: move(10, 0, 0) }, { parent: null, rest: move(0, 9, 0) }],
+    nodes: [
+      { id: 'a', object: 0, attach: null, frame: IDENTITY, dofs: [F, F, F, F, F, O], value: [0, 0, 0, 0, 0, 0] },
+      { id: 'b', object: 1, attach: 0, frame: move(10, 0, 0), dofs: [F, F, F, F, F, O], value: [0, 0, 0, 0, 0, 0] },
+    ],
+  });
+  linkage.shifts = new Map([[0, [0, 5, 1]], [2, [3, 0, 0]]]);
+  const values = [[0, 0, 0, 0, 0, 90], [0, 0, 0, 0, 0, 0]];
+  const at = new Map(linkage.poses(values).map((p) => [p.object, p.world.slice(12, 15).map((v) => Math.round(v * 1e9) / 1e9)]));
+  assert.deepEqual([at.get(0), at.get(1), at.get(2)], [[0, 5, 1], [0, 15, 1], [3, 9, 0]]);
+  assert.deepEqual(linkage.base(0, values).slice(12, 15), [0, 5, 1]);
+}

@@ -295,9 +295,20 @@ impl Doc {
             clips: summaries,
             physics: physics && setup.is_some(),
             interact: setup,
-            camera: if content.camera { self.interact.camera.viewer() } else { None },
+            camera: if content.camera { self.camera_viewer(&index) } else { None },
             diags,
         })
+    }
+
+    /// 鏡頭的資料；錄的時候為主的物件另外記它在模型檔的編號，沒有互動內容也找得到它。
+    fn camera_viewer(&self, index: &HashMap<AnimTarget, usize>) -> Option<Value> {
+        let mut out = self.interact.camera.viewer()?;
+        let path = self.interact.camera.start_shot().and_then(|s| s.path.as_ref());
+        if let Some(about) = path.and_then(|p| p.about.as_ref()) {
+            let node = index.iter().find(|(t, _)| geom::interact::object_id(t) == about.object).map(|(_, n)| *n);
+            out["start"]["about"]["node"] = json!(node);
+        }
+        Some(out)
     }
 
     /// 有沒有會掉落或等著被碰的物件，不用積木也能跑物理。

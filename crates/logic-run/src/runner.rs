@@ -57,6 +57,8 @@ pub enum Physics {
 pub enum CameraOrder {
     /// 移到存下來的鏡頭。
     Shot { shot: String, secs: f64, late: f64 },
+    /// 播放存下來的鏡頭錄的移動。
+    Play { shot: String, secs: f64, late: f64 },
     /// 原地轉向物件。
     Look { object: String, secs: f64, late: f64 },
     /// 拉近幾倍；小於 1 是拉遠。

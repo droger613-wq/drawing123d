@@ -18,6 +18,9 @@ echo "物件：${id[*]}"
 shot='{"name":"A","pos":[900,-1500,1100],"target":[0,0,400]'
 echo "[{\"op\":\"interact_camera_set\",\"shots\":[$shot}],\"start\":\"A\",\"lock_turn\":true}]" > view.json
 echo "[{\"op\":\"interact_camera_set\",\"shots\":[$shot,\"flat\":true}],\"start\":\"A\"}]" > flat.json
+film='"roll":0,"path":{"frames":[[0,-900,-1500,1100,0,0,400,0],[1,900,-1500,1100,0,0,400,10]]}'
+echo "[{\"op\":\"interact_camera_set\",\"shots\":[{\"name\":\"A\",\"pos\":[-900,-1500,1100],\"target\":[0,0,400],$film}],\"start\":\"A\"}]" > film.json
+"$cli" run a.d123 --ops film.json --out film.d123
 "$cli" run a.d123 --ops view.json --out view.d123
 "$cli" run a.d123 --ops flat.json --out flat.d123
 
@@ -50,6 +53,7 @@ sed -e "s/(DOOR, DRAWER, FREE)/(\"${id[6]}\", \"${id[5]}\", \"${id[3]}\")/" "$he
 play auto
 update view.d123; play view
 update flat.d123; play flat
+update film.d123; play film
 
 # 節點與積木：假裝有人操作
 parts=$(python3 "$here/play.py" "$cli" play.d123); read -r -a id <<< "$parts"

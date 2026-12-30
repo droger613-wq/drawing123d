@@ -319,6 +319,7 @@ Setting a node never moves the model.
   (`colour_picker` with `COLOUR: "#rrggbb"`, `colour_rgb`, `colour_blend`,
   `colour_random`) or a variable holding a color.
   Camera blocks: `d123_camera_to` (`SHOT` = a camera view id, input `SECS`),
+  `d123_camera_play` (`SHOT`; plays that view's recorded `path`; when it was recorded around an object, that object moves along),
   `d123_camera_look` (`OBJ`, `SECS`), `d123_camera_zoom` (inputs `SCALE`,
   where 2 is twice as big and 0.5 half, and `SECS`) and `d123_camera_player`
   (`ALLOW: on|off`, `WHAT: turn|zoom`). Moves wait until they finish.
@@ -350,7 +351,7 @@ Setting a node never moves the model.
   2D view where distance does not change size, `roll` in degrees, and `path`
   with recorded `frames` `[secs, x,y,z, target x,y,z, roll]` from 0 s; omit
   `path` to keep the recording of a view whose `pos`/`target` are unchanged), `start` (name or id of the
-  opening view), `lock_turn`, `lock_zoom` (players cannot orbit / zoom and
+  opening view; a recorded `path` plays when the game or file opens), `lock_turn`, `lock_zoom` (players cannot orbit / zoom and
   pan). `fov` covers the square in the middle of the screen, so it shows the
   same area on a phone held either way. `info` lists it under
   `interact_camera`; `export --include camera` exports only this.

@@ -139,6 +139,15 @@ fn act(
             want((near - 0.5).abs() < 0.01, "鏡頭拉近兩倍");
             want(!lamp.1.get(), "燈藏起來");
             shoot(&mut commands, "near");
+            keys.press(KeyCode::KeyP);
+        }
+        9 => {
+            let end = Vec3::new(0.3, 0.4, 0.9);
+            want(eye.translation().distance(end) < 1e-3 && model.roll == 30.0, "播完錄下的鏡頭");
+            let lean = eye.up().dot(eye.forward().cross(Vec3::Y).normalize());
+            want((lean - 0.5).abs() < 1e-3, "畫面往右歪");
+            want(says("播完"), "播完才做下一塊");
+            shoot(&mut commands, "film");
         }
         _ => {
             info!("檢查通過");

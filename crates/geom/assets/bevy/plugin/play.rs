@@ -228,8 +228,9 @@ fn step(
         target: to_mm(into.transform_point3(c.target)),
         fov: f64::from(c.fov),
         flat: c.flat,
+        roll: f64::from(c.roll),
     });
-    let view = now.unwrap_or(CameraPose { pos: [0.0, -1000.0, 0.0], target: [0.0; 3], fov: 40.0, flat: false });
+    let view = now.unwrap_or(CameraPose { pos: [0.0, -1000.0, 0.0], target: [0.0; 3], fov: 40.0, flat: false, roll: 0.0 });
     let locks = |game: &Game| (game.player.camera().lock_turn, game.player.camera().lock_zoom);
     let before = locks(&game);
     let walk = game.player.camera().walking() && !typing.now();
@@ -254,7 +255,7 @@ fn step(
     }
     if to != view {
         let place = |p| out.transform_point3(from_mm(p));
-        (camera.target, camera.fov, camera.flat) = (place(to.target), to.fov as f32, to.flat);
-        **at = looking(place(to.pos), camera.target);
+        (camera.target, camera.fov, camera.flat, camera.roll) = (place(to.target), to.fov as f32, to.flat, to.roll as f32);
+        **at = looking(place(to.pos), camera.target, camera.roll);
     }
 }

@@ -75,7 +75,7 @@ const foreign = JSON.parse(read('foreign.json'));
 assert.throws(() => reload(foreign), '沒有佔位積木時 Blockly 會拒絕不認得的積木');
 
 /// 產生的程式以 `yield*` 等它做完的呼叫。
-const WAITS = new Set(['nodeTo', 'pathTo', 'playClip', 'goHome', 'wait', 'cameraTo', 'cameraLook', 'cameraZoom']);
+const WAITS = new Set(['nodeTo', 'pathTo', 'playClip', 'goHome', 'wait', 'cameraTo', 'cameraPlay', 'cameraLook', 'cameraZoom']);
 
 /// 記下每個呼叫；變數真的運算，才測得到迴圈與判斷。
 function play(code, event, answers = {}) {
@@ -161,7 +161,7 @@ assert.deepEqual(hit.options, { block: 'e2', again: 'ignore', object: 's_ball', 
 assert.deepEqual(hit.calls, [['speed', 's_ball', 'all'], ['showText', 7], ['putBack', 's_ball']]);
 assert.deepEqual(play(falling, 'ground', { touching: true }).calls.at(-1), ['physics', false]);
 assert.deepEqual(play(read('camera.js'), 'start').calls, [
-  ['cameraPlayer', 'turn', false], ['cameraTo', 'cam_door', 2], ['cameraLook', 's_lamp', 1], ['cameraZoom', 2, 0.5], ['cameraPlayer', 'turn', true],
+  ['cameraPlayer', 'turn', false], ['cameraTo', 'cam_door', 2], ['cameraPlay', 'cam_door'], ['cameraLook', 's_lamp', 1], ['cameraZoom', 2, 0.5], ['cameraPlayer', 'turn', true],
 ]);
 const driven = play(read('follow.js'), 'start', { stick: 0.5 });
 assert.deepEqual(driven.calls, [['cameraFollow', 's_ball', 'behind'], ['stickDrive', 's_ball', 300], ['stick', 'x'], ['showText', 0.5]]);

@@ -10,7 +10,7 @@ use crate::blocks::play::Play;
 use crate::interact::Preview;
 use crate::speaker::Speaker;
 use eframe::egui::{self, Align2, FontId, Key, RichText};
-use geom::interact::{draggable_node, evaluate_with};
+use geom::interact::{draggable_node, evaluate_shifted};
 use logic_run::{Ask, Event, Fault, Input, Physics};
 use play::names::chain;
 use serde_json::Value;
@@ -122,6 +122,7 @@ impl App {
         }
         play.update(out, now);
         self.play_spawns(&objects);
+        self.shots_carry(dt);
         self.play_physics(dt, &commands);
         self.play_copies_moved();
         self.interact_refresh();
@@ -134,12 +135,13 @@ impl App {
 
     /// 推進物理；碰到的東西下一幀交給積木。
     fn play_physics(&mut self, dt: f64, commands: &[Physics]) {
+        let shifts = self.shots_shifts();
         let setup = &self.session.doc.interact;
         let Some(preview) = &mut self.interact.preview else { return };
         let held = preview.drag.as_ref().and_then(|d| setup.node(&d.grab.node_id)).map(|n| &n.target);
         let Some(play) = &mut preview.play else { return };
         let Some(physics) = &mut play.physics else { return };
-        let poses = evaluate_with(&play.scene, setup, &preview.values, &preview.fixed);
+        let poses = evaluate_shifted(&play.scene, setup, &preview.values, &preview.fixed, &shifts);
         let frame = Frame { dt, scene: &play.scene, poses: &poses, held, hidden: &play.look.hidden };
         play.events.extend(physics.step(commands, &frame));
     }

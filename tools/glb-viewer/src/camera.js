@@ -1,5 +1,5 @@
 // 鏡頭：開場視角，以及玩家能不能轉動、縮放。
-import { MathUtils } from 'three';
+import { MathUtils, Vector3 } from 'three';
 import { Follow, stepBack, stickOnGround } from './follow.js';
 
 /// 正中央正方形的視角（度）→ 畫面上下的視角；直式畫面以寬度為準。和 Rust 的 `shown_fov` 相同。
@@ -20,7 +20,7 @@ const ZOOM = [0.1, 10];
 const NEAREST = 1e-5;
 /// 第一人稱的視角（度）；眼睛在物件中心往上，占高度的比例。
 const EYE_FOV = 55;
-export const EYE = 0.4;
+const EYE = 0.4;
 
 /// 鏡頭相對看著位置的 [距離, 方位角, 仰角]；Y 朝上，方位角和模型的 Z 朝上一致。
 function around(p) {
@@ -48,7 +48,23 @@ export function blend(from, to, k, orbit) {
     pos = [target[0] + r * Math.cos(el) * Math.cos(az), target[1] + r * Math.sin(el), target[2] - r * Math.cos(el) * Math.sin(az)];
   }
   // 兩種投影在看著的位置一樣大，途中用立體，到了才換成 2D
-  return { pos, target, fov: mix(from.fov, to.fov), flat: !!from.flat && !!to.flat };
+  return { pos, target, fov: mix(from.fov, to.fov), flat: !!from.flat && !!to.flat, roll: mix(from.roll ?? 0, to.roll ?? 0) };
+}
+
+/// 錄下的移動第 `secs` 秒的 `[秒, 位置 xyz, 看著的位置 xyz, 傾斜]`；和 Rust 的 `CameraPath::at` 相同。
+export function along(frames, secs) {
+  const after = frames.findIndex((f) => f[0] > secs);
+  const b = frames[after < 0 ? frames.length - 1 : after];
+  const a = frames[after < 0 ? frames.length - 1 : Math.max(after - 1, 0)];
+  const k = b[0] > a[0] ? Math.min(Math.max((secs - a[0]) / (b[0] - a[0]), 0), 1) : 1;
+  return a.map((v, i) => v + (b[i] - v) * k);
+}
+
+/// 物件外框 → 眼睛的位置與物件的高度。
+export function eyeOf(box) {
+  const [x, y, z] = box.getCenter(new Vector3()).toArray();
+  const height = box.max.y - box.min.y;
+  return { eye: [x, y + height * EYE, z], height };
 }
 
 export class CameraView {
@@ -70,6 +86,13 @@ export class CameraView {
     this.follow = null;
     /// 第一人稱：`{ object, back }`，`back` 是離開時要退回的視角
     this.eyes = null;
+    /// 播放中的錄製：`{ shot, secs }`
+    this.playback = null;
+    /// 錄的時候從它的眼睛看出去：`{ object, height }`；播完後鏡頭還在它裡面時也不畫它
+    this.inside = null;
+    /// 錄製推著走的物件現在移開多遠；播完留在最後的位置，再播一次才從頭來
+    this.shifts = new Map();
+    this.roll = this.start?.roll ?? 0;
     /// 正中央正方形的視角；null 表示用檢視器原本的
     this.fov = this.start?.fov ?? null;
     this.setFlat(this.start?.flat);
@@ -101,8 +124,21 @@ export class CameraView {
     if (!flat) this.camera.updateProjectionMatrix();
   }
 
+  /// 第一人稱（含播放中的）時扮演的物件。
+  get me() {
+    return this.eyes?.object ?? this.inside?.object;
+  }
+
+  /// 左右傾斜；controls 每次更新都會擺正，所以畫圖與點選前再轉一次。
+  tilt() {
+    if (!this.roll) return;
+    this.camera.lookAt(this.controls.target);
+    this.camera.rotateZ(MathUtils.degToRad(-this.roll));
+  }
+
   /// 畫圖與點選前呼叫；2D 的大小跟著視距變。`reach` 是模型多大（公尺）。
   project(reach = 0) {
+    this.tilt();
     if (!this.flat) return;
     const { camera } = this;
     const dist = camera.position.distanceTo(this.controls.target);
@@ -116,6 +152,7 @@ export class CameraView {
 
   /// 畫面上的一點（-1 到 1）射進去的線。
   aim(at, raycaster, reach) {
+    this.tilt();
     this.camera.updateMatrixWorld();
     this.project(reach);
     raycaster.setFromCamera(at, this.camera);
@@ -124,10 +161,12 @@ export class CameraView {
     this.camera.getWorldDirection(raycaster.ray.direction);
   }
 
-  /// 回到開場鏡頭；沒有設定時回傳 false。
+  /// 回到開場鏡頭，錄了移動的從頭播放；沒有設定時回傳 false。
   open() {
     if (!this.start) return false;
-    this.moving = null;
+    this.halt();
+    if (this.start.frames) this.playback = { shot: this.start, secs: 0 };
+    this.roll = this.start.roll ?? 0;
     this.fov = this.start.fov;
     this.setFlat(this.start.flat);
     this.resize(this.camera.aspect);
@@ -139,10 +178,23 @@ export class CameraView {
 
   // ---------- 積木移動鏡頭 ----------
 
+  /// 錄製推著走的物件這一幀移開多遠（物件 → 模型座標 mm）。每一幀算物件的姿態前呼叫，`dt` 和接著的 `run` 相同。
+  carry(dt) {
+    const p = this.playback;
+    const about = p?.shot.about;
+    if (about?.carry) {
+      const f = along(p.shot.frames, p.secs + dt);
+      const k = about.first ? 1 : 4;
+      this.shifts.set(about.object, about.at.map((v, i) => f[k + i] - v));
+    }
+    return new Map([...this.shifts].map(([object, by]) => [object, toZ(by).map((v) => v * M_TO_MM)]));
+  }
+
   /// 每一幀：走完進行中的移動，再做積木新交代的事。`scene.shot(id)` 查存下的鏡頭，
   /// `scene.center(object)` 是物件現在的中心；回傳限制有沒有改變。
   run(orders, dt, scene) {
     this.advance(dt);
+    this.playOn(dt, scene);
     let locks = false;
     for (const o of orders) {
       this.touched = true;
@@ -150,20 +202,63 @@ export class CameraView {
         this.allow(o.what === 'turn' ? o.on : this.turn, o.what === 'zoom' ? o.on : this.zoom);
         locks = true;
       } else if (o.do === 'follow') {
-        this.moving = null;
         if (o.side === 'first') this.lookOut(o.object, scene);
         else {
           this.leave();
+          this.halt();
+          this.roll = 0;
           this.follow = { object: o.object, by: new Follow(o.side) };
         }
       } else if (o.do === 'stay') {
         this.leave();
         this.follow = null;
-      }
-      else this.go(o, scene);
+        this.playback = null;
+      } else if (o.do === 'play' && scene.shot(o.shot)?.frames) {
+        this.halt();
+        this.playback = { shot: scene.shot(o.shot), secs: o.late };
+        this.playOn(0, scene);
+      } else this.go(o, scene);
     }
     this.chase(dt, scene);
+    this.stepOut(scene);
     return locks;
+  }
+
+  /// 換別的動法之前，原來的都停下來。
+  halt() {
+    this.moving = null;
+    this.follow = null;
+    this.eyes = null;
+    this.playback = null;
+    this.inside = null;
+  }
+
+  /// 播放錄下的移動；以物件為主錄的，物件在哪裡就跟到哪裡。
+  playOn(dt, scene) {
+    const p = this.playback;
+    if (!p) return;
+    p.secs += dt;
+    const { frames, about, fov, flat } = p.shot;
+    let at = null;
+    if (about?.first) {
+      const box = scene.box(about.object);
+      at = box?.eye;
+      this.inside ??= box && { object: about.object, height: box.height };
+    } else if (about) at = scene.center(about.object);
+    const f = along(frames, p.secs);
+    // 錄製自己推的那一段已經在取樣裡，不能再算一次
+    const pushed = (about?.carry && this.shifts.get(about.object)) || [0, 0, 0];
+    const point = (k) => [0, 1, 2].map((i) => f[k + i] + (at ? at[i] - pushed[i] - about.at[i] : 0));
+    this.see(fov, flat);
+    this.place({ pos: point(1), target: point(4), roll: f[7] });
+    if (p.secs >= frames.at(-1)[0] - 1e-6) this.playback = null;
+  }
+
+  /// 播完之後離開了主角，就把它畫回來。
+  stepOut(scene) {
+    if (!this.inside || this.playback) return;
+    const eye = scene.box(this.inside.object)?.eye;
+    if (!eye || Math.hypot(...eye.map((v, i) => v - this.camera.position.getComponent(i))) > this.inside.height) this.inside = null;
   }
 
   /// 跟著物件走一幀；物件刪掉了就停在原地。
@@ -176,7 +271,10 @@ export class CameraView {
   lookOut(object, scene) {
     const box = scene.box(object);
     if (!box) return;
-    this.eyes = { object, back: this.eyes?.back ?? this.pose() };
+    const back = this.eyes?.back ?? { ...this.pose(), roll: 0 };
+    this.halt();
+    this.roll = 0;
+    this.eyes = { object, back };
     this.follow = { object, by: new Follow('first', box.height) };
     this.see(EYE_FOV, false);
   }
@@ -201,7 +299,7 @@ export class CameraView {
     const { pos, target } = swap(this.pose(), toZ);
     const d = target.map((v, k) => v - pos[k]);
     const n = Math.hypot(...d);
-    return { eye: this.eyes?.object === at.replace(/!$/, '') ? pos.map((v) => v * M_TO_MM) : null, dir: n > 0 ? d.map((v) => v / n) : [0, 1, 0] };
+    return { eye: this.me === at.replace(/!$/, '') ? pos.map((v) => v * M_TO_MM) : null, dir: n > 0 ? d.map((v) => v / n) : [0, 1, 0] };
   }
 
   /// 搖桿的 [右, 上] 照現在的視角換成物件座標的 [X, Y]。
@@ -213,7 +311,7 @@ export class CameraView {
     const { camera } = this;
     const narrow = Math.min(Math.max(camera.aspect, 0.01), 1);
     const square = MathUtils.radToDeg(Math.atan(Math.tan(MathUtils.degToRad(camera.fov) / 2) * narrow)) * 2;
-    return { pos: camera.position.toArray(), target: this.controls.target.toArray(), fov: this.fov ?? square, flat: this.flat };
+    return { pos: camera.position.toArray(), target: this.controls.target.toArray(), fov: this.fov ?? square, flat: this.flat, roll: this.roll };
   }
 
   go(order, scene) {
@@ -221,7 +319,7 @@ export class CameraView {
     if (order.do === 'zoom' && this.eyes) return;
     const from = this.pose();
     let to = null;
-    if (order.do === 'shot') to = scene.shot(order.shot);
+    if (order.do === 'shot' || order.do === 'play') to = scene.shot(order.shot);
     else if (order.do === 'look') {
       const target = scene.center(order.object);
       if (target) to = { ...from, target };
@@ -234,9 +332,8 @@ export class CameraView {
       to = { ...from, pos: from.pos.map((v, i) => from.target[i] + (v - from.target[i]) / times) };
     }
     if (!to || Math.hypot(...to.pos.map((v, i) => v - to.target[i])) <= NEAREST) return;
-    this.follow = null;
-    this.eyes = null;
-    this.moving = { from, to, orbit: order.do === 'shot', secs: order.secs, elapsed: order.late };
+    this.halt();
+    this.moving = { from, to, orbit: order.do !== 'look' && order.do !== 'zoom', secs: order.secs, elapsed: order.late };
     this.advance(0);
   }
 
@@ -251,14 +348,16 @@ export class CameraView {
     this.place(now);
   }
 
-  place({ pos, target }) {
+  place({ pos, target, roll }) {
+    this.roll = roll ?? 0;
     this.camera.position.fromArray(pos);
     this.controls.target.fromArray(target);
   }
 
-  /// 重新開始：積木動過鏡頭才回到開場，玩家自己轉的不打斷。`fit` 是沒有開場鏡頭時的對準。
-  restart(fit) {
-    if (!this.touched) return false;
+  /// 重新開始：積木動過鏡頭才回到開場，玩家自己轉的不打斷。`fit` 是沒有開場鏡頭時的對準；
+  /// `replay` 是開場錄了移動的話從頭再播。
+  restart(fit, replay) {
+    if (!this.touched && !(replay && this.start?.frames)) return false;
     this.touched = false;
     this.reset();
     if (!this.open()) {

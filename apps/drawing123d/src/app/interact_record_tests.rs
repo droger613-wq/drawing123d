@@ -14,6 +14,7 @@ const RIGHT: usize = 0;
 const UP: usize = 2;
 const AHEAD: usize = 4;
 const ROLL_RIGHT: usize = 7;
+const TURN_RIGHT: usize = 8;
 
 struct Ui {
     h: Harness<'static, App>,
@@ -147,7 +148,6 @@ fn holding_an_arrow_keeps_moving_and_letting_go_stops() {
     let from = u.cam();
     u.drag_cube(vec2(60.0, 0.0));
     assert!(gap(u.cam().pos, from.pos) > 5.0 && gap(u.cam().target, from.target) < 0.01, "繞著中心轉");
-    u.press("左右傾斜按鈕");
     u.hold(ROLL_RIGHT, 20);
     assert!(u.cam().roll > 5.0);
     u.press("擺正");
@@ -160,7 +160,6 @@ fn a_recorded_move_is_saved_in_one_step_and_plays_back() {
     let mut u = Ui::new(PC);
     let undo = u.app().history_undo_len();
     let start = u.cam();
-    u.press("左右傾斜按鈕");
     u.press("從目前畫面開始錄製");
     u.hold(AHEAD, 15);
     u.hold(ROLL_RIGHT, 15);
@@ -218,22 +217,168 @@ fn first_sample(run: &Run) -> [f64; 3] {
 }
 
 #[test]
-fn an_object_can_be_the_subject_in_third_and_first_person() {
+fn trying_it_out_plays_the_opening_recording_and_then_puts_the_view_back() {
+    let mut u = Ui::new(PC);
+    let start = u.cam();
+    u.press("從目前畫面開始錄製");
+    u.hold(AHEAD, 15);
+    u.hold(ROLL_RIGHT, 15);
+    u.press("停止錄製");
+    let end = u.cam();
+    let secs = u.shots()[0].path.as_ref().unwrap().secs();
+    u.press("擺正");
+    u.hold(RIGHT, 10);
+    let before = u.cam();
+    u.press("試看");
+    assert!(gap(u.cam().pos, start.pos) < 1.0 && u.cam().roll == 0.0, "從起點播");
+    let playing = |u: &Ui| u.app().shots.playing.as_ref().is_some_and(|p| p.director.playing());
+    let mut frames = 0;
+    while playing(&u) && frames < 600 {
+        u.steps(1);
+        frames += 1;
+    }
+    assert!(f64::from(frames) / 30.0 > secs * 0.8, "照錄的速度播：{frames} 幀，錄了 {secs} 秒");
+    assert!(gap(u.cam().pos, end.pos) < 0.5 && (u.cam().roll - end.roll).abs() < 0.1, "停在最後的畫面");
+    u.press("結束試看");
+    assert!(gap(u.cam().pos, before.pos) < 0.01 && u.cam().roll == 0.0);
+}
+
+#[test]
+fn a_block_plays_a_recording_seen_from_an_object() {
+    let mut u = Ui::new(PC);
+    let target = rig_subjects(&u.h.state_mut().interact_scene())[0].1.clone();
+    let ctx = u.h.ctx.clone();
+    u.h.state_mut().rig_choose(&ctx, Some((target, true)));
+    u.settle();
+    let eye = u.cam().pos;
+    u.press("從目前畫面開始錄製");
+    u.drag_cube(vec2(60.0, 0.0));
+    u.steps(20);
+    u.press("停止錄製");
+    let end = u.cam();
+    u.h.state_mut().rig_choose(&ctx, None);
+    let mut camera = u.app().session.doc.interact.camera.clone();
+    let id = camera.shots[0].id.clone();
+    camera.start = None;
+    u.h.state_mut().exec(Command::SetInteractCamera { setup: camera });
+    let workspace = format!(
+        r#"{{"blocks":{{"blocks":[{{"type":"d123_on_start","id":"e","fields":{{"AGAIN":"ignore"}},"next":{{"block":
+        {{"type":"d123_camera_play","id":"p","fields":{{"SHOT":"{id}"}},"next":{{"block":
+        {{"type":"d123_show_text","id":"t","inputs":{{"TEXT":{{"block":{{"type":"text","id":"x","fields":{{"TEXT":"播完"}}}}}}}}}}}}}}}}}}]}}}}"#
+    );
+    u.h.state_mut().exec(Command::SetInteractLogic { workspace });
+    u.h.state_mut().run_act(Act::InteractBlocks, egui::Rect::NOTHING, &ctx);
+    u.h.state_mut().play_start();
+    let shown = |u: &Ui| crate::anim_ctrl::display_solids(&u.app().session.doc, &u.app().anim, 0.0).len();
+    let playing = |u: &Ui| u.app().shots.playing.as_ref().is_some_and(|p| p.director.playing());
+    let wait = |u: &mut Ui, on: bool| {
+        for _ in 0..2000 {
+            if playing(u) == on {
+                break;
+            }
+            u.steps(1);
+        }
+        assert_eq!(playing(u), on);
+    };
+    wait(&mut u, true);
+    u.steps(2);
+    assert!(gap(u.cam().pos, eye) < 0.01, "從眼睛看出去");
+    assert_eq!(shown(&u), 0, "自己不畫");
+    wait(&mut u, false);
+    u.steps(3);
+    assert_eq!(u.app().interact.play().unwrap().out.text, "播完", "播完才做下一塊");
+    assert!(gap(u.cam().target, end.target) < 0.5, "停在最後的畫面");
+    u.h.state_mut().interact_stop();
+    u.steps(2);
+    assert_eq!(shown(&u), 1);
+}
+
+/// 畫面上唯一一個實體的位置。
+fn solid_at(u: &Ui) -> [f64; 3] {
+    let solids = crate::anim_ctrl::display_solids(&u.app().session.doc, &u.app().anim, 0.0);
+    solids[0].world.w_axis.truncate().to_array()
+}
+
+fn moved(u: &Ui) -> [f64; 3] {
+    u.app().shots.rig.about.as_ref().unwrap().moved
+}
+
+#[test]
+fn third_person_buttons_push_the_object_and_the_camera_follows() {
     let mut u = Ui::new(PC);
     let target = rig_subjects(&u.h.state_mut().interact_scene())[0].1.clone();
     let ctx = u.h.ctx.clone();
     u.h.state_mut().rig_choose(&ctx, Some((target.clone(), false)));
     u.settle();
     let center = u.app().shots.rig.about.as_ref().unwrap().size.center;
+    let home = solid_at(&u);
     assert!(gap(u.cam().target, center) < 0.01);
     let from = u.cam();
-    u.hold(RIGHT, 20);
-    assert!(gap(u.cam().target, center) < 0.01 && gap(u.cam().pos, from.pos) > 5.0, "繞著物件");
-    u.hold(AHEAD, 200);
-    let radius = u.app().shots.rig.about.as_ref().unwrap().size.radius;
-    assert!(gap(u.cam().pos, center) > radius, "不會鑽進物件");
-    assert_eq!(u.app().build_render_instances().len(), 1);
+    u.press("從目前畫面開始錄製");
+    u.hold(AHEAD, 30);
+    let by = moved(&u);
+    let ahead = sub(from.target, from.pos);
+    assert!(by[0].hypot(by[1]) > 5.0 && by[2].abs() < 1e-9, "沿地面走：{by:?}");
+    assert!(by[0] * ahead[0] + by[1] * ahead[1] > 0.0, "往畫面裡面走");
+    assert!(gap(solid_at(&u), add(home, by)) < 1e-6, "畫面上的物件真的移動了");
+    assert!(gap(u.cam().target, add(center, by)) < 0.01);
+    let dist = |c: CameraAt| gap(c.pos, c.target);
+    assert!((dist(u.cam()) - dist(from)).abs() < 0.01, "不是拉近拉遠");
+    u.drag_cube(vec2(60.0, 0.0));
+    let turned = u.cam().pos;
+    u.hold(TURN_RIGHT, 10);
+    assert!(gap(u.cam().pos, turned) > 5.0 && gap(u.cam().target, add(center, by)) < 0.01, "彎的箭頭繞著它轉");
+    assert_eq!(moved(&u), by, "轉視角不會推到物件");
+    u.hold(UP, 10);
+    let end = moved(&u);
+    assert!(end[2] > 1.0);
+    u.press("停止錄製");
+    let shot = u.shots()[0].clone();
+    let path = shot.path.unwrap();
+    let about = path.about.clone().unwrap();
+    assert!(about.object == object_id(&target) && !about.first && about.carry);
+    assert!(gap(path.moved(0.0).unwrap(), [0.0; 3]) < 0.001 && gap(path.moved(99.0).unwrap(), end) < 0.001);
+    assert!(gap(moved(&u), end) < 1e-9, "錄完留在原地，可以接著錄下一段");
 
+    u.press("物件回原位");
+    u.steps(2);
+    assert!(gap(solid_at(&u), home) < 1e-9 && gap(u.cam().target, center) < 0.01);
+    u.press("播放");
+    for _ in 0..600 {
+        if u.app().shots.rig.run.is_none() {
+            break;
+        }
+        u.steps(1);
+    }
+    u.steps(1);
+    assert!(gap(solid_at(&u), add(home, end)) < 0.01, "播放時物件跟著走");
+
+    // 試看也一樣，結束後回到控制球推到的地方
+    u.press("試看");
+    assert!(gap(solid_at(&u), home) < 1.0, "從原位開始");
+    for _ in 0..600 {
+        if !u.app().shots.playing.as_ref().is_some_and(|p| p.director.playing()) {
+            break;
+        }
+        u.steps(1);
+    }
+    assert!(gap(solid_at(&u), add(home, end)) < 0.01);
+    u.press("結束試看");
+    u.h.state_mut().shots_close();
+    u.steps(2);
+    assert!(gap(solid_at(&u), home) < 1e-9, "關掉面板就回原位");
+    assert!(u.app().anim.interact_pose.is_none());
+}
+
+#[test]
+fn first_person_walks_the_object_and_hides_it() {
+    let mut u = Ui::new(PC);
+    let target = rig_subjects(&u.h.state_mut().interact_scene())[0].1.clone();
+    let ctx = u.h.ctx.clone();
+    u.h.state_mut().rig_choose(&ctx, Some((target.clone(), false)));
+    u.settle();
+    let center = u.app().shots.rig.about.as_ref().unwrap().size.center;
+    assert_eq!(u.app().build_render_instances().len(), 1);
     u.press("第一人稱");
     u.settle();
     let eye = u.cam().pos;
@@ -241,18 +386,25 @@ fn an_object_can_be_the_subject_in_third_and_first_person() {
     assert!(u.app().build_render_instances().is_empty(), "自己不畫");
     u.press("從目前畫面開始錄製");
     u.drag_cube(vec2(60.0, 0.0));
-    assert!(gap(u.cam().pos, eye) < 0.01, "原地轉頭");
+    assert!(gap(u.cam().pos, eye) < 0.01 && moved(&u) == [0.0; 3], "原地轉頭");
     u.hold(AHEAD, 15);
-    assert!(gap(u.cam().pos, eye) > 1.0);
+    let by = moved(&u);
+    assert!(gap(by, [0.0; 3]) > 1.0 && gap(u.cam().pos, add(eye, by)) < 0.01, "物件跟著走");
     u.press("停止錄製");
     let shot = u.shots()[0].clone();
-    let about = shot.path.unwrap().about.unwrap();
-    assert_eq!((about.object, about.first), (object_id(&target), true));
+    let path = shot.path.unwrap();
+    let about = path.about.clone().unwrap();
+    assert_eq!((about.object, about.first, about.carry), (object_id(&target), true, true));
+    assert!(gap(path.moved(99.0).unwrap(), by) < 0.001);
     assert!((shot.fov - play::camera::EYE_FOV).abs() < 0.01);
 
+    u.press("第三人稱");
+    u.settle();
+    assert!(gap(u.cam().target, add(center, by)) < 0.01, "換成第三人稱仍在走到的地方");
     u.h.state_mut().rig_choose(&ctx, None);
     u.steps(2);
     assert_eq!(u.app().build_render_instances().len(), 1, "回到全域就看得到");
+    assert!(u.app().anim.interact_pose.is_none(), "物件也回原位");
 }
 
 #[test]

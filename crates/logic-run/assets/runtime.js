@@ -491,6 +491,8 @@ export function createRuntime(setup) {
         return ON_LIST[op] ? ON_LIST[op](v) : 0;
       },
       cameraTo: (shot, secs) => camera(run, { do: 'shot', shot }, secs),
+      /// 等整段播完；沒有錄移動的鏡頭是 0 秒，直接換過去
+      cameraPlay: (shot) => camera(run, { do: 'play', shot }, setup.shots?.[shot]?.secs ?? 0),
       cameraLook: (object, secs) => camera(run, { do: 'look', object }, secs),
       cameraZoom: (times, secs) => camera(run, { do: 'zoom', times: number(times, 1) }, secs),
       cameraPlayer: (what, on) => views.push({ do: 'player', what, on }),

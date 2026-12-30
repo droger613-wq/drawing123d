@@ -80,7 +80,8 @@ impl Doc {
         // 只帶積木用到的鏡頭；沒勾「鏡頭」匯出時也移得過去
         let used = self.logic_uses(&FieldKind::Shot);
         let shots = used.iter().filter_map(|id| self.interact.camera.shot(id));
-        let shots: Map<String, Value> = shots.map(|s| (s.id.clone(), s.viewer())).collect();
+        let plays = |id: &str| ws.blocks().iter().any(|b| b.kind == "d123_camera_play" && !b.disabled() && b.text("SHOT") == id);
+        let shots: Map<String, Value> = shots.map(|s| (s.id.clone(), s.viewer(plays(&s.id)))).collect();
         if !shots.is_empty() {
             out["shots"] = shots.into();
         }
@@ -132,7 +133,8 @@ impl Doc {
     pub fn play_data(&self, content: Interactive) -> Option<PlayData> {
         let logic = if content.logic { self.logic_setup() } else { None };
         let nodes = content.nodes && self.interact.nodes.iter().any(InteractNode::movable);
-        if logic.is_none() && !nodes && !content.physics {
+        let opening = content.camera && self.interact.camera.start_shot().is_some_and(|s| s.path.is_some());
+        if logic.is_none() && !nodes && !content.physics && !opening {
             return None;
         }
         let mut setup = InteractSetup { logic: String::new(), ..self.interact.clone() };
@@ -212,7 +214,9 @@ fn clip_setup(c: &AnimClip) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geom::interact::Preset;
+    use crate::anim_export::Interactive;
+    use geom::anim::bake::BakeOpts;
+    use geom::interact::{CameraAbout, CameraPath, CameraShot, Preset};
     use geom::{Geom, PrimKind, Transform};
 
     #[test]
@@ -313,8 +317,6 @@ mod tests {
 
     #[test]
     fn exported_blocks_bring_the_nodes_and_clips_they_use() {
-        use crate::anim_export::Interactive;
-        use geom::anim::bake::BakeOpts;
         let mut doc = Doc::default();
         let g = Geom::Prim { kind: PrimKind::Box, params: PrimKind::Box.default_params() };
         let id = doc.add_solid(g, Transform::default(), "門", None);
@@ -381,5 +383,47 @@ mod tests {
         let full = doc.play_data(all).unwrap();
         assert!(full.logic.is_some() && full.setup.logic.is_empty() && full.setup.camera.lock_turn);
         assert_eq!(full.clickable, [id]);
+    }
+
+    #[test]
+    fn a_recorded_opening_plays_without_anything_else() {
+        let mut doc = Doc::default();
+        let g = Geom::Prim { kind: PrimKind::Box, params: PrimKind::Box.default_params() };
+        let id = doc.add_solid(g, Transform::default(), "門", None);
+        let shot = |id: &str, path| CameraShot {
+            id: id.into(),
+            name: id.into(),
+            pos: [0.0, -500.0, 0.0],
+            target: [0.0; 3],
+            fov: 40.0,
+            flat: false,
+            roll: 0.0,
+            path,
+        };
+        let path = CameraPath {
+            about: Some(CameraAbout { object: id.clone(), first: false, at: [0.0; 3], carry: false }),
+            frames: vec![[0.0, 0.0, -500.0, 0.0, 0.0, 0.0, 0.0, 0.0], [1.0, 9.0, -500.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
+        };
+        let camera = CameraSetup { shots: vec![shot("a", None), shot("b", Some(path))], start: Some("a".into()), ..Default::default() };
+        doc.set_interact_camera(camera.clone()).unwrap();
+        let only = Interactive { camera: true, ..Default::default() };
+        assert!(doc.play_data(only).is_none(), "開場不會動");
+        doc.set_interact_camera(CameraSetup { start: Some("b".into()), ..camera }).unwrap();
+        let data = doc.play_data(only).unwrap();
+        assert!(data.logic.is_none() && data.objects.len() == 1);
+        let plan = doc.scene_export_plan(&[], &|_, _| true, &BakeOpts::default(), only).unwrap();
+        let start = &plan.camera.unwrap()["start"];
+        assert_eq!(start["frames"].as_array().unwrap().len(), 2);
+        assert!(plan.nodes[start["about"]["node"].as_u64().unwrap() as usize].name.contains("門"));
+
+        // 只有要播的才帶上取樣
+        let blocks = |kind: &str| {
+            format!(r#"{{"blocks":{{"blocks":[{{"type":"d123_on_start","id":"e","fields":{{"AGAIN":"ignore"}},
+            "next":{{"block":{{"type":"{kind}","id":"p","fields":{{"SHOT":"b"}}}}}}}}]}}}}"#)
+        };
+        doc.set_interact_logic(&blocks("d123_camera_play")).unwrap();
+        assert!(doc.logic_setup().unwrap()["shots"]["b"]["frames"].is_array());
+        doc.set_interact_logic(&blocks("d123_camera_to")).unwrap();
+        assert_eq!(doc.logic_setup().unwrap()["shots"]["b"].get("frames"), None);
     }
 }

@@ -31,6 +31,8 @@ pub struct ModelCamera {
     pub fov: f32,
     /// 2D：遠近一樣大。
     pub flat: bool,
+    /// 左右傾斜（度），像歪頭；正的是往右歪。
+    pub roll: f32,
 }
 
 #[derive(Resource)]
@@ -83,19 +85,22 @@ fn spawn_camera(mut commands: Commands, opening: Res<Opening>) {
     let (at, camera) = match setup.start {
         Some(shot) => {
             let (pos, target) = (Vec3::from(shot.pos), Vec3::from(shot.target));
-            (looking(pos, target), (target, shot.fov, shot.flat))
+            (looking(pos, target, shot.roll), (target, shot.fov, shot.flat, shot.roll))
         }
-        None => (looking(Vec3::ONE, Vec3::ZERO), (Vec3::ZERO, PLAIN_FOV, false)),
+        None => (looking(Vec3::ONE, Vec3::ZERO, 0.0), (Vec3::ZERO, PLAIN_FOV, false, 0.0)),
     };
-    let (target, fov, flat) = camera;
-    let camera = ModelCamera { target, turn: !setup.lock_turn, zoom: !setup.lock_zoom, fov, flat };
+    let (target, fov, flat, roll) = camera;
+    let camera = ModelCamera { target, turn: !setup.lock_turn, zoom: !setup.lock_zoom, fov, flat, roll };
     commands.spawn((Camera3d::default(), camera, at));
 }
 
-pub(crate) fn looking(pos: Vec3, target: Vec3) -> Transform {
+/// 站在 `pos` 看著 `target`，往右歪 `roll` 度。
+pub(crate) fn looking(pos: Vec3, target: Vec3, roll: f32) -> Transform {
     // 正上方往下看時沒有「上」，用 -Z
     let up = if (target - pos).cross(Vec3::Y).length() < 1e-4 * pos.distance(target) { Vec3::NEG_Z } else { Vec3::Y };
-    Transform::from_translation(pos).looking_at(target, up)
+    let mut at = Transform::from_translation(pos).looking_at(target, up);
+    at.rotate_local_z(-roll.to_radians());
+    at
 }
 
 /// 模型畫得出來之後量一次大小：沒有開場鏡頭時對準整個模型，陰影也照大小調整。
@@ -140,7 +145,7 @@ fn measure(
             let half = camera.fov.to_radians() / 2.0;
             camera.target = (low + high) / 2.0;
             let away = Vec3::new(1.0, 0.8, 1.3).normalize() * (reach.0 / 2.0 / half.sin() * 1.05);
-            *at = looking(camera.target + away, camera.target);
+            *at = looking(camera.target + away, camera.target, camera.roll);
         }
     }
 }
@@ -230,7 +235,7 @@ pub(crate) fn control(
         let slide = (*at.up() * want.pan.y - *at.right() * want.pan.x) * step;
         camera.target += slide;
         let far = (far * want.zoom).clamp(reach.0 * 1e-3, reach.0 * 1e3);
-        *at = looking(camera.target + turned.normalize_or(Vec3::Y) * far, camera.target);
+        *at = looking(camera.target + turned.normalize_or(Vec3::Y) * far, camera.target, camera.roll);
     }
 }
 

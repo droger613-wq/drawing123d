@@ -1,7 +1,7 @@
 //! 錄下的鏡頭移動：一連串取樣，播放時在取樣之間直線內插。
 //!
 //! 取樣的位置都是世界座標；以物件為主錄的另外記下當時物件在哪裡，
-//! 播放時物件換了位置，整段就跟著平移。
+//! 播放時物件換了位置，整段就跟著平移；推著物件走的，物件也一起走。
 
 use super::camera::NEAREST;
 use crate::Vec3;
@@ -30,8 +30,11 @@ pub struct CameraAbout {
     /// 第一人稱：從它的眼睛看出去；否則是第三人稱，一直看著它。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub first: bool,
-    /// 開始錄時物件（第一人稱時是眼睛）的位置。
+    /// 物件（第一人稱時是眼睛）在模型裡的位置。
     pub at: Vec3,
+    /// 錄的時候推著物件走：看著的位置（第一人稱時是鏡頭位置）就是物件的位置，播放時物件跟著走。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub carry: bool,
 }
 
 /// 秒數、鏡頭位置 xyz、看著的位置 xyz、傾斜。
@@ -73,6 +76,7 @@ fn alike(a: &Frame, b: &Frame) -> bool {
 impl CameraPath {
     /// 由錄下的取樣建立，直線內插就夠準的中間取樣不留。時間不到兩個取樣時是 `None`。
     pub fn record(samples: &[(f64, CameraAt)], about: Option<CameraAbout>) -> Option<Self> {
+        let about = about.map(|a| CameraAbout { at: a.at.map(round), ..a });
         let start = samples.first()?.0;
         let mut all: Vec<Frame> = Vec::with_capacity(samples.len());
         for (secs, at) in samples {
@@ -114,6 +118,14 @@ impl CameraPath {
         let shift = self.about.as_ref().zip(now).map_or([0.0; 3], |(a, now)| std::array::from_fn(|i| now[i] - a.at[i]));
         let point = |k: usize| std::array::from_fn(|i| f[k + i] + shift[i]);
         Some(CameraAt { pos: point(1), target: point(4), roll: f[7] })
+    }
+
+    /// 第 `secs` 秒時物件離開模型裡的位置多遠；不推著物件走的是 `None`。
+    pub fn moved(&self, secs: f64) -> Option<Vec3> {
+        let about = self.about.as_ref().filter(|a| a.carry)?;
+        let at = self.at(secs, None)?;
+        let main = if about.first { at.pos } else { at.target };
+        Some(std::array::from_fn(|i| main[i] - about.at[i]))
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -169,11 +181,29 @@ mod tests {
 
     #[test]
     fn a_recording_about_an_object_moves_with_it() {
-        let about = CameraAbout { object: "s_1".into(), first: false, at: [10.0, 0.0, 0.0] };
+        let about = CameraAbout { object: "s_1".into(), first: false, at: [10.0, 0.0, 0.0], carry: false };
         let path = CameraPath::record(&[(0.0, orbit(0.0)), (1.0, orbit(1.0))], Some(about)).unwrap();
         let moved = path.at(0.0, Some([15.0, 0.0, 2.0])).unwrap();
         assert_eq!((moved.pos, moved.target), ([305.0, 0.0, 82.0], [5.0, 0.0, 2.0]));
         assert_eq!(path.at(0.0, None).unwrap().pos, [300.0, 0.0, 80.0], "物件不在時照錄的位置");
+        assert_eq!(path.moved(1.0), None);
+    }
+
+    #[test]
+    fn a_pushed_object_is_where_the_camera_looks_or_sits() {
+        let at = |x| CameraAt { pos: [x, -300.0, 0.0], target: [x, 0.0, 0.0], roll: 0.0 };
+        let record = |first, start| {
+            let about = CameraAbout { object: "s_1".into(), first, at: start, carry: true };
+            CameraPath::record(&[(0.0, at(10.0)), (2.0, at(50.0))], Some(about)).unwrap()
+        };
+        let third = record(false, [10.0, 0.0, 0.0]);
+        assert_eq!((third.moved(0.0), third.moved(1.0)), (Some([0.0; 3]), Some([20.0, 0.0, 0.0])));
+        assert_eq!(third.moved(9.0), Some([40.0, 0.0, 0.0]), "播完停在最後的位置");
+        assert_eq!(record(true, [0.0, -300.0, 0.0]).moved(2.0), Some([50.0, 0.0, 0.0]));
+        let json = serde_json::to_string(&third).unwrap();
+        assert_eq!(serde_json::from_str::<CameraPath>(&json).unwrap(), third);
+        let old: CameraAbout = serde_json::from_str(r#"{"object":"s_1","at":[0,0,0]}"#).unwrap();
+        assert!(!old.carry, "舊的錄製不推物件");
     }
 
     #[test]

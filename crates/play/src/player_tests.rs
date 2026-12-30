@@ -4,7 +4,7 @@ use geom::interact::Preset;
 use serde_json::{Value, json};
 
 const STILL: [f64; 2] = [0.0; 2];
-const VIEW: CameraPose = CameraPose { pos: [0.0, -1000.0, 0.0], target: [0.0; 3], fov: 40.0, flat: false };
+const VIEW: CameraPose = CameraPose { pos: [0.0, -1000.0, 0.0], target: [0.0; 3], fov: 40.0, flat: false, roll: 0.0 };
 
 /// 櫃子（群組）裡一扇門，門的節點繞 Z 轉。
 fn door(code: Option<&str>) -> Player {
@@ -90,6 +90,50 @@ fn the_camera_looks_at_the_whole_group() {
     }
     assert!(math::dist(view.target, [140.0, 0.0, 100.0]) < 1e-6, "{view:?} {:?}", p.out().errors);
     assert_eq!(view.pos, VIEW.pos);
+}
+
+#[test]
+fn an_opening_recording_pushes_the_object_on_top_of_its_joint() {
+    use geom::interact::{CameraAbout, CameraPath, CameraSetup, CameraShot};
+    let mut data = PlayData::default();
+    let cube = AnimTarget::node("cube");
+    let mut scene = AnimScene::default();
+    scene.nodes.insert(cube.clone(), SceneNodeInfo { parent: None, rest_local: math::translation([10.0, 0.0, 0.0]), name: String::new() });
+    data.set_scene(scene);
+    let mut node = InteractNode::new("node_1", cube);
+    node.dofs = Preset::Slider.dofs();
+    let frame = |secs: f64, y: f64| [secs, 10.0, y - 200.0, 0.0, 10.0, y, 0.0, 0.0];
+    let shot = CameraShot {
+        id: "c".into(),
+        name: String::new(),
+        pos: [10.0, -200.0, 0.0],
+        target: [10.0, 0.0, 0.0],
+        fov: 40.0,
+        flat: false,
+        roll: 0.0,
+        path: Some(CameraPath {
+            about: Some(CameraAbout { object: "cube".into(), first: false, at: [10.0, 0.0, 0.0], carry: true }),
+            frames: vec![frame(0.0, 0.0), frame(1.0, 80.0)],
+        }),
+    };
+    data.setup = InteractSetup { nodes: vec![node], camera: CameraSetup { shots: vec![shot], start: Some("c".into()), ..Default::default() }, ..Default::default() };
+    let mut p = Player::new(&data).unwrap();
+    p.set_shape("cube", ([-5.0; 3], [5.0; 3]));
+    let mut view = VIEW;
+    for _ in 0..5 {
+        view = p.step(0.1, STILL, view).unwrap();
+    }
+    assert!(math::dist(at(&p, "cube"), [10.0, 40.0, 0.0]) < 1e-6 && math::dist(view.target, [10.0, 40.0, 0.0]) < 1e-6, "{view:?}");
+    // 播放中滑動節點，兩種移動加在一起，鏡頭也跟著
+    assert!(p.grab("cube", [10.0, 40.0, 0.0]));
+    p.drag([40.0, 40.0, 500.0], [0.0, 0.0, -1.0]);
+    p.release();
+    view = p.step(0.1, STILL, view).unwrap();
+    assert!(math::dist(at(&p, "cube"), [40.0, 48.0, 0.0]) < 1e-6 && math::dist(view.target, [40.0, 48.0, 0.0]) < 1e-6, "{view:?}");
+    for _ in 0..10 {
+        view = p.step(0.1, STILL, view).unwrap();
+    }
+    assert!((at(&p, "cube")[1] - 80.0).abs() < 1e-6 && !p.camera().playing(), "播完留在最後的位置");
 }
 
 #[test]

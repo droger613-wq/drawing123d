@@ -27,7 +27,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AskBox } from './ask.js';
-import { CameraView, helpText } from './camera.js';
+import { CameraView, eyeOf, helpText } from './camera.js';
 import { DragMode } from './drag.js';
 import { Buttons, Stick } from './pad.js';
 import { LogicPlayer } from './play.js';
@@ -173,6 +173,8 @@ function main() {
     error: null,
     /// 互動節點的拖動模式；檔案沒有節點時為 null
     drag: null,
+    /// 開場鏡頭錄的時候為主的物件
+    main: null,
     /// 執行積木；檔案沒有積木時為 null
     logic: null,
     /// 即時物理；檔案沒有物理時為 null
@@ -366,9 +368,11 @@ function main() {
       physics: state.physics,
       camera: {
         run: (orders, dt, scene) => view.run(orders, dt, scene) && syncCamera(),
-        reset: () => view.restart(fit) && syncCamera(),
-        me: () => view.eyes?.object,
+        reset: (replay) => view.restart(fit, replay) && syncCamera(),
+        me: () => view.me,
+        walking: () => !!view.eyes,
         aim: (at) => view.sight(at),
+        carry: (dt) => view.carry(dt),
       },
       pad: makePad(cfg.interact.logic.pad),
       speaker: cfg.interact.logic.sound ? new Speaker() : null,
@@ -438,6 +442,37 @@ function main() {
     fitBtn.hidden = view.fixed;
     const help = $('d123-help');
     help.textContent = help.dataset.drag ? helpText(L, view, L.logicHelp) : playHelp();
+  }
+
+  /// 開場鏡頭錄的時候為主的物件；沒有程式在跑時，播放要知道它在哪裡。
+  function mainObject(gltf) {
+    const node = cfg.camera?.start?.about?.node;
+    let main = null;
+    if (node != null) gltf.scene.traverse((o) => (main ??= gltf.parser.associations.get(o)?.nodes === node ? o : null));
+    let hidden = false;
+    let pushed = null;
+    const box = () => main && new Box3().setFromObject(main);
+    return {
+      /// 錄製推著走的那一段（公尺）；畫完就退回，動畫段落才能照常設定它的位置。
+      push: () => {
+        const by = main && view.shifts.get(cfg.camera.start.about.object);
+        if (!by) return;
+        pushed = main.position.clone();
+        const to = main.parent.localToWorld(main.position.clone()).add(new Vector3(...by));
+        main.position.copy(main.parent.worldToLocal(to));
+      },
+      release: () => {
+        if (pushed) main.position.copy(pushed);
+        pushed = null;
+      },
+      center: () => box()?.getCenter(new Vector3()).toArray(),
+      box: () => (main ? eyeOf(box()) : null),
+      show: (on) => {
+        // 沒變就不動，物件要不要畫還有程式在管
+        if (main && hidden === on) main.visible = on;
+        hidden = !on;
+      },
+    };
   }
 
   const logicOn = () => !!(state.logic && state.drag.active);
@@ -591,14 +626,21 @@ function main() {
       syncUi();
     }
     if (logicOn()) state.logic.tick(dt);
-    else if (state.physics && state.drag.active) {
-      state.physics.step([], { dt, hidden: () => false, ...state.drag.driving() });
-      state.drag.apply();
+    else if (state.ready) {
+      const shifts = view.carry(dt);
+      if (state.drag?.active) {
+        const moved = state.drag.shift(shifts);
+        if (state.physics) state.physics.step([], { dt, hidden: () => false, ...state.drag.driving() });
+        if (moved || state.physics) state.drag.apply();
+      } else state.main.push();
+      view.run([], dt, state.main);
     }
+    if (state.main) state.main.show(logicOn() || !view.me);
     if (state.drag) state.drag.tick(now);
     controls.update();
     view.project(reach());
     renderer.render(scene, camera);
+    state.main?.release();
     requestAnimationFrame(tick);
   }
 
@@ -615,7 +657,7 @@ function main() {
     setTime,
     play,
     pause,
-    camera: () => ({ pos: camera.position.toArray(), target: controls.target.toArray(), fov: camera.fov, flat: view.flat }),
+    camera: () => ({ pos: camera.position.toArray(), target: controls.target.toArray(), fov: camera.fov, flat: view.flat, roll: view.roll, playing: !!view.playback }),
     time: () => (state.action ? state.action.time : 0),
     playing: () => !!(state.action && !state.action.paused),
     interact: {
@@ -684,6 +726,7 @@ function main() {
       if (normal) addNormalOverlay(gltf.scene, state.bounds);
       $('d123-help').textContent = playHelp();
       fit();
+      state.main = mainObject(gltf);
       view.open();
       if (cfg.interact) addDragging(gltf);
       else if (state.clips.length > 0) selectClip(0, false);

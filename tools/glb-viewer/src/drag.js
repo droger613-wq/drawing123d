@@ -111,6 +111,15 @@ export class DragMode {
     return this.drag && this.drag.moved ? this.drag.grab.node : -1;
   }
 
+  /// 錄製推著走的物件（寫法同積木 → mm）；回傳有沒有改變。
+  shift(by) {
+    const { objects, shifts } = this.linkage;
+    const now = new Map([...by].map(([id, v]) => [objects.findIndex((o) => o.id === id), v]).filter(([i]) => i >= 0));
+    const same = now.size === shifts.size && [...now].every(([i, v]) => shifts.get(i)?.every((x, k) => x === v[k]));
+    this.linkage.shifts = now;
+    return !same;
+  }
+
   /// 給物理的輸入：節點與動畫決定的位置，以及手抓著的物件。
   driving() {
     const memo = new Map();
