@@ -50,6 +50,7 @@ impl App {
             self.interact.open = false;
         } else {
             self.interact.open = true;
+            self.places.open = false;
         }
     }
 

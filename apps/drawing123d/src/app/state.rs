@@ -335,6 +335,7 @@ pub(crate) struct App {
     pub(crate) blocks: crate::blocks::BlocksState,
     /// 場景分頁列（見 app/scenes_ui.rs）。
     pub(super) scenes: super::scenes_ui::ScenesState,
+    pub(crate) places: crate::interact::places_panel::PlacesState,
     /// 自動更新（0.33.8，見 update.rs）。
     pub(super) update: update::UpdateState,
 }
@@ -412,6 +413,7 @@ impl App {
             shots: Default::default(),
             blocks: Default::default(),
             scenes: Default::default(),
+            places: Default::default(),
             update: update::UpdateState::default(),
         }
     }

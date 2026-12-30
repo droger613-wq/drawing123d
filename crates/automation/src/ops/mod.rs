@@ -24,6 +24,7 @@ mod new_ops_tests;
 #[cfg(test)]
 mod section_tests;
 pub mod op;
+pub mod places;
 pub mod scenes;
 pub mod section;
 pub mod shared_holes;

@@ -102,3 +102,27 @@ fn an_object_arrives_at_the_entry_turned() {
     assert!((at([10.0, 5.0, 0.0]) - glam::DVec3::new(100.0, 0.0, 5.0)).length() < 1e-9);
     assert!((at([20.0, 5.0, 0.0]) - glam::DVec3::new(100.0, 10.0, 5.0)).length() < 1e-9);
 }
+
+#[test]
+fn a_route_is_added_once_and_then_retargeted() {
+    let (mut doc, cube, next) = two_scenes();
+    let door = format!("{next}/en");
+    let add = |doc: &mut Doc, zone: Option<&str>, to: &str| {
+        let logic = doc.logic_with_route(&cube, zone, to).unwrap();
+        doc.set_interact_logic(&logic).unwrap();
+        doc.routes()
+    };
+    assert_eq!(add(&mut doc, Some("z"), &next).len(), 1);
+    let routes = add(&mut doc, Some("z"), &door);
+    assert_eq!((routes.len(), &routes[0].entry), (1, &Some("en".to_owned())), "同一個觸發區改目的地");
+    let routes = add(&mut doc, None, &door);
+    assert_eq!((routes.len(), &routes[1].by), (2, &RouteBy::Click(cube.clone())));
+    // 事件下面已經有別的積木，接在最後
+    doc.set_interact_logic(&format!(
+        r##"{{"blocks":{{"blocks":[{{"type":"d123_on_click","id":"a","fields":{{"OBJ":"{cube}"}},"next":{{"block":{{"type":"d123_go_home","id":"b"}}}}}}]}}}}"##
+    ))
+    .unwrap();
+    assert_eq!(add(&mut doc, None, &door).len(), 1);
+    let ws = Workspace::from_json(&doc.interact.logic).unwrap();
+    assert_eq!((ws.stacks.len(), ws.stacks[0].len()), (1, 3));
+}

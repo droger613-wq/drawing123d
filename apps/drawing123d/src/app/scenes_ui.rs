@@ -281,6 +281,7 @@ impl App {
         self.gizmo.enabled = handles;
         self.blocks.stop();
         self.blocks.selected = None;
+        self.places.leave();
         self.anim_leave_scene();
         self.sub_sel = None;
         self.picked_hole = None;

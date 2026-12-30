@@ -6,7 +6,7 @@ use geom::Vec3;
 use geom::anim::eval::Poses;
 use geom::anim::math;
 use geom::interact::{Entry, Places, arrive};
-use logic_ast::{Shape, Workspace};
+use logic_ast::{Block, Place, Shape, Workspace, position};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -86,6 +86,40 @@ impl Doc {
             .map(|(key, view, entry)| (key, (view.id.to_owned(), entry.map(|e| e.id.clone()))))
             .collect();
         self.scene_views().flat_map(|view| scene_routes(&view, &known)).collect()
+    }
+
+    /// 加一條路後的積木：`object` 走進 `zone`（沒有時是被點一下）就去 `to`。
+    /// 同樣的事件已經有積木時改它的目的地，或接在後面。不改文件。
+    pub fn logic_with_route(&self, object: &str, zone: Option<&str>, to: &str) -> Result<String, String> {
+        let text = &self.interact.logic;
+        let read = if text.is_empty() { Ok(Workspace::default()) } else { Workspace::from_json(text) };
+        let mut ws = read.map_err(|_| "積木資料的格式不正確".to_owned())?;
+        let mut ids = ws.fresh_ids();
+        let mut create = |kind: &str| Block::create(kind, &mut ids).ok_or_else(|| format!("缺少積木 {kind}"));
+        let mut go = create("d123_go_scene")?;
+        go.set_text("ENTRY", to);
+        let mut head = create(if zone.is_some() { "d123_on_zone" } else { "d123_on_click" })?;
+        head.set_text("OBJ", object);
+        if let Some(zone) = zone {
+            head.set_text("ZONE", zone);
+        }
+        let same = |b: &Block| b.kind == head.kind && !b.disabled() && ["OBJ", "ZONE", "WAY"].iter().all(|f| b.text(f) == head.text(f));
+        let found = ws.stacks.iter().position(|s| s.first().is_some_and(same));
+        let last = found.and_then(|i| ws.stacks[i].last()).filter(|b| b.kind == go.kind || !b.is_last()).cloned();
+        match last {
+            Some(last) if last.kind == go.kind => {
+                if let Some(b) = ws.find_mut(&last.id) {
+                    b.set_text("ENTRY", to);
+                }
+            }
+            Some(last) => ws.place(vec![go], &Place::After(last.id)).map_err(|_| "積木接不上去".to_owned())?,
+            None => {
+                let low = ws.stacks.iter().filter_map(|s| position(s.first())).map(|p| p.1).reduce(f64::max);
+                let at = Place::Free { x: 20.0, y: low.map_or(20.0, |y| y + 200.0) };
+                ws.place(vec![head, go], &at).map_err(|_| "積木接不上去".to_owned())?;
+            }
+        }
+        Ok(ws.to_json())
     }
 
     /// 從開場場景走得到的場景。

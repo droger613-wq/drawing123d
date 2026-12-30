@@ -155,9 +155,18 @@ const SCENES: &[Mark] = &[
     Line(&[(3., 8.), (17., 8.), (17., 20.), (3., 20.), (3., 8.)]),
 ];
 
+/// 「出入口」：一扇開著的門與走進去的箭頭。
+const PLACES: &[Mark] = &[
+    Fill(&[(11., 3.), (20., 3.), (20., 21.), (11., 21.)], Color32::from_rgb(214, 232, 248)),
+    Line(&[(11., 8.), (11., 3.), (20., 3.), (20., 21.), (11., 21.), (11., 16.)]),
+    Tinted(&[(3., 12.), (15., 12.)], Color32::from_rgb(33, 150, 70)),
+    Tinted(&[(11.5, 8.5), (15.5, 12.), (11.5, 15.5)], Color32::from_rgb(33, 150, 70)),
+];
+
 const ICONS: &[(&str, &[Mark])] = &[
     ("camera", CAMERA),
     ("scenes", SCENES),
+    ("places", PLACES),
     ("blocks", BLOCKS),
     ("interact", INTERACT),
     ("node", NODE),

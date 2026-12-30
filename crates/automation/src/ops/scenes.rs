@@ -6,7 +6,7 @@ use doc::Doc;
 use serde_json::{Value, json};
 use session::Command;
 
-fn find(doc: &Doc, key: &str, field: &str) -> Result<String, ApiError> {
+pub(super) fn find(doc: &Doc, key: &str, field: &str) -> Result<String, ApiError> {
     let list = doc.scenes().list();
     let slot = list.iter().find(|s| s.id == key).or_else(|| list.iter().find(|s| s.label() == key));
     slot.map(|s| s.id.clone()).ok_or_else(|| {
@@ -62,6 +62,7 @@ pub fn object_json(doc: &Doc, n: &doc::SceneNode) -> Value {
 /// `info` 的 `scenes`。`objects` 只列目前場景的物件，這裡列出每個場景有幾個。
 pub fn scenes_json(doc: &Doc) -> Value {
     let set = doc.scenes();
+    let reachable = doc.reachable_scenes();
     let list = set.list().iter().zip(doc.scene_views());
     let list: Vec<Value> = list
         .map(|(s, view)| {
@@ -71,6 +72,7 @@ pub fn scenes_json(doc: &Doc) -> Value {
                 "objects": view.nodes.len(),
                 "active": s.id == set.active(),
                 "start": s.id == set.start(),
+                "reachable": reachable.contains(&s.id),
             })
         })
         .collect();

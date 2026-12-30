@@ -865,6 +865,8 @@ pub const OPS: &[OpDoc] = &[
     interact::NODE_DELETE,
     interact::LOGIC_SET,
     interact::CAMERA_SET,
+    interact::PLACES_SET,
+    interact::ROUTE_ADD,
     interact::POSE_APPLY,
     scene::ADD,
     scene::PLACE,

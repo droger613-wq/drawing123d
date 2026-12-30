@@ -67,8 +67,9 @@ impl App {
         self.shots.open = !self.shots.open;
         self.shots.preview = None;
         if self.shots.open {
-            // 兩個面板在同一個位置，只留一個
+            // 幾個面板在同一個位置，只留一個
             self.interact.open = false;
+            self.places.open = false;
             self.interact_take_over();
         }
     }

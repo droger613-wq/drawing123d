@@ -48,6 +48,7 @@ mod overlays;
 mod root_domains_ui;
 mod render;
 mod resize_commit;
+mod places_ui;
 mod scenes_ui;
 mod settings;
 mod skp_import;

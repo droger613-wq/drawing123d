@@ -44,7 +44,7 @@ impl App {
         let poses = self.anim.interact_pose.as_ref().map(|p| &*p.poses);
         let Some(play) = self.interact.preview.as_mut().and_then(|p| p.play.as_mut()) else { return };
         let shown = shapes.iter().filter(|s| !play.look.hidden.contains(s.target.leaf_id()));
-        let shapes = shown.filter_map(|s| Some((&s.target, s.bounds?))).collect();
+        let shapes = shown.filter_map(|s| s.bounds.map(|(lo, hi)| (&s.target, (lo.into(), hi.into())))).collect();
         let events = play.zones.look(&Seen { scene: &play.scene, poses, copies: &play.copies, shapes });
         play.events.extend(events);
     }

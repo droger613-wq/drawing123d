@@ -114,6 +114,7 @@ pub(crate) struct ChromeCore<'a> {
     pub(crate) interact_camera: bool,
     /// 場景分頁列是否顯示。
     pub(crate) interact_scenes: bool,
+    pub(crate) interact_places: bool,
     /// 動畫模式鎖住建模：不能用的工具灰顯。
     pub(crate) anim_locked: bool,
     pub(crate) display_mode: DisplayMode,
