@@ -40,13 +40,7 @@ pub struct ViewCubeHit {
 fn mini_cam(camera: &Camera) -> (Vec3, Mat4) {
     let view_dir = (camera.target - camera.pos).normalize_or(Vec3::new(-0.6, 0.8, -0.62).normalize());
     let cam_pos = -view_dir * 4.2;
-    let f = view_dir;
-    let r = if f.z.abs() > 0.9999 {
-        Vec3::X
-    } else {
-        f.cross(Vec3::Z).normalize_or(Vec3::X)
-    };
-    let u = r.cross(f);
+    let (r, u, f) = camera.axes();
     let view = Mat4::from_cols(
         Vec4::new(r.x, u.x, -f.x, 0.0),
         Vec4::new(r.y, u.y, -f.y, 0.0),

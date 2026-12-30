@@ -80,7 +80,7 @@ fn triangles(mesh: &DisplayMesh, face: u32, model: Mat4) -> Vec<(DVec3, DVec3)> 
 }
 
 /// 面上每個三角形的三個角，世界座標。
-fn corners(mesh: &DisplayMesh, face: u32, model: Mat4) -> Vec<[DVec3; 3]> {
+pub(crate) fn corners(mesh: &DisplayMesh, face: u32, model: Mat4) -> Vec<[DVec3; 3]> {
     let Some(range) = mesh.faces.get(face as usize) else { return Vec::new() };
     let point = |i: &u32| {
         let p = mesh.positions.get(*i as usize * 3..*i as usize * 3 + 3)?;

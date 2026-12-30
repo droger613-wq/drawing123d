@@ -15,8 +15,8 @@ const ZOOM: std::ops::RangeInclusive<f64> = 0.1..=10.0;
 /// 鏡頭和看著的位置至少離這麼遠（mm）。
 const NEAREST: f64 = 0.01;
 /// 第一人稱的視角（度）；眼睛在物件中心往上，占高度的比例。和匯出的 HTML 相同。
-const EYE_FOV: f64 = 55.0;
-const EYE: f64 = 0.4;
+pub const EYE_FOV: f64 = 55.0;
+pub const EYE: f64 = 0.4;
 
 /// 鏡頭要問的場景。長度 mm、Z 朝上。
 pub trait Stage {

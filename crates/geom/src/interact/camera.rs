@@ -3,6 +3,7 @@
 //! 畫面比例因裝置而異，所以視角記的是畫面正中央的正方形：直式手機以寬度、
 //! 橫式平板以高度為準，這個正方形裡的東西在任何螢幕都看得到。
 
+use super::camera_path::CameraPath;
 use crate::Vec3;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,7 +13,7 @@ use std::collections::HashSet;
 pub const FOV_RANGE: std::ops::RangeInclusive<f64> = 5.0..=120.0;
 const MM_TO_M: f64 = 0.001;
 /// 鏡頭與看著的位置至少離這麼遠（mm），再近方向就算不準。
-const NEAREST: f64 = 0.01;
+pub(super) const NEAREST: f64 = 0.01;
 
 /// 一個存下來的視角。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -28,6 +29,16 @@ pub struct CameraShot {
     /// 2D：正交投影，遠近一樣大。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flat: bool,
+    /// 左右傾斜（度），像歪頭；正的是往右歪。
+    #[serde(default, skip_serializing_if = "level")]
+    pub roll: f64,
+    /// 錄下的移動；沒有時就是一個固定的視角。上面的位置是它的起點。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<CameraPath>,
+}
+
+fn level(roll: &f64) -> bool {
+    *roll == 0.0
 }
 
 impl CameraShot {
@@ -75,13 +86,21 @@ impl CameraSetup {
         self.shot(self.start.as_deref()?)
     }
 
+    /// 有錄下的移動或傾斜；舊版讀到會忽略、存回就遺失。
+    pub fn has_motion(&self) -> bool {
+        self.shots.iter().any(|s| s.path.is_some() || s.roll != 0.0)
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         let mut ids = HashSet::new();
         for s in &self.shots {
             let apart = (0..3).map(|i| (s.pos[i] - s.target[i]).powi(2)).sum::<f64>().sqrt();
             let finite = s.pos.iter().chain(&s.target).all(|v| v.is_finite());
-            if !finite || apart < NEAREST || !FOV_RANGE.contains(&s.fov) {
+            if !finite || apart < NEAREST || !FOV_RANGE.contains(&s.fov) || !s.roll.is_finite() {
                 return Err("鏡頭的位置或視角不正確".into());
+            }
+            if let Some(path) = &s.path {
+                path.validate()?;
             }
             if s.name.trim().is_empty() {
                 return Err("鏡頭名稱不可空白".into());
@@ -185,7 +204,7 @@ mod tests {
     use super::*;
 
     fn shot(id: &str) -> CameraShot {
-        CameraShot { id: id.into(), name: "門口".into(), pos: [100.0, -200.0, 50.0], target: [0.0; 3], fov: 35.0, flat: false }
+        CameraShot { id: id.into(), name: "門口".into(), pos: [100.0, -200.0, 50.0], target: [0.0; 3], fov: 35.0, flat: false, roll: 0.0, path: None }
     }
 
     #[test]
@@ -217,6 +236,8 @@ mod tests {
         assert!(change(&|c| c.shots[0].target = c.shots[0].pos).is_err());
         assert!(change(&|c| c.shots[0].pos[0] = f64::NAN).is_err());
         assert!(change(&|c| c.shots[0].fov = 0.0).is_err());
+        assert!(change(&|c| c.shots[0].roll = f64::INFINITY).is_err());
+        assert!(change(&|c| c.shots[0].path = Some(CameraPath::default())).is_err());
     }
 
     #[test]

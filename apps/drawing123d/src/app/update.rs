@@ -16,6 +16,7 @@ impl eframe::App for App {
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.pad_input(ctx, raw);
+        self.rig_input(ctx, raw);
     }
 
     /// 每幀組裝順序是行為的一部分：poll 先行、對話框在工具列前、
@@ -96,6 +97,7 @@ impl eframe::App for App {
         self.anim_tick(&ctx);
         self.interact_tick(&ctx);
         self.shots_tick();
+        self.rig_tick(&ctx);
         self.blocks_marks();
         self.validate_picked_hole();
         self.validate_hole_state();
@@ -112,6 +114,7 @@ impl eframe::App for App {
             && self.anim_output.frames_dialog.is_none()
             && !self.interact_escape(&ctx)
             && !self.shots_escape(&ctx)
+            && !self.rig_owns_keys(&ctx)
             && !self.play_keys(&ctx)
             && !self.blocks_keys(&ctx)
         {

@@ -88,6 +88,8 @@ use viewport_egui::init_gpu_viewport;
 mod flow_tests;
 #[cfg(test)]
 mod select_tests;
+#[cfg(test)]
+mod shift_drag_tests;
 
 /// wgpu 預設把單一緩衝區限制在 256 MB，百萬面的掃描檔會超過；
 /// 桌面版改用顯示卡實際支援的上限，其餘限制維持 egui 預設。

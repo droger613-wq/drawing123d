@@ -8,6 +8,8 @@
 //! 單位：平移 mm、旋轉度（可超過 360°）。旋轉依節點的 X、Y、Z 軸順序。
 
 mod camera;
+mod camera_path;
+mod camera_rig;
 mod drag;
 mod export;
 mod follow;
@@ -24,6 +26,8 @@ mod track_setup;
 mod track_tests;
 
 pub use camera::{CameraMove, CameraPose, CameraSetup, CameraShot, FOV_RANGE, shown_fov, square_fov};
+pub use camera_path::{CameraAbout, CameraAt, CameraPath};
+pub use camera_rig::{RigPush, RigView, rig_step};
 pub use drag::{Grab, Ray, drag_to};
 pub use export::{object_id, viewer_setup};
 pub use follow::{Follow, FollowSide, step_back, stick_on_ground};

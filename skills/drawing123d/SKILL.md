@@ -347,7 +347,9 @@ Setting a node never moves the model.
   -1 to 1; `x`/`y` are world directions relative to the camera).
 - `interact_camera_set` replaces the camera settings: `shots` (each `name`,
   `pos`, `target` in world mm, optional `fov` and `flat`: true for a
-  2D view where distance does not change size), `start` (name or id of the
+  2D view where distance does not change size, `roll` in degrees, and `path`
+  with recorded `frames` `[secs, x,y,z, target x,y,z, roll]` from 0 s; omit
+  `path` to keep the recording of a view whose `pos`/`target` are unchanged), `start` (name or id of the
   opening view), `lock_turn`, `lock_zoom` (players cannot orbit / zoom and
   pan). `fov` covers the square in the middle of the screen, so it shows the
   same area on a phone held either way. `info` lists it under

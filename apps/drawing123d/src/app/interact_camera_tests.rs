@@ -67,10 +67,10 @@ impl Ui {
         self.steps(1);
     }
 
-    /// 在 3D 畫面右下的空白處按住左鍵拖曳。
+    /// 在 3D 畫面的空白處按住左鍵拖曳；要避開右下角的控制球與底部的吸附列。
     fn drag(&mut self) {
         let stage = self.app().chrome.last_stage.expect("3D 畫面應已畫出");
-        let from: Pos2 = stage.right_bottom() - vec2(120.0, 90.0);
+        let from: Pos2 = stage.center_bottom() - vec2(130.0, 150.0);
         self.event(Event::PointerMoved(from));
         let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
         self.event(button(from, true));

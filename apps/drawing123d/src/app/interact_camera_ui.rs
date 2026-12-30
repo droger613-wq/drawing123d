@@ -2,23 +2,23 @@
 //!
 //! 面板開著和試看時，單指（滑鼠左鍵）拖曳就是轉視角，和匯出的 HTML 一樣操作。
 
+use super::interact_record_ui::rig_subjects;
 use super::state::App;
 use crate::anim_export_ui::ExportFocus;
 use crate::interact::camera_panel::{Playing, ShotsCtx, ShotsExit};
+use crate::interact::camera_rig::Run;
 use eframe::egui::{self, Align2, Color32, Key, Stroke, vec2};
 use geom::Vec3 as Point;
 use geom::anim::math::M4;
 use geom::anim::{AnimScene, AnimTarget};
-use geom::interact::{CameraPose, CameraShot, FOV_RANGE, shown_fov, square_fov};
+use geom::interact::{CameraPose, CameraSetup, CameraShot, FOV_RANGE, shown_fov, square_fov};
 use glam::{DVec3, Vec3};
 use logic_run::CameraOrder;
-use play::camera::{Director, Stage};
+use play::camera::{Director, EYE_FOV, Stage};
 use session::Command;
 use std::rc::Rc;
-use viewport::{Camera, CameraAnim, CameraLock};
+use viewport::{Camera, CameraLock};
 use viewport_egui::NavMode;
-
-const LOOK_SECS: f64 = 0.4;
 
 fn to_vec(p: [f64; 3]) -> Vec3 {
     Vec3::from_array(p.map(|v| v as f32))
@@ -71,14 +71,13 @@ impl App {
         self.shots.preview = None;
     }
 
-    fn shots_blocked(&self) -> Option<&'static str> {
+    pub(super) fn shots_blocked(&self) -> Option<&'static str> {
         self.interact_blocked().or(self.interact.play().map(|_| "err.interact.playing"))
     }
 
     /// 左鍵／單指拖曳要不要改成轉視角。
     pub(super) fn shots_nav(&self) -> Option<NavMode> {
-        let composing = self.shots.open && !self.interact.busy() && self.blocks.picking.is_none() && self.shots_blocked().is_none();
-        (self.shots.preview.is_some() || composing && self.chrome.nav.is_none()).then_some(NavMode::Orbit)
+        (self.shots.preview.is_some() || self.rig_on() && self.chrome.nav.is_none()).then_some(NavMode::Orbit)
     }
 
     // ---------- 試看 ----------
@@ -96,6 +95,10 @@ impl App {
         }
         if wanted && self.shots.playing.is_none() {
             self.shots_begin(blocks);
+        }
+        // 傾斜只在編排鏡頭時用
+        if !self.shots.open || self.shots.playing.is_some() {
+            self.camera.roll = 0.0;
         }
         self.shots_fov();
     }
@@ -148,7 +151,7 @@ impl App {
             }
             fov
         } else {
-            None
+            self.shots.rig.first().then_some(EYE_FOV)
         };
         if let Some(fov) = fov {
             self.camera.fov_deg = shown_fov(fov, f64::from(self.last_vp_aspect)) as f32;
@@ -226,10 +229,24 @@ impl App {
         if !self.shots.open {
             return;
         }
+        self.rig_pad_ui(ctx, stage);
+        if self.shots.rig.run.is_some() {
+            return self.rig_banner_ui(ctx, stage);
+        }
         let blocked = self.shots_blocked();
+        let subjects = rig_subjects(&self.interact_scene());
+        let tilted = self.camera.roll != 0.0;
         let mut exits = Vec::new();
-        ShotsCtx { state: &mut self.shots, doc: &self.session.doc, i18n: &self.i18n, blocked, exits: &mut exits }
-            .window_ui(ctx, stage);
+        ShotsCtx {
+            state: &mut self.shots,
+            doc: &self.session.doc,
+            i18n: &self.i18n,
+            blocked,
+            subjects,
+            tilted,
+            exits: &mut exits,
+        }
+        .window_ui(ctx, stage);
         for exit in exits {
             self.shots_exit(ctx, exit);
         }
@@ -258,11 +275,19 @@ impl App {
                 let now = self.shot_now(id.clone(), String::new());
                 let mut setup = self.session.doc.interact.camera.clone();
                 for s in setup.shots.iter_mut().filter(|s| s.id == id) {
-                    (s.pos, s.target, s.fov, s.flat) = (now.pos, now.target, now.fov, now.flat);
+                    (s.pos, s.target, s.fov, s.flat, s.roll) = (now.pos, now.target, now.fov, now.flat, now.roll);
                 }
                 self.exec(Command::SetInteractCamera { setup });
             }
-            ShotsExit::Look(id) => self.shots_look(ctx, id),
+            ShotsExit::Look(id) => {
+                if let Some(shot) = self.session.doc.interact.camera.shot(&id).cloned() {
+                    self.rig_look(ctx, &shot, false);
+                }
+            }
+            ShotsExit::About(about) => self.rig_choose(ctx, about),
+            ShotsExit::Level => self.camera.roll = 0.0,
+            ShotsExit::Record(into) => self.rig_record(ctx, into),
+            ShotsExit::Play(id) => self.rig_play(ctx, &id),
             ShotsExit::Preview => {
                 self.interact_take_over();
                 self.shots.preview = Some(self.doc_rev);
@@ -273,19 +298,25 @@ impl App {
     }
 
     /// 目前畫面；正在移動時取移動後的位置。
-    fn shot_now(&self, id: String, name: String) -> CameraShot {
+    pub(super) fn shot_now(&self, id: String, name: String) -> CameraShot {
         let c = &self.camera;
         let (pos, target) = c.anim.as_ref().map_or((c.pos, c.target), |a| (a.to_pos, a.to_target));
         let fov = square_fov(f64::from(c.fov_deg), f64::from(self.last_vp_aspect));
         let fov = ((fov * 1e4).round() / 1e4).clamp(*FOV_RANGE.start(), *FOV_RANGE.end());
-        CameraShot { id, name, pos: from_vec(pos), target: from_vec(target), fov, flat: c.flat }
+        let roll = (f64::from(c.roll) * 1e4).round() / 1e4;
+        CameraShot { id, name, pos: from_vec(pos), target: from_vec(target), fov, flat: c.flat, roll, path: None }
+    }
+
+    /// 目前畫面，取一個還沒用過的名稱。
+    pub(super) fn shot_new(&self, setup: &CameraSetup) -> CameraShot {
+        let named = |n: usize| self.tr_args("panel.interact_camera.default_name", &[("n", &n.to_string())]);
+        let name = (setup.shots.len() + 1..).map(named).find(|name| setup.shots.iter().all(|s| s.name != *name));
+        self.shot_now(doc::new_id("cam"), name.unwrap_or_default())
     }
 
     fn shots_capture(&mut self) {
         let mut setup = self.session.doc.interact.camera.clone();
-        let named = |n: usize| self.tr_args("panel.interact_camera.default_name", &[("n", &n.to_string())]);
-        let name = (setup.shots.len() + 1..).map(named).find(|name| setup.shots.iter().all(|s| s.name != *name));
-        let shot = self.shot_now(doc::new_id("cam"), name.unwrap_or_default());
+        let shot = self.shot_new(&setup);
         let id = shot.id.clone();
         if setup.shots.is_empty() {
             setup.start = Some(id.clone());
@@ -295,28 +326,16 @@ impl App {
         self.shots.viewing = Some(id);
     }
 
-    fn shots_look(&mut self, ctx: &egui::Context, id: String) {
-        let Some(shot) = self.session.doc.interact.camera.shot(&id) else { return };
-        self.camera.anim = Some(CameraAnim {
-            start_sec: ctx.input(|i| i.time),
-            duration_sec: LOOK_SECS,
-            from_pos: self.camera.pos,
-            to_pos: to_vec(shot.pos),
-            from_target: self.camera.target,
-            to_target: to_vec(shot.target),
-        });
-        self.shots.flat = shot.flat;
-        self.shots.viewing = Some(id);
-        ctx.request_repaint();
-    }
-
     /// 面板開著時標出任何螢幕都看得到的範圍：畫面正中央的正方形。
     pub(super) fn shots_guide(&self, ui: &egui::Ui, rect: egui::Rect) {
         if !self.shots.open || self.shots.preview.is_some() || self.interact.busy() {
             return;
         }
         let square = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(rect.width().min(rect.height())));
-        let line = Stroke::new(1.5, Color32::from_rgba_unmultiplied(26, 95, 180, 150));
+        let line = match self.shots.rig.run {
+            Some(Run::Record { .. }) => Stroke::new(4.0, Color32::from_rgb(217, 48, 37)),
+            _ => Stroke::new(1.5, Color32::from_rgba_unmultiplied(26, 95, 180, 150)),
+        };
         ui.painter().rect_stroke(square, 0.0, line, egui::StrokeKind::Inside);
     }
 }

@@ -162,6 +162,15 @@ pub struct ViewportParams<'a> {
     pub capture: Option<CaptureRequest>,
 }
 
+/// 拖拉時按住的輔助鍵。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DragMods {
+    /// 暫停吸附。
+    pub alt: bool,
+    /// 只走直線；旋轉時每次 90°。
+    pub shift: bool,
+}
+
 pub enum ViewportEvent {
     Clicked { local_x: f32, local_y: f32, width: f32, height: f32, shift: bool },
     DoubleClicked { local_x: f32, local_y: f32, width: f32, height: f32 },
@@ -169,11 +178,11 @@ pub enum ViewportEvent {
     HoverLeave,
     /// 左鍵在 3D 場景開始拖拉（座標為按下位置）；框選或沿格面拖移物體由應用層決定。
     SceneDragStart { local_x: f32, local_y: f32, width: f32, height: f32, additive: bool },
-    SceneDragMove { local_x: f32, local_y: f32, width: f32, height: f32, alt: bool },
+    SceneDragMove { local_x: f32, local_y: f32, width: f32, height: f32, mods: DragMods },
     SceneDragEnd,
     GizmoHover(Option<GizmoHandle>),
     GizmoPress { handle: GizmoHandle, local_x: f32, local_y: f32, width: f32, height: f32 },
-    GizmoDragMove { local_x: f32, local_y: f32, width: f32, height: f32, alt: bool },
+    GizmoDragMove { local_x: f32, local_y: f32, width: f32, height: f32, mods: DragMods },
     GizmoDragEnd,
     /// 懸停中的特徵箭頭索引（微調邊緣時即軸編號 0=X、1=Y、2=Z）。
     FeatureArrowHover(Option<usize>),
@@ -560,12 +569,12 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, mut params: ViewportParam
         handle_nav(ui, camera, rect, &resp, pointer_in_cube, !has_multi_touch, nav);
         return events;
     }
-    let (suppress_scene_click, alt_held) = handle_pointer_events(
+    let (suppress_scene_click, mods) = handle_pointer_events(
         ui, camera, rect, &resp, &params, pointer_in_cube, has_multi_touch,
         &arrow_tuples, &arrow_axes, &mut events,
     );
     if !suppress_scene_click {
-        scene_drag_events(ui, rect, &resp, pointer_in_cube, alt_held, &mut events);
+        scene_drag_events(ui, rect, &resp, pointer_in_cube, mods, &mut events);
     }
     if !suppress_scene_click && !pointer_in_cube {
         click_events(ui, rect, &resp, &mut events);
@@ -665,49 +674,52 @@ fn handle_viewcube(
         let home_rect = Rect::from_min_size(Pos2::new(cube_rect.left() - 28.0, cube_rect.top() + 2.0), Vec2::splat(24.0));
 
         let home_resp = ui.interact(home_rect, ui.scope_id().with("viewcube_home"), Sense::click());
-        let cube_resp = ui.interact(cube_rect, ui.scope_id().with("viewcube_cube"), Sense::click_and_drag());
 
         if home_resp.clicked() {
             camera.animate_home(now_sec);
             ui.ctx().request_repaint();
         }
-        if cube_resp.dragged_by(PointerButton::Primary) {
-            let d = cube_resp.drag_delta();
-            camera.orbit(d.x * 1.4, d.y * 1.4);
-        }
-
-        let mut hover_quad = None;
-        let mut hover_face = None;
-        if let Some(p) = ui.input(|i| i.pointer.hover_pos())
-            && (cube_rect.contains(p) || home_rect.contains(p))
-        {
-            pointer_in_cube = true;
-            if cube_rect.contains(p)
-                && !cube_resp.dragged()
-                && let Some(hit) = pick_viewcube(camera, p.x - cube_rect.left(), p.y - cube_rect.top(), cube_size)
-            {
-                hover_quad = Some(hit.hovered_quad_2d);
-                hover_face = Some(hit.face_index);
-            }
-        }
-        if cube_resp.clicked_by(PointerButton::Primary)
-            && let Some(p) = cube_resp.interact_pointer_pos()
-            && let Some(hit) = pick_viewcube(camera, p.x - cube_rect.left(), p.y - cube_rect.top(), cube_size)
-        {
-            camera.animate_to_dir(hit.dir, now_sec, None);
-            ui.ctx().request_repaint();
+        if let Some(p) = ui.input(|i| i.pointer.hover_pos()) {
+            pointer_in_cube = cube_rect.contains(p) || home_rect.contains(p);
         }
         let home_hovered = home_resp.hovered();
         if home_hovered {
             home_resp.on_hover_text(params.home_tip);
-        } else if hover_face.is_some() {
-            cube_resp.clone().on_hover_text(params.cube_tip);
         }
-
         paint_home_button(ui.painter(), home_rect, home_hovered);
-        paint_viewcube(ui.painter(), cube_rect, camera, hover_quad, hover_face, &params.cube_labels);
+        viewcube(ui, camera, cube_rect, now_sec, params.cube_tip, &params.cube_labels);
     }
     pointer_in_cube
+}
+
+/// 視角方塊：拖曳轉動，點面、邊或角轉到那個方向。`rect` 要是正方形。
+pub fn viewcube(ui: &mut Ui, camera: &mut Camera, rect: Rect, now_sec: f64, tip: &str, labels: &[&str; 6]) {
+    let resp = ui.interact(rect, ui.scope_id().with("viewcube_cube"), Sense::click_and_drag());
+    if resp.dragged_by(PointerButton::Primary) {
+        let d = resp.drag_delta();
+        camera.orbit(d.x * 1.4, d.y * 1.4);
+    }
+    let pick = |camera: &Camera, p: Pos2| pick_viewcube(camera, p.x - rect.left(), p.y - rect.top(), rect.width());
+    let mut hover_quad = None;
+    let mut hover_face = None;
+    if let Some(p) = resp.hover_pos()
+        && !resp.dragged()
+        && let Some(hit) = pick(camera, p)
+    {
+        hover_quad = Some(hit.hovered_quad_2d);
+        hover_face = Some(hit.face_index);
+    }
+    if resp.clicked_by(PointerButton::Primary)
+        && let Some(p) = resp.interact_pointer_pos()
+        && let Some(hit) = pick(camera, p)
+    {
+        camera.animate_to_dir(hit.dir, now_sec, None);
+        ui.ctx().request_repaint();
+    }
+    if hover_face.is_some() {
+        resp.on_hover_text(tip);
+    }
+    paint_viewcube(ui.painter(), rect, camera, hover_quad, hover_face, labels);
 }
 
 fn paint_overlays(ui: &mut Ui, camera: &Camera, rect: Rect, params: &ViewportParams<'_>) {
@@ -803,15 +815,15 @@ fn handle_pointer_events(
     arrow_tuples: &[(glam::Vec3, glam::Vec3, f32)],
     arrow_axes: &[Option<usize>],
     events: &mut Vec<ViewportEvent>,
-) -> (bool, bool) {
+) -> (bool, DragMods) {
     let mut suppress_scene_click = params.gizmo_dragging || params.feature_arrow_dragging || has_multi_touch;
     let primary_pressed = ui.input(|i| i.pointer.button_pressed(PointerButton::Primary));
     let primary_down = ui.input(|i| i.pointer.primary_down());
     let primary_released = ui.input(|i| i.pointer.button_released(PointerButton::Primary));
-    let alt_held = ui.input(|i| i.modifiers.alt);
+    let mods = ui.input(|i| DragMods { alt: i.modifiers.alt, shift: i.modifiers.shift });
     let hover_pos = ui.input(|i| i.pointer.hover_pos());
     let dragging = drag_move_events(
-        ui, rect, params, primary_down, primary_released, alt_held, events);
+        ui, rect, params, primary_down, primary_released, mods, events);
     if !dragging && !pointer_in_cube {
         if press_pick(
             camera, rect, resp, params, primary_pressed, hover_pos,
@@ -821,7 +833,7 @@ fn handle_pointer_events(
         }
         hover_events(ui, camera, rect, resp, params, hover_pos, arrow_tuples, events);
     }
-    (suppress_scene_click, alt_held)
+    (suppress_scene_click, mods)
 }
 
 fn drag_move_events(
@@ -830,7 +842,7 @@ fn drag_move_events(
     params: &ViewportParams<'_>,
     primary_down: bool,
     primary_released: bool,
-    alt_held: bool,
+    mods: DragMods,
     events: &mut Vec<ViewportEvent>,
 ) -> bool {
     if params.feature_arrow_dragging {
@@ -858,7 +870,7 @@ fn drag_move_events(
                 local_y: pos.y - rect.top(),
                 width: rect.width(),
                 height: rect.height(),
-                alt: alt_held,
+                mods,
             });
         }
         if primary_released || !primary_down {
@@ -970,7 +982,7 @@ fn scene_drag_events(
     rect: Rect,
     resp: &egui::Response,
     pointer_in_cube: bool,
-    alt_held: bool,
+    mods: DragMods,
     events: &mut Vec<ViewportEvent>,
 ) {
     let local = |p: Pos2| (p.x - rect.left(), p.y - rect.top());
@@ -986,7 +998,7 @@ fn scene_drag_events(
         && let Some(p) = ui.input(|i| i.pointer.latest_pos())
     {
         let (local_x, local_y) = local(p);
-        events.push(ViewportEvent::SceneDragMove { local_x, local_y, width: rect.width(), height: rect.height(), alt: alt_held });
+        events.push(ViewportEvent::SceneDragMove { local_x, local_y, width: rect.width(), height: rect.height(), mods });
     }
     if resp.drag_stopped_by(PointerButton::Primary) {
         events.push(ViewportEvent::SceneDragEnd);

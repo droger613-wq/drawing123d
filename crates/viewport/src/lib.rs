@@ -3,6 +3,7 @@ pub mod deviation;
 pub mod align;
 pub mod axis;
 pub mod clip;
+pub mod contact;
 pub mod facesnap;
 pub mod gizmo;
 pub mod measure;
@@ -158,6 +159,8 @@ pub struct Camera {
     pub lock: CameraLock,
     /// 正交投影：遠近一樣大。畫面大小和立體時 `target` 那個距離相同，所以縮放一樣是改視距。
     pub flat: bool,
+    /// 左右傾斜（度），像歪頭；正的是往右歪。
+    pub roll: f32,
 }
 
 impl Default for Camera {
@@ -173,6 +176,7 @@ impl Default for Camera {
             anim: None,
             lock: CameraLock::default(),
             flat: false,
+            roll: 0.0,
         }
     }
 }
@@ -182,7 +186,8 @@ impl Camera {
         *self = Self::default();
     }
 
-    pub fn view_matrix(&self) -> Mat4 {
+    /// 畫面的（右, 上, 前）方向，含傾斜。
+    pub fn axes(&self) -> (Vec3, Vec3, Vec3) {
         let f = (self.target - self.pos).normalize_or(Vec3::Y);
         let r = if f.z.abs() > 0.9999 {
             Vec3::X
@@ -190,6 +195,12 @@ impl Camera {
             f.cross(Vec3::Z).normalize_or(Vec3::X)
         };
         let u = r.cross(f);
+        let (sin, cos) = self.roll.to_radians().sin_cos();
+        (r * cos - u * sin, u * cos + r * sin, f)
+    }
+
+    pub fn view_matrix(&self) -> Mat4 {
+        let (r, u, f) = self.axes();
         Mat4::from_cols(
             glam::Vec4::new(r.x, u.x, -f.x, 0.0),
             glam::Vec4::new(r.y, u.y, -f.y, 0.0),
@@ -262,13 +273,7 @@ impl Camera {
         let h = viewport_h.max(1.0);
         let dist = (self.target - self.pos).length().max(1.0);
         let unit = 2.0 * dist * (self.fov_deg.to_radians() * 0.5).tan() / h;
-        let fwd = (self.target - self.pos).normalize_or(Vec3::Y);
-        let right = if fwd.z.abs() > 0.9999 {
-            Vec3::X
-        } else {
-            fwd.cross(Vec3::Z).normalize_or(Vec3::X)
-        };
-        let up = right.cross(fwd).normalize_or(Vec3::Z);
+        let (right, up, _) = self.axes();
         let delta = -right * (dx * unit) + up * (dy * unit);
         self.pos += delta;
         self.target += delta;
@@ -575,6 +580,20 @@ mod tests {
         assert!(cam.pos != before.0 && cam.target == before.1);
         cam.animate_to_dir(Vec3::Z, 0.0, None);
         assert!(cam.anim.is_some(), "只鎖縮放時仍可轉到指定方向");
+    }
+
+    #[test]
+    fn a_tilted_camera_turns_the_picture_and_still_points_at_the_same_spot() {
+        let mut cam = Camera { pos: Vec3::new(0.0, -100.0, 0.0), target: Vec3::ZERO, roll: 90.0, ..Default::default() };
+        // 往右歪 90 度：世界的上方跑到畫面左邊
+        let at = cam.world_to_screen(Vec3::Z * 10.0, 800.0, 600.0).unwrap();
+        assert!(at[0] < 390.0 && (at[1] - 300.0).abs() < 1e-2, "{at:?}");
+        let (from, dir) = cam.ray_from_screen(at[0], at[1], 800.0, 600.0);
+        let hit = from + dir * (-from.y / dir.y);
+        assert!((hit - Vec3::Z * 10.0).length() < 1e-2, "{hit}");
+        // 平移照畫面的方向：往右拖，畫面上的東西就往右
+        cam.pan(50.0, 0.0, 600.0);
+        assert!((cam.world_to_screen(Vec3::ZERO, 800.0, 600.0).unwrap()[0] - 450.0).abs() < 0.1);
     }
 
     #[test]

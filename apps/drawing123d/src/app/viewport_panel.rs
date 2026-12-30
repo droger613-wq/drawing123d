@@ -15,7 +15,7 @@ use viewport::subpick::{
     pick_vertex,
 };
 use viewport_egui::{
-    DimOverlay, FaceHighlight, PointMarker, SketchFillOverlay, ThickLineSegment, ViewportEvent,
+    DimOverlay, DragMods, FaceHighlight, PointMarker, SketchFillOverlay, ThickLineSegment, ViewportEvent,
     ViewportParams, show_viewport,
 };
 use viewport_gpu::{GizmoDrawState, RenderInstance};
@@ -24,6 +24,18 @@ use crate::input;
 use super::interact_ui::Cursor;
 use super::state::{App, PickFilter, SubSelection, HoverSub};
 use super::settings::{snap_labels};
+
+/// 視角方塊六個面的字，順序與 `viewport::VIEWCUBE_FACES` 的 index 相同。
+pub(super) fn cube_labels(i18n: &i18n::I18n) -> [&str; 6] {
+    [
+        i18n.t("panel.viewcube.right"),
+        i18n.t("panel.viewcube.left"),
+        i18n.t("panel.viewcube.back"),
+        i18n.t("panel.viewcube.front"),
+        i18n.t("panel.viewcube.top"),
+        i18n.t("panel.viewcube.bottom"),
+    ]
+}
 
 impl App {
     /// 中央視口：事件分派（點選/拖曳/快捷動作）都在這裡收尾，
@@ -110,16 +122,8 @@ impl App {
                 home_tip: self.i18n.t("tool.view_home.tip"),
                 snap_labels: snap_labels(&self.i18n),
                 cube_tip: self.i18n.t("tool.viewcube.tip"),
-                // 順序與 viewport::VIEWCUBE_FACES 的 index 相同
                 capture: self.chrome.take_shot_request(),
-                cube_labels: [
-                    self.i18n.t("panel.viewcube.right"),
-                    self.i18n.t("panel.viewcube.left"),
-                    self.i18n.t("panel.viewcube.back"),
-                    self.i18n.t("panel.viewcube.front"),
-                    self.i18n.t("panel.viewcube.top"),
-                    self.i18n.t("panel.viewcube.bottom"),
-                ],
+                cube_labels: cube_labels(&self.i18n),
             },
         );
         (events, gizmo_draw_info, base_center)
@@ -256,9 +260,9 @@ impl App {
                 local_y,
                 width,
                 height,
-                alt,
+                mods,
             } => {
-                self.scene_drag_move(local_x, local_y, width, height, alt);
+                self.scene_drag_move(local_x, local_y, width, height, mods);
             }
             ViewportEvent::SceneDragEnd => self.scene_drag_end(),
             ViewportEvent::HoverMove { local_x, local_y, width, height } => {
@@ -346,8 +350,8 @@ impl App {
             ViewportEvent::GizmoPress { handle, local_x, local_y, width, height } => {
                 self.viewport_gizmo_press(handle, local_x, local_y, width, height, base_center)
             }
-            ViewportEvent::GizmoDragMove { local_x, local_y, width, height, alt } => {
-                self.viewport_gizmo_drag_move(local_x, local_y, width, height, alt)
+            ViewportEvent::GizmoDragMove { local_x, local_y, width, height, mods } => {
+                self.viewport_gizmo_drag_move(local_x, local_y, width, height, mods)
             }
             ViewportEvent::GizmoDragEnd => {
                 self.face_snap_hover = None;
@@ -402,7 +406,7 @@ impl App {
     fn viewport_gizmo_drag_move(
         &mut self,
         local_x: f32, local_y: f32, width: f32, height: f32,
-        alt: bool,
+        mods: DragMods,
     ) {
         let pivot_drag =
             self.gizmo.drag.as_ref().is_some_and(|d| {
@@ -422,7 +426,7 @@ impl App {
             local_y,
             width,
             height,
-            alt,
+            mods,
             &self.snap.cfg,
             &candidates,
         );
@@ -431,7 +435,7 @@ impl App {
             let (orig, dir) =
                 self.camera.ray_from_screen(local_x, local_y, width, height);
             let target = self.pivot_drag_point(
-                orig, dir, local_x, local_y, width, height, alt,
+                orig, dir, local_x, local_y, width, height, mods.alt,
             );
             self.gizmo.set_pivot_target(target.map(|p| p.as_dvec3()));
         } else {

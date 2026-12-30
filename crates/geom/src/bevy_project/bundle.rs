@@ -36,7 +36,7 @@ pub(super) const CRATES: [Bundled; 5] = [
             "src/anim/math.rs" "src/anim/mod.rs" "src/anim/model.rs" "src/anim/path.rs" "src/anim/record.rs"
             "src/anim/scene.rs" "src/anim/sim_basis.rs" "src/anim/timing.rs" "src/anim/touch.rs"
             "src/anim/validate.rs"
-            "src/interact/camera.rs" "src/interact/drag.rs" "src/interact/export.rs" "src/interact/follow.rs"
+            "src/interact/camera.rs" "src/interact/camera_path.rs" "src/interact/camera_rig.rs" "src/interact/drag.rs" "src/interact/export.rs" "src/interact/follow.rs"
             "src/interact/mod.rs" "src/interact/model.rs" "src/interact/play_data.rs" "src/interact/pose.rs"
             "src/interact/surface.rs" "src/interact/track.rs" "src/interact/track_drag.rs"
             "src/interact/track_setup.rs"
