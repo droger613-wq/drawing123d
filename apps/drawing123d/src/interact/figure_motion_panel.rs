@@ -3,6 +3,7 @@
 use super::figure_motion::MotionDraft;
 use super::figure_panel::{FigureCtx, FigureExit, TOUCH};
 use super::figure_rig_panel::bone;
+use eframe::egui::containers::menu::MenuButton;
 use eframe::egui::{Align, Button, DragValue, RichText, Slider, TextEdit, Ui, vec2};
 use geom::figure::Preset;
 
@@ -24,7 +25,8 @@ impl FigureCtx<'_> {
     /// 加內建的動作或自己擺一段。
     pub(super) fn add_motion_ui(&mut self, ui: &mut Ui, figure: &str) {
         let i18n = self.i18n;
-        ui.menu_button(i18n.t("panel.figure_motion.add"), |ui| {
+        let add = Button::new(i18n.t("panel.figure_motion.add")).min_size(vec2(0.0, TOUCH));
+        MenuButton::from_button(add).ui(ui, |ui| {
             let item = |key: &'static str| Button::new(i18n.t(key)).min_size(vec2(120.0, TOUCH));
             for (preset, key) in Preset::ALL.into_iter().zip(PRESETS) {
                 if ui.add(item(key)).clicked() {
