@@ -2,6 +2,7 @@
 //!
 //! 放置與預覽都只改 `InteractState`，寫文件一律經 `exec`，每次一筆復原。
 
+use super::interact_contact_ui::{self, on_contact};
 use super::interact_track_ui::draw_track;
 use super::state::App;
 use crate::anim_ctrl::PoseCache;
@@ -17,6 +18,7 @@ use glam::{DMat4, Vec3};
 use session::Command;
 use std::rc::Rc;
 use viewport::axis;
+use viewport::facesnap::FaceSnapKind;
 use viewport::gizmo::gizmo_scale;
 use viewport::subpick::{edge_circle, pick_edge, pick_scene_solid, pick_sketch};
 use viewport_egui::{DragMods, PointMarker, ThickLineSegment};
@@ -74,6 +76,7 @@ impl App {
             // 第二根手指放下就是縮放，不再轉視角
             p.turn = None;
         }
+        self.interact_contacts();
         self.play_tick(ctx);
     }
 
@@ -330,8 +333,7 @@ impl App {
                 self.hovered_top_id = self.interact_pick(c).map(|p| p.top_id);
             } else if free {
                 // 先標出按下去會吸到的點
-                let (orig, dir) = self.camera.ray_from_screen(c.x, c.y, c.w, c.h);
-                self.pivot_drag_point(orig, dir, c.x, c.y, c.w, c.h, alt);
+                self.interact_snap(c, alt);
             }
         } else if let Some(p) = self.interact_pick(c) {
             let scene = self.interact_scene();
@@ -441,7 +443,7 @@ impl App {
         let grid = if on { cfg.grid_step_mm } else { 0.0 };
         let turn = if on { cfg.angle_step_deg } else { 0.0 };
         let frame = if drag.handle == Handle::Center {
-            let hit = self.pivot_drag_point(orig, dir, c.x, c.y, c.w, c.h, mods.alt);
+            let hit = self.interact_snap(c, mods.alt).point;
             if mods.shift {
                 let screen = Screen { camera: &self.camera, w: c.w, h: c.h };
                 drag.straight(&screen, [c.x, c.y], self.face_snap_hover.map(|p| p.point), grid)
@@ -465,7 +467,14 @@ impl App {
         let scene = self.interact_scene();
         let Some(frame) = self.interact.draft.as_ref().and_then(|d| d.frame(&scene)) else { return };
         let (orig, dir) = self.camera.ray_from_screen(c.x, c.y, c.w, c.h);
+        let snap = self.interact_snap(c, alt);
         let on_axis = if alt { None } else { self.interact_axis_at(c) };
+        // 點在圓孔邊上時照舊取圓心，除非吸到的是接觸處的特徵點或接觸線
+        let hit = snap.contact.filter(|s| on_axis.is_none() || s.line || s.at.kind != FaceSnapKind::ContactEdge);
+        if let Some(s) = hit {
+            self.interact_set_frame(&on_contact(&frame, &s));
+            return;
+        }
         if let Some((p, z)) = on_axis {
             self.interact_set_frame(&dot::aligned(&frame, p, axis::upward(z)));
             return;
@@ -474,7 +483,7 @@ impl App {
             let targets = self.collect_solid_pick_targets();
             pick_scene_solid(orig, dir, &targets).filter(|h| h.planar).map(|h| h.normal)
         };
-        let Some(p) = self.pivot_drag_point(orig, dir, c.x, c.y, c.w, c.h, alt) else { return };
+        let Some(p) = snap.point else { return };
         let next = match normal {
             Some(n) => dot::aligned(&frame, p, axis::upward(n)),
             None => dot::at(&frame, p),
@@ -579,6 +588,9 @@ impl App {
         if let Some(d) = self.interact.draft.as_ref().filter(|d| d.along.is_some()) {
             self.interact_draw_along(d, scene, h, lines, marks);
         } else if let Some(d) = &self.interact.draft {
+            if let Some(c) = &self.interact.contacts {
+                interact_contact_ui::draw(&c.list, lines, marks);
+            }
             if let Some(frame) = d.frame(scene) {
                 let scale = gizmo_scale(&self.camera, frame.w_axis.truncate().as_vec3(), h);
                 let hover = d.drag.as_ref().map(|d| d.handle).or(d.hover);

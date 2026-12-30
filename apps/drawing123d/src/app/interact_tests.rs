@@ -238,3 +238,59 @@ fn export_button_opens_the_dialog_for_all_objects() {
     let d = u.app().anim_output.anim_export_dialog.as_ref().unwrap();
     assert_eq!((d.html, d.interact, d.only_selected), (true, Some(true), Some(false)));
 }
+
+/// 節點放到和旁邊物件的接觸處，回傳座標系。
+fn place_on_contact(u: &mut Ui, p: Vec3) -> DMat4 {
+    let stage = u.app().chrome.last_stage.unwrap();
+    let s = u.app().camera.world_to_screen(p, stage.width(), stage.height()).unwrap();
+    let app = u.h.state_mut();
+    app.interact_place_at(Cursor { x: s[0] + 3.0, y: s[1] - 2.0, w: stage.width(), h: stage.height() }, false);
+    let scene = app.interact_scene();
+    app.interact.draft.as_ref().unwrap().frame(&scene).unwrap()
+}
+
+#[test]
+fn the_dot_snaps_to_the_face_two_boxes_share() {
+    let mut u = Ui::new();
+    u.add_box([120.0, 100.0, 0.0]);
+    u.open_panel();
+    u.press("增加節點");
+    let list = u.h.state_mut().interact_contacts();
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert!((list[0].center - Vec3::new(110.0, 100.0, 10.0)).length() < 1e-3, "{list:?}");
+    assert_eq!((list[0].corners.len(), list[0].mids.len()), (4, 4));
+
+    let f = place_on_contact(&mut u, list[0].center);
+    assert!((f.w_axis.truncate().as_vec3() - list[0].center).length() < 1e-3, "{f:?}");
+    assert!((f.z_axis.x - 1.0).abs() < 1e-6, "Z 軸對齊接觸面的法向：{f:?}");
+    // 邊中點：X 軸沿著那條邊
+    let f = place_on_contact(&mut u, Vec3::new(110.0, 100.0, 20.0));
+    assert!((f.w_axis.truncate().as_vec3() - Vec3::new(110.0, 100.0, 20.0)).length() < 1e-3, "{f:?}");
+    assert!((f.x_axis.y.abs() - 1.0).abs() < 1e-6 && (f.z_axis.x - 1.0).abs() < 1e-6, "{f:?}");
+}
+
+#[test]
+fn the_dot_snaps_to_the_line_where_two_cylinders_touch() {
+    let mut u = Ui::new();
+    let params = || [("r".to_owned(), 10.0), ("h".to_owned(), 30.0)].into_iter().collect();
+    for x in [140.0, 160.0] {
+        let t = geom::Transform { p: [x, 60.0, 0.0], ..Default::default() };
+        let count = u.app().collect_solid_pick_targets().len();
+        u.h.state_mut().exec(Command::AddPrim { kind: PrimKind::Cylinder, params: params(), t });
+        for _ in 0..2000 {
+            if u.app().collect_solid_pick_targets().len() > count && u.app().camera.anim.is_none() {
+                break;
+            }
+            u.steps(1);
+        }
+    }
+    u.open_panel();
+    u.press("增加節點");
+    let list = u.h.state_mut().interact_contacts();
+    assert_eq!(list.len(), 1, "{list:?}");
+    let c = &list[0];
+    assert!(c.line && (c.center - Vec3::new(150.0, 60.0, 15.0)).length() < 0.02, "{c:?}");
+    let f = place_on_contact(&mut u, c.center);
+    assert!((f.w_axis.truncate().as_vec3() - c.center).length() < 1e-3, "{f:?}");
+    assert!((f.z_axis.z - 1.0).abs() < 1e-3, "Z 軸沿著接觸線：{f:?}");
+}

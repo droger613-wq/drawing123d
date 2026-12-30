@@ -3,6 +3,7 @@ pub mod deviation;
 pub mod align;
 pub mod axis;
 pub mod clip;
+pub mod contact;
 pub mod facesnap;
 pub mod gizmo;
 pub mod measure;

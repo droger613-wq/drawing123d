@@ -106,6 +106,12 @@ impl Preview {
     }
 }
 
+/// 節點所在物件和其他物件的接觸處，照（文件版次, 物件, 網格數）快取。
+pub(crate) struct Contacts {
+    pub(crate) key: (u64, AnimTarget, usize),
+    pub(crate) list: Rc<Vec<viewport::contact::Contact>>,
+}
+
 #[derive(Default)]
 pub(crate) struct InteractState {
     pub(crate) open: bool,
@@ -115,6 +121,7 @@ pub(crate) struct InteractState {
     pub(crate) rev: u64,
     /// 場景階層快取：(文件版次, 場景)。
     pub(crate) scene: Option<(u64, Rc<AnimScene>)>,
+    pub(crate) contacts: Option<Contacts>,
 }
 
 impl InteractState {
