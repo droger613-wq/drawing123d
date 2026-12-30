@@ -30,3 +30,22 @@ fn 動作可以改名與刪掉() {
     s.execute(session::Command::Undo).unwrap();
     assert_eq!(s.doc.figures()[0].rig.motions.len(), 2);
 }
+
+#[test]
+fn 幫物件裝骨架再調整() {
+    let mut api = Api::new(Paths::unrestricted());
+    let mut s = Session::default();
+    let block = |z: f64, d: f64| json!({ "op": "add_prim", "kind": "box", "params": { "w": 300, "d": 200, "h": d }, "pos": [0, 0, z] });
+    let mut run = |s: &mut Session, ops: &[Value]| api.run_batch(s, ops, &BatchOptions::default());
+    run(&mut s, &[block(0.0, 1500.0), block(1500.0, 300.0)]).unwrap();
+    let ids: Vec<String> = s.doc.nodes.iter().map(|n| n.id().to_owned()).collect();
+    run(&mut s, &[json!({ "op": "figure_build", "ids": ids, "name": "工人", "joints": { "head": [0, 0, 1500] } })]).unwrap();
+    let info = info_json(&s.doc, "in-memory")["figures"][0].clone();
+    assert_eq!((&info["name"], &info["joints"]["head"], &info["bones"][2]["name"]), (&json!("工人"), &json!([0.0, 0.0, 1500.0]), &json!("head")));
+    let g = info["id"].clone();
+    let again = |parts: Value, joints: Value| json!({ "op": "figure_build", "ids": [g], "parts": parts, "joints": joints });
+    run(&mut s, &[again(json!({ ids[1].clone(): "left_hand" }), json!({}))]).unwrap();
+    assert_eq!(info_json(&s.doc, "in-memory")["figures"][0]["joints"], info["joints"], "沒寫的關節不動");
+    assert!(run(&mut s, &[again(json!({ ids[1].clone(): "tail" }), json!({}))]).is_err());
+    assert!(run(&mut s, &[again(json!({}), json!({ "tail": [0, 0, 0] }))]).is_err());
+}

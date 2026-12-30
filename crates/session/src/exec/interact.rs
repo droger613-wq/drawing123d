@@ -13,6 +13,7 @@ impl Session {
             Command::SetInteractPlaces { places, logic } => self.interact_places(places, logic.as_deref()),
             Command::SetGuide { guide } => self.guide_set(guide),
             Command::SetRig { rig } => self.rig_set(rig),
+            Command::BuildFigure { plan } => self.figure_build(&plan),
             Command::ApplyInteractPose { values } => self.interact_apply(&values),
             _ => unreachable!("exec_interact 只接受分派給它的指令"),
         }

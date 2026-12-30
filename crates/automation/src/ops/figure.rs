@@ -1,10 +1,15 @@
-//! 人物：`info` 的 `figures` 與 `figure_motions_set`。
+//! 人物：`info` 的 `figures`、`figure_build` 與 `figure_motions_set`。
 
-use crate::{ApiError, Code};
-use doc::Doc;
+use super::check::{not_found_pub, require_top};
+use crate::{ApiError, Code, topology};
+use doc::{Doc, FigurePlan, SceneNode};
+use kernel_api::GeometryKernel;
+use geom::figure::{Body, NAMES, Role};
+use glam::DVec3;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use session::Command;
+use session::{Command, Session};
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -12,6 +17,57 @@ pub struct MotionSpec {
     pub id: String,
     /// 省略＝名稱不變。
     pub name: Option<String>,
+}
+
+pub struct BuildSpec<'a> {
+    pub ids: &'a [String],
+    pub name: Option<&'a str>,
+    pub joints: &'a BTreeMap<String, [f64; 3]>,
+    pub parts: &'a BTreeMap<String, String>,
+}
+
+fn unknown_name(field: &str, name: &str, all: &[&str]) -> ApiError {
+    ApiError::new(Code::Schema, format!("沒有這個骨頭或關節：{name}")).with_field(field).with_hint(format!("可用的名稱：{}", all.join("、")))
+}
+
+/// 裝上人形骨架；關節照外形自動擺，再套上指定的位置。
+pub fn build<K: GeometryKernel>(session: &Session, kernel: &mut K, spec: &BuildSpec<'_>) -> Result<Command, ApiError> {
+    let doc = &session.doc;
+    require_top(doc, spec.ids)?;
+    let group = match spec.ids {
+        [id] => doc.get(id).filter(|n| matches!(n, SceneNode::Group(_))),
+        _ => None,
+    };
+    let back = group.and_then(|g| doc.world_of(g.id())).unwrap_or_default().inverse();
+    let mut points = Vec::new();
+    let mut centers = HashMap::new();
+    for f in doc.flatten(true).iter().filter(|f| spec.ids.iter().any(|id| id == f.top_id)) {
+        let mesh = kernel.mesh(&f.geom).map_err(|e| ApiError::new(Code::Kernel, e))?.mesh;
+        let b = topology::world_bbox(&mesh, &(back * f.world));
+        let (min, max) = (DVec3::from(b.min), DVec3::from(b.max));
+        let to = back * f.world;
+        points.extend(mesh.positions.chunks_exact(3).map(|p| to.transform_point3(DVec3::new(p[0].into(), p[1].into(), p[2].into()))));
+        centers.insert(f.id.to_owned(), ((min + max) * 0.5).to_array());
+    }
+    if centers.is_empty() {
+        return Err(ApiError::new(Code::Op, "人物要有至少一個物件"));
+    }
+    let known = doc.figures().iter().find(|f| spec.ids.contains(&f.node.id)).and_then(|f| Body::of(f.rig));
+    let mut body = known.unwrap_or_else(|| Body::fit(&points));
+    for (name, at) in spec.joints {
+        let i = NAMES.iter().position(|n| n == name).ok_or_else(|| unknown_name("joints", name, &NAMES))?;
+        body.points[i] = *at;
+    }
+    let mut fixed = HashMap::new();
+    for (id, bone) in spec.parts {
+        if !centers.contains_key(id) {
+            return Err(not_found_pub(id).with_field("parts"));
+        }
+        let role = Role::from_name(bone).ok_or_else(|| unknown_name("parts", bone, &NAMES[..Role::ALL.len()]))?;
+        fixed.insert(id.clone(), role);
+    }
+    let name = spec.name.map(str::trim).filter(|n| !n.is_empty()).unwrap_or("人物").to_owned();
+    Ok(Command::BuildFigure { plan: Box::new(FigurePlan { ids: spec.ids.to_vec(), name, body, centers, fixed }) })
 }
 
 /// 只留下列出的動作，依這個順序，可以順便改名。
@@ -37,11 +93,13 @@ pub fn figures_json(doc: &Doc) -> Value {
     let one = |f: doc::Figure| {
         let motions = f.rig.motions.iter().map(|m| json!({ "id": m.id, "name": m.name, "secs": m.secs }));
         let bones = f.rig.bones.iter().map(|b| json!({ "name": b.name, "parent": b.parent }));
+        let joints = Body::of(f.rig).map(|b| NAMES.iter().zip(b.points).map(|(n, p)| ((*n).to_owned(), json!(p))).collect::<serde_json::Map<_, _>>());
         json!({
             "id": f.node.id,
             "name": f.node.name,
             "rig": f.rig.id,
             "bones": bones.collect::<Vec<_>>(),
+            "joints": joints,
             "motions": motions.collect::<Vec<_>>(),
         })
     };

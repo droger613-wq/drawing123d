@@ -237,6 +237,10 @@ pub enum Command {
     SetRig {
         rig: geom::figure::Rig,
     },
+    /// 裝上人形骨架，或照新的關節位置重裝，單筆 Undo。
+    BuildFigure {
+        plan: Box<doc::FigurePlan>,
+    },
     /// 取代整份解說步驟，單筆 Undo。
     SetGuide {
         guide: geom::guide::Guide,

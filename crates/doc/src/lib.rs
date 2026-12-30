@@ -27,7 +27,7 @@ mod thread;
 mod world_axes;
 
 pub use flatten::{EXPLODE_PERCENT_MAX, ExplodeOverride};
-pub use figure::Figure;
+pub use figure::{Figure, FigurePlan};
 pub use guide::StepLook;
 pub use holes::{HoleCountersink, HoleDepth, HoleFeature, HoleTarget,
                 SharedHole, SharedHoleFeature, SharedHoleTarget};

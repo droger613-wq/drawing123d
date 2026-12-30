@@ -2,20 +2,23 @@
 
 use super::WIDTH;
 use super::camera_panel::NARROW;
+use super::figure_rig::RigDraft;
 use doc::{Doc, Figure};
 use eframe::egui::{self, Align2, Button, RichText, TextEdit, Ui, vec2};
-use geom::figure::Rig;
+use geom::figure::{Body, Rig};
 use i18n::I18n;
 use ui_kit::LIGHT_CAD;
 
 /// 手指按得到的高度。
-const TOUCH: f32 = 32.0;
+pub(super) const TOUCH: f32 = 32.0;
 
 #[derive(Default)]
 pub(crate) struct FigureState {
     pub(crate) open: bool,
     /// 改名中的（人物, 動作）與輸入內容。
     name: Option<((String, String), String)>,
+    /// 正在擺的骨架。
+    pub(crate) rig: Option<RigDraft>,
 }
 
 pub(crate) enum FigureExit {
@@ -23,6 +26,10 @@ pub(crate) enum FigureExit {
     /// 在 3D 畫面選取這個人物。
     Select(String),
     SetRig(Rig),
+    /// 替這些物件裝骨架，或調整裝好的。
+    RigStart(Vec<String>),
+    RigDone,
+    RigCancel,
 }
 
 pub(crate) struct FigureCtx<'a> {
@@ -31,13 +38,15 @@ pub(crate) struct FigureCtx<'a> {
     pub(crate) i18n: &'a I18n,
     /// 3D 畫面選取的物件；選到的人物展開。
     pub(crate) selected: Option<&'a str>,
+    /// 選取的物件裡可以裝骨架的；空的就是不行。
+    pub(crate) bare: Vec<String>,
     /// 不能改的原因（翻譯 key）。
     pub(crate) blocked: Option<&'static str>,
     pub(crate) exits: &'a mut Vec<FigureExit>,
 }
 
 impl FigureCtx<'_> {
-    fn hint(&self, ui: &mut Ui, key: &str) {
+    pub(super) fn hint(&self, ui: &mut Ui, key: &str) {
         ui.label(RichText::new(self.i18n.t(key)).color(LIGHT_CAD.muted).size(12.0));
     }
 
@@ -66,9 +75,19 @@ impl FigureCtx<'_> {
 
     fn body_ui(&mut self, ui: &mut Ui) {
         let free = self.blocked.is_none();
+        if let Some(mut draft) = self.state.rig.take() {
+            ui.add_enabled_ui(free, |ui| self.rig_ui(ui, &mut draft));
+            self.state.rig = Some(draft);
+            return;
+        }
         let import = Button::new(self.i18n.t("panel.figure.import")).min_size(vec2(0.0, TOUCH));
         if ui.add_enabled(free, import).on_hover_text(self.i18n.t("panel.figure.import_tip")).clicked() {
             self.exits.push(FigureExit::Import);
+        }
+        let add = Button::new(self.i18n.t("panel.figure_rig.add")).min_size(vec2(0.0, TOUCH));
+        let ready = free && !self.bare.is_empty();
+        if ui.add_enabled(ready, add).on_hover_text(self.i18n.t("panel.figure_rig.add_tip")).clicked() {
+            self.exits.push(FigureExit::RigStart(self.bare.clone()));
         }
         let doc = self.doc;
         let figures = doc.figures();
@@ -89,6 +108,12 @@ impl FigureCtx<'_> {
         let (bones, motions) = (f.rig.bones.len().to_string(), f.rig.motions.len().to_string());
         let text = self.i18n.t_args("panel.figure.counts", &[("bones", &bones), ("motions", &motions)]);
         ui.label(RichText::new(text).color(LIGHT_CAD.muted).size(12.0));
+        if on && free && self.doc.get(&f.node.id).is_some() && Body::of(f.rig).is_some() {
+            let edit = Button::new(self.i18n.t("panel.figure_rig.edit")).min_size(vec2(0.0, TOUCH));
+            if ui.add(edit).clicked() {
+                self.exits.push(FigureExit::RigStart(vec![f.node.id.clone()]));
+            }
+        }
         if on && free {
             self.motions_ui(ui, f);
         }
@@ -126,7 +151,7 @@ impl FigureCtx<'_> {
     fn name_ui(&mut self, ui: &mut Ui, key: (&str, &str), name: &str) -> Option<String> {
         let typing = self.state.name.as_ref().filter(|((f, m), _)| (f.as_str(), m.as_str()) == key);
         let mut text = typing.map_or_else(|| name.to_owned(), |n| n.1.clone());
-        let r = ui.add(TextEdit::singleline(&mut text).desired_width(150.0).min_size(vec2(0.0, TOUCH)));
+        let r = ui.add(TextEdit::singleline(&mut text).vertical_align(egui::Align::Center).desired_width(150.0).min_size(vec2(0.0, TOUCH)));
         if r.has_focus() {
             self.state.name = Some(((key.0.to_owned(), key.1.to_owned()), text));
             return None;

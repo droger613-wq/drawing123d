@@ -6,7 +6,7 @@ fn at(p: Vec3) -> Transform {
 
 /// 上臂直立 100 mm，前臂接在上面。
 fn arm() -> Rig {
-    let bone = |name: &str, parent, p| Bone { name: name.into(), parent, rest: at(p) };
+    let bone = |name: &str, parent, p| Bone { name: name.into(), parent, rest: at(p), ..Default::default() };
     Rig { id: "rig_1".into(), name: "手".into(), bones: vec![bone("上臂", None, [0.0; 3]), bone("前臂", Some(0), [0.0, 0.0, 100.0])], motions: vec![] }
 }
 
