@@ -2,9 +2,10 @@
 
 use crate::Doc;
 use crate::anim_export::Interactive;
+use crate::places::zones_setup;
 use geom::anim::timing::clip_duration;
 use geom::anim::{AnimClip, AnimScene, AnimTarget, LoopMode};
-use geom::interact::{CameraSetup, InteractNode, InteractSetup, Locals, PlayData, Track, clip_pose};
+use geom::interact::{CameraSetup, InteractNode, InteractSetup, Locals, Places, PlayData, Track, clip_pose};
 use logic_ast::{Block, Category, FieldKind, LoadError, References, Shape, Workspace};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -55,6 +56,8 @@ impl Doc {
             paths: nodes.iter().filter(on_path).map(|n| n.id.clone()).collect(),
             clips: self.anim_clips.iter().map(|c| c.id.clone()).collect(),
             shots: self.interact.camera.shots.iter().map(|s| s.id.clone()).collect(),
+            zones: self.interact.places.zones.iter().map(|z| z.id.clone()).collect(),
+            entries: self.destinations().into_iter().map(|d| d.0).collect(),
         }
     }
 
@@ -67,10 +70,12 @@ impl Doc {
     /// 執行積木要的資料：產生的程式、節點的範圍、動畫段落的長度。沒有積木時是 `None`。
     /// 試玩與匯出的 HTML 用同一份，格式見 `logic-run` 的 `runtime.js`。
     pub fn logic_setup(&self) -> Option<Value> {
-        if !self.has_logic() {
-            return None;
-        }
-        let ws = Workspace::from_json(&self.interact.logic).ok()?;
+        self.has_logic().then(|| self.play_setup())
+    }
+
+    /// 同 [`Doc::logic_setup`]，沒有積木也照樣給：從別的場景走進來時，節點仍然可以拖。
+    pub fn play_setup(&self) -> Value {
+        let ws = Workspace::from_json(&self.interact.logic).unwrap_or_default();
         let nodes: Map<String, Value> = self.interact.nodes.iter().map(|n| (n.id.clone(), node_setup(n))).collect();
         let clips: Map<String, Value> = self.anim_clips.iter().map(|c| (c.id.clone(), clip_setup(c))).collect();
         let mut out = json!({ "code": logic_ast::generate(&ws), "nodes": nodes, "clips": clips });
@@ -91,7 +96,13 @@ impl Doc {
         if let Some(pad) = pad_setup(&ws) {
             out["pad"] = pad;
         }
-        Some(out)
+        if let Some(zones) = zones_setup(&ws, &self.interact.places) {
+            out["zones"] = zones;
+        }
+        if !self.interact.places.own_vars.is_empty() {
+            out["own"] = json!(self.interact.places.own_vars);
+        }
+        out
     }
 
     /// 有沒有會用到物理的積木。
@@ -137,7 +148,7 @@ impl Doc {
         if logic.is_none() && !nodes && !content.physics && !opening {
             return None;
         }
-        let mut setup = InteractSetup { logic: String::new(), ..self.interact.clone() };
+        let mut setup = InteractSetup { logic: String::new(), places: Places::default(), ..self.interact.clone() };
         if logic.is_none() && !content.nodes {
             setup.nodes.clear();
         }

@@ -344,7 +344,15 @@ const sound = workspace(at(0, chain(
   block('d123_sound_stop', 's4', { WHAT: 'all' }),
 )));
 
-for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow, first, spawn, shoot, sound })) {
+const scene = workspace(at(0, chain(
+  block('d123_on_zone', 'e1', { OBJ: 's_me', WAY: 'in', ZONE: 'z_door', AGAIN: 'ignore' }),
+  block('d123_go_scene', 'g1', { ENTRY: 'scene_1/en_south' }, { SECS: n(0.5, 'n1') }),
+)), at(120, chain(
+  block('d123_on_zone', 'e2', { OBJ: 's_me', WAY: 'out', ZONE: 'z_door', AGAIN: 'restart' }),
+  block('d123_go_scene', 'g2', { ENTRY: 'main' }, { SECS: n(0, 'n2') }),
+)));
+
+for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow, first, spawn, shoot, sound, scene })) {
   writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
 }
 

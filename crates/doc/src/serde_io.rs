@@ -149,6 +149,9 @@ fn reserve_content(
     for n in &interact.nodes {
         reserve_id(&n.id);
     }
+    for id in interact.places.entries.iter().map(|e| &e.id).chain(interact.places.zones.iter().map(|z| &z.id)) {
+        reserve_id(id);
+    }
     for c in clips {
         reserve_id(&c.id);
         reserve_actions(&c.actions);
@@ -441,7 +444,7 @@ impl Doc {
         let custom_data = !used_materials.is_empty()
             || !used_textures.is_empty()
             || self.nodes_need_custom_material_format();
-        // 版本 17 才認得多個場景：0.51.2 讀到只剩正在編輯的場景、存回就遺失其他的。
+        // 版本 17 才認得多個場景與入口、觸發區：0.51.2 讀到只剩正在編輯的場景、存回就遺失其他的。
         // 版本 16 才認得錄下的鏡頭移動與傾斜：0.50.2 讀到會忽略、存回就遺失。
         // 版本 15 才認得鏡頭：0.45.0 讀到會忽略、存回就遺失。
         // 版本 14 才認得互動積木：0.42.0 讀到會忽略、存回就遺失。
@@ -457,7 +460,7 @@ impl Doc {
                 .any(|a| matches!(a.kind, geom::anim::ActionKind::Sampled { .. }))
         });
         let scenes = (!self.scenes.is_plain()).then(|| self.scenes.clone());
-        let version = if scenes.is_some() {
+        let version = if scenes.is_some() || !self.interact.places.is_empty() {
             17
         } else if self.interact.camera.has_motion() {
             16

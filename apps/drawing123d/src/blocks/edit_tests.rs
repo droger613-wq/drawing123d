@@ -26,7 +26,7 @@ fn add(ws: &mut Workspace, kind: &str, hints: &Hints, selected: Option<&str>) ->
 #[test]
 fn tapping_builds_a_script_with_things_filled_in() {
     let doc = doc_with_doors(2);
-    let look = Lookup::new(&doc, &doc.anim_scene_nodes());
+    let look = Lookup::new(&doc, &doc.anim_scene_nodes(), "場景 1");
     let door = doc.nodes[1].id().to_owned();
     let hints = Hints { look: &look, target: Some(&door), function: "函式", variable: "變數" };
     let mut ws = Workspace::default();
@@ -53,7 +53,7 @@ fn tapping_builds_a_script_with_things_filled_in() {
 #[test]
 fn nothing_is_guessed_when_there_are_several() {
     let doc = doc_with_doors(2);
-    let look = Lookup::new(&doc, &doc.anim_scene_nodes());
+    let look = Lookup::new(&doc, &doc.anim_scene_nodes(), "場景 1");
     let hints = Hints { look: &look, target: None, function: "函式", variable: "變數" };
     let mut ws = Workspace::default();
     let id = add(&mut ws, "d123_node_to", &hints, None);
@@ -72,7 +72,7 @@ fn typed_numbers_are_checked() {
 #[test]
 fn paste_brings_missing_variables_and_new_numbers() {
     let doc = doc_with_doors(0);
-    let look = Lookup::new(&doc, &doc.anim_scene_nodes());
+    let look = Lookup::new(&doc, &doc.anim_scene_nodes(), "場景 1");
     let hints = Hints { look: &look, target: None, function: "函式", variable: "變數" };
     let mut ws = Workspace::default();
     let id = add(&mut ws, "variables_set", &hints, None);

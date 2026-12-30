@@ -23,10 +23,14 @@ pub(crate) struct Lookup {
     pub(crate) nodes: Vec<NodeInfo>,
     clips: Vec<(String, String)>,
     shots: Vec<(String, String)>,
+    zones: Vec<(String, String)>,
+    /// 目的地（寫法, 名稱），照場景與入口的順序。
+    entries: Vec<(String, String)>,
 }
 
 impl Lookup {
-    pub(crate) fn new(doc: &Doc, scene: &AnimScene) -> Self {
+    /// `first` 是還沒取名的場景要顯示的名稱。
+    pub(crate) fn new(doc: &Doc, scene: &AnimScene, first: &str) -> Self {
         let refs = doc.logic_references();
         let nodes = doc.interact.nodes.iter().map(|n| NodeInfo {
             id: n.id.clone(),
@@ -40,6 +44,8 @@ impl Lookup {
             nodes: nodes.collect(),
             clips: doc.anim_clips.iter().map(|c| (c.id.clone(), c.name.clone())).collect(),
             shots: doc.interact.camera.shots.iter().map(|s| (s.id.clone(), s.name.clone())).collect(),
+            zones: doc.interact.places.zones.iter().map(|z| (z.id.clone(), z.name.clone())).collect(),
+            entries: destination_names(doc, first),
             refs,
         }
     }
@@ -54,6 +60,16 @@ impl Lookup {
         &self.shots
     }
 
+    /// 觸發區（編號, 名稱）。
+    pub(crate) fn zones(&self) -> &[(String, String)] {
+        &self.zones
+    }
+
+    /// 換場景可以去的地方（寫法, 名稱）。
+    pub(crate) fn entries(&self) -> &[(String, String)] {
+        &self.entries
+    }
+
     /// 匯出與匯入時對應物件用的名稱。
     pub(crate) fn names(&self) -> Names {
         Names {
@@ -61,12 +77,25 @@ impl Lookup {
             nodes: self.nodes.iter().map(|n| (n.id.clone(), n.name.clone())).collect(),
             clips: self.clips.iter().cloned().collect(),
             shots: self.shots.iter().cloned().collect(),
+            zones: self.zones.iter().cloned().collect(),
+            entries: self.entries.iter().cloned().collect(),
         }
     }
 
     pub(crate) fn node(&self, id: &str) -> Option<&NodeInfo> {
         self.nodes.iter().find(|n| n.id == id)
     }
+}
+
+/// 目的地的名稱：「場景」或「場景 → 入口」。
+pub(crate) fn destination_names(doc: &Doc, first: &str) -> Vec<(String, String)> {
+    let scene = |id: &str| doc.scenes().get(id).map(|s| s.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(first).to_owned();
+    let list = doc.destinations().into_iter();
+    list.map(|(key, view, entry)| match entry {
+        Some(e) => (key, format!("{} → {}", scene(view.id), e.name)),
+        None => (key, scene(view.id)),
+    })
+    .collect()
 }
 
 pub(crate) enum Token<'a> {
@@ -158,6 +187,8 @@ impl Words<'_> {
             FieldKind::Node | FieldKind::Path => named(self.look.node(value).map(|n| n.name.clone())),
             FieldKind::Clip => named(self.look.clips.iter().find(|c| c.0 == value).map(|c| c.1.clone())),
             FieldKind::Shot => named(self.look.shots.iter().find(|s| s.0 == value).map(|s| s.1.clone())),
+            FieldKind::Zone => named(self.look.zones.iter().find(|z| z.0 == value).map(|z| z.1.clone())),
+            FieldKind::Entry => named(self.look.entries.iter().find(|e| e.0 == value).map(|e| e.1.clone())),
             FieldKind::Variable => {
                 named(self.ws.variables.iter().find(|v| v.id == value).map(|v| v.name.clone()))
             }
@@ -190,6 +221,8 @@ impl Words<'_> {
             FieldKind::Path => self.nodes(|n| n.path),
             FieldKind::Clip => return self.look.clips.clone(),
             FieldKind::Shot => return self.look.shots.clone(),
+            FieldKind::Zone => return self.look.zones.clone(),
+            FieldKind::Entry => return self.look.entries.clone(),
             FieldKind::Variable => {
                 return self.ws.variables.iter().map(|v| (v.id.clone(), v.name.clone())).collect();
             }

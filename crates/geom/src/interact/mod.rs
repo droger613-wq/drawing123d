@@ -14,6 +14,7 @@ mod drag;
 mod export;
 mod follow;
 mod model;
+mod places;
 mod play_data;
 mod pose;
 mod surface;
@@ -32,6 +33,7 @@ pub use drag::{Grab, Ray, drag_to};
 pub use export::{object_id, viewer_setup};
 pub use follow::{Follow, FollowSide, step_back, stick_on_ground};
 pub use model::{AXES, Dof, InteractNode, InteractSetup, Preset, Values, is_rotation};
+pub use places::{Entry, Places, Zone, arrive};
 pub use play_data::{PlayData, PlayObject, clip_pose};
 pub use pose::{
     Locals, Shifts, draggable_node, evaluate, evaluate_shifted, evaluate_with, joint, joint_axis, node_base, node_base_with, node_frame, place,

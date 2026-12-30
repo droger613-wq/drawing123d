@@ -32,7 +32,7 @@ impl App {
         let read = if text.is_empty() { Ok(Workspace::default()) } else { Workspace::from_json(text) };
         let broken = read.is_err();
         let ws = read.unwrap_or_default();
-        let look = Lookup::new(doc, &scene);
+        let look = Lookup::new(doc, &scene, self.i18n.t("panel.scene.first"));
         let model = Rc::new(Model { issues: check(&ws, &look.refs), ws, look, broken });
         self.blocks.model = Some((self.doc_rev, model.clone()));
         model

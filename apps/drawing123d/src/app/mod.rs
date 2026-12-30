@@ -22,6 +22,7 @@ mod blocks_exchange;
 mod blocks_pad_ui;
 mod blocks_play;
 mod blocks_spawn;
+mod blocks_travel;
 mod blocks_ui;
 mod brush_tools;
 #[cfg(test)]
@@ -47,6 +48,7 @@ mod overlays;
 mod root_domains_ui;
 mod render;
 mod resize_commit;
+mod places_ui;
 mod scenes_ui;
 mod settings;
 mod skp_import;

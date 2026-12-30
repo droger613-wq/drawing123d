@@ -168,6 +168,8 @@ assert.deepEqual(driven.calls, [['cameraFollow', 's_ball', 'behind'], ['stickDri
 assert.deepEqual(play(read('first.js'), 'start').calls, [['firstPerson', 's_me', 1500]]);
 assert.ok(read('shoot.js').includes('run.shoot("s_ball", "s_me", 9000)'));
 assert.ok(read('spawn.js').includes('run.spawn("s_ball", "@this", 0, 0, 50)'));
+const left = play(read('scene.js'), 'zone');
+assert.deepEqual([left.options.zone, left.options.inside, left.calls], ['z_door', true, [['goScene', 'scene_1/en_south', 0.5]]]);
 const pressed = play(read('follow.js'), 'button');
 assert.deepEqual([pressed.options, pressed.calls], [{ block: 'e2', again: 'ignore', name: '跳' }, [['push', 's_ball', 'z', 500]]]);
 console.log('積木對照：全部通過');

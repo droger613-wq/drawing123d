@@ -399,6 +399,11 @@ impl Workspace {
         stack.and_then(|s| position(s.first())).unwrap_or_default()
     }
 
+    /// 這塊所在那一串的第一塊。
+    pub fn head_of(&self, id: &str) -> Option<&Block> {
+        self.stacks.iter().find(|s| s.iter().any(|b| holds(b, id)))?.first()
+    }
+
     pub fn add_variable(&mut self, name: &str) -> String {
         let taken = |id: &str| self.variables.iter().any(|v| v.id == id);
         let id = (1..).map(|n| format!("var{n}")).find(|id| !taken(id)).unwrap_or_default();

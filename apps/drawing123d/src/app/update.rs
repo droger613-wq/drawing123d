@@ -193,8 +193,10 @@ impl eframe::App for App {
             self.modeling_window_ui(&ctx);
             self.interact_window_ui(&ctx, stage);
             self.shots_window_ui(&ctx, stage);
+            self.places_window_ui(&ctx, stage);
             self.pad_overlay_ui(&ctx, stage);
             self.play_overlay_ui(&ctx, stage);
+            self.travel_curtain_ui(&ctx, stage);
             self.analysis_windows_ui(&ctx);
             self.anim_path_overlay_ui(&ctx, stage);
             self.overlays_ui(&ctx, stage);

@@ -17,6 +17,9 @@ pub struct References {
     pub paths: BTreeSet<String>,
     pub clips: BTreeSet<String>,
     pub shots: BTreeSet<String>,
+    pub zones: BTreeSet<String>,
+    /// 每個場景的編號與「場景編號/入口編號」。
+    pub entries: BTreeSet<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -205,6 +208,8 @@ impl Checker<'_> {
                 FieldKind::Target => (!REFS.contains(&text) && !self.refs.objects.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Clip => (!self.refs.clips.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Shot => (!self.refs.shots.contains(text)).then_some(IssueKind::Missing),
+                FieldKind::Zone => (!self.refs.zones.contains(text)).then_some(IssueKind::Missing),
+                FieldKind::Entry => (!self.refs.entries.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Path => (!self.refs.paths.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Variable => (!self.variables.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Node => match self.refs.nodes.get(text) {

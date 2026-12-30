@@ -228,6 +228,11 @@ pub enum Command {
     SetInteractCamera {
         setup: geom::interact::CameraSetup,
     },
+    /// 取代目前場景的入口與觸發區，單筆 Undo；`logic` 有值時連互動積木一起取代。
+    SetInteractPlaces {
+        places: geom::interact::Places,
+        logic: Option<String>,
+    },
     /// 把拖好的姿態寫回模型位置，節點記住新的值，單筆 Undo。
     ApplyInteractPose {
         values: geom::interact::Values,

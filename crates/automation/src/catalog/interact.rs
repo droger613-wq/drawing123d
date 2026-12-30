@@ -42,7 +42,7 @@ pub(super) const LOGIC_SET: OpDoc = OpDoc {
     name: "interact_logic_set",
     summary: "取代整份互動程式（Blockly 積木的 JSON）。積木有問題也會寫入，用 info 的 interact_logic 查 issues。在桌面、網頁版試玩，或匯出的 HTML、Bevy 專案裡執行。",
     params: &[
-        p("workspace", "object|string", true, "Blockly 工作區；積木接得長時改傳 JSON 文字，也收 Blockly 舊的 XML 文字。欄位 OBJ 填物件 id（組裝零件為 組裝id/零件id）、NODE 填節點 id、CLIP 填段落 id；{} 清空"),
+        p("workspace", "object|string", true, "Blockly 工作區；積木接得長時改傳 JSON 文字，也收 Blockly 舊的 XML 文字。欄位 OBJ 填物件 id（組裝零件為 組裝id/零件id）、NODE 填節點 id、CLIP 填段落 id、ZONE 填觸發區 id、ENTRY 填 場景id 或 場景id/入口id；{} 清空"),
     ],
     example: r##"{"op":"interact_logic_set","workspace":{"blocks":{"languageVersion":0,"blocks":[{"type":"d123_on_click","id":"a","fields":{"OBJ":"s_1","AGAIN":"ignore"},"next":{"block":{"type":"d123_set_color","id":"b","fields":{"OBJ":"s_1","COLOR":"#f5c518"}}}}]}}}"##,
 };
@@ -57,6 +57,29 @@ pub(super) const CAMERA_SET: OpDoc = OpDoc {
         p("lock_zoom", "bool", false, "true＝玩家不能縮放與平移").default("false"),
     ],
     example: r#"{"op":"interact_camera_set","shots":[{"name":"門口","pos":[0,-300,80],"target":[0,0,20]}],"start":"門口","lock_turn":true}"#,
+};
+
+pub(super) const PLACES_SET: OpDoc = OpDoc {
+    name: "interact_places_set",
+    summary: "取代目前場景的入口與觸發區。入口是從別的場景走過來時物件出現的地方；觸發區是物件走進或離開時會觸發積木的方塊範圍。同名的沿用原來的 id。在桌面、網頁版試玩時會真的換場景。全部省略就是清空。",
+    params: &[
+        p("entries", "object[]", false, "入口清單，每個有 name、at（物件底面中央放的位置，世界座標 mm），可加 turn（繞 Z 轉的度數，從模型裡的方向起算）、object（從這裡出現的物件，格式 {\"id\":…}；省略＝只換場景）與 id").default("[]"),
+        p("zones", "object[]", false, "觸發區清單，每個有 name、at（底面中央）、size（寬、深、高 mm），可加 turn 與 id").default("[]"),
+        p("own_vars", "string[]", false, "每次進這個場景都從 0 開始的變數（名稱或 id）；其他變數會帶到下一個場景的同名變數").default("[]"),
+    ],
+    example: r#"{"op":"interact_places_set","zones":[{"name":"門","at":[100,0,0],"size":[40,40,80]}]}"#,
+};
+
+pub(super) const ROUTE_ADD: OpDoc = OpDoc {
+    name: "interact_route_add",
+    summary: "加上換場景的積木：物件走進觸發區，或被點一下，就去另一個場景。同一個事件已經有換場景積木時改它的目的地。用 info 的 routes 查所有的路，scenes 的 reachable 查從開場走不走得到。",
+    params: &[
+        p("object", "object", true, "走進觸發區或被點的物件：{\"id\":…} 或 {\"assembly_id\":…,\"instance_id\":…}"),
+        p("zone", "string", false, "目前場景的觸發區名稱或 id；省略＝點物件就換"),
+        p("scene_id", "string", true, "要去的場景 id 或名稱"),
+        p("entry", "string", false, "那個場景的入口名稱或 id；省略＝照場景原來的樣子開始"),
+    ],
+    example: r#"{"op":"interact_route_add","object":{"id":"s_1"},"zone":"門","scene_id":"森林","entry":"南邊"}"#,
 };
 
 pub(super) const POSE_APPLY: OpDoc = OpDoc {

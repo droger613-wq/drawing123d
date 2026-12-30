@@ -147,6 +147,9 @@ impl ChromeCtx<'_> {
                     .when(!c.part_editing && !c.shared_hole_editing),
                 tool("scenes", "tool.interact_scenes.label", "tool.interact_scenes.tip", Act::InteractScenes)
                     .active(c.interact_scenes),
+                tool("places", "tool.interact_places.label", "tool.interact_places.tip", Act::InteractPlaces)
+                    .active(c.interact_places)
+                    .when(!c.part_editing && !c.shared_hole_editing),
             ],
         }
     }

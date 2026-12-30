@@ -37,7 +37,7 @@ pub(super) const CRATES: [Bundled; 5] = [
             "src/anim/scene.rs" "src/anim/sim_basis.rs" "src/anim/timing.rs" "src/anim/touch.rs"
             "src/anim/validate.rs"
             "src/interact/camera.rs" "src/interact/camera_path.rs" "src/interact/camera_rig.rs" "src/interact/drag.rs" "src/interact/export.rs" "src/interact/follow.rs"
-            "src/interact/mod.rs" "src/interact/model.rs" "src/interact/play_data.rs" "src/interact/pose.rs"
+            "src/interact/mod.rs" "src/interact/model.rs" "src/interact/places.rs" "src/interact/play_data.rs" "src/interact/pose.rs"
             "src/interact/surface.rs" "src/interact/track.rs" "src/interact/track_drag.rs"
             "src/interact/track_setup.rs"
             "src/b64.rs" "src/hash.rs" "src/prim.rs" "src/sketch/curve.rs" "src/sketch_entity.rs"
@@ -55,7 +55,7 @@ pub(super) const CRATES: [Bundled; 5] = [
         manifest: asset!("crates/play.toml"),
         files: files!("play":
             "src/camera.rs" "src/copies.rs" "src/lib.rs" "src/names.rs" "src/physics.rs" "src/physics_data.rs"
-            "src/player.rs" "src/spawn.rs"
+            "src/player.rs" "src/spawn.rs" "src/zones.rs"
         ),
     },
     Bundled {

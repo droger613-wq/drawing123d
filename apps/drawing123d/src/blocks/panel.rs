@@ -25,7 +25,7 @@ impl BlocksCtx<'_> {
         let (mut left, mut right) = (body.left(), body.right());
         self.state.palette = Rect::NOTHING;
         if self.state.show_palette {
-            left += if narrow { 196.0 } else { 250.0 };
+            left += if narrow { 222.0 } else { 250.0 };
             self.palette_ui(ui, Rect::from_min_max(body.min, pos2(left - 4.0, body.bottom())));
         }
         if self.state.show_side {
@@ -102,12 +102,12 @@ impl BlocksCtx<'_> {
             (false, false) => Some("panel.blocks.play_empty"),
             (false, true) => None,
         };
-        if self.core.lit.is_some() || self.state.prep.is_some() {
+        if self.core.lit.is_some() || self.state.preparing() {
             let stop = Button::new(RichText::new(self.tr("panel.blocks.stop")).strong());
             if ui.add(stop).on_hover_text(self.tr("panel.blocks.stop_tip")).clicked() {
                 self.exits.push(BlocksExit::Stop);
             }
-            if self.state.prep.is_some() {
+            if self.state.preparing() {
                 ui.label(RichText::new(self.tr("panel.blocks.preparing")).color(LIGHT_CAD.muted).size(12.0));
             }
         } else {

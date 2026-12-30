@@ -6,7 +6,7 @@ use eframe::egui::{self, Button, Rect, RichText, ScrollArea, Sense, Ui, UiBuilde
 use logic_ast::{Block, Category, Stack, Workspace, catalog, is_call};
 use ui_kit::LIGHT_CAD;
 
-const TABS: [(Category, &str); 12] = [
+const TABS: [(Category, &str); 13] = [
     (Category::Event, "panel.blocks.cat_event"),
     (Category::Action, "panel.blocks.cat_action"),
     (Category::Time, "panel.blocks.cat_time"),
@@ -18,6 +18,7 @@ const TABS: [(Category, &str); 12] = [
     (Category::Physics, "panel.blocks.cat_physics"),
     (Category::Camera, "panel.blocks.cat_camera"),
     (Category::Sound, "panel.blocks.cat_sound"),
+    (Category::Scene, "panel.blocks.cat_scene"),
     (Category::Function, "panel.blocks.cat_function"),
 ];
 const SCALE: f32 = 0.92;
@@ -30,7 +31,7 @@ impl BlocksCtx<'_> {
             ui.set_clip_rect(rect.intersect(ui.clip_rect()));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(2.0, 3.0);
-                // 手機上清單窄，一行要排得下六個，分類才只佔兩行
+                // 手機上清單窄，一行要排得下七個，分類才只佔兩行
                 ui.spacing_mut().button_padding.x = 1.0;
                 for (c, key) in TABS {
                     let on = self.state.category == c;

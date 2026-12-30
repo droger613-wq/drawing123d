@@ -99,6 +99,8 @@ pub(crate) enum Act {
     InteractCamera,
     /// 互動：開關場景分頁列
     InteractScenes,
+    /// 互動：開關「出入口」面板
+    InteractPlaces,
     /// 以下是建築CAD模式的入口。選取：結束進行中的工具，回到一般點選
     SelectTool,
     /// 只移動／只旋轉的把手（`ToggleGizmo` 是兩者合併）
@@ -146,6 +148,7 @@ impl Act {
                 | Act::Exploded
                 | Act::ObjectTree
                 | Act::InteractScenes
+                | Act::InteractPlaces
                 | Act::Animation
                 | Act::Help
                 | Act::SelectTool
@@ -172,6 +175,7 @@ impl Act {
                 | Act::InteractBlocks
                 | Act::InteractCamera
                 | Act::InteractScenes
+                | Act::InteractPlaces
                 | Act::Help
                 | Act::Undo
                 | Act::Redo
@@ -298,19 +302,28 @@ impl App {
         false
     }
 
-    /// 切換功能前的清理：取消擺放/待定位/安排狀態，收起物件樹面板。
-    fn act_prepare(&mut self, act: Act) {
+    /// 離開互動的節點、鏡頭與試玩。
+    fn act_leave_interact(&mut self, act: Act) {
         // 換到別的功能就結束互動的放置與預覽；面板開關、檢視類的動作不影響
         let camera = act == Act::InteractCamera;
         let interact = camera || matches!(act, Act::InteractNodes | Act::InteractTrack | Act::InteractBlocks);
         if !interact && (!act.keeps_dock() || act == Act::Animation) {
             self.interact_stop();
         }
+        // 這些要作用在使用者自己的文件上，不是試玩走進去的場景
+        if act.keeps_dock() && !matches!(act, Act::Nav(_) | Act::Help | Act::InteractBlocks | Act::InteractScenes | Act::ObjectTree) {
+            self.travel_stop();
+        }
         // 鏡頭面板開著時左鍵用來轉視角，要做別的就關掉；看視角和匯出不影響
         let looks = matches!(act, Act::Nav(_) | Act::SelectAll) || act.keeps_dock();
         if !camera && (!looks || interact || act == Act::Animation) {
             self.shots_close();
         }
+    }
+
+    /// 切換功能前的清理：取消擺放/待定位/安排狀態，收起物件樹面板。
+    fn act_prepare(&mut self, act: Act) {
+        self.act_leave_interact(act);
         if !matches!(
             act,
             Act::Prim(_)
@@ -567,6 +580,7 @@ impl App {
             Act::InteractBlocks => self.blocks_toggle(),
             Act::InteractCamera => self.shots_toggle(),
             Act::InteractScenes => self.scenes_toggle(),
+            Act::InteractPlaces => self.places_toggle(),
             Act::Export3mf => self.export_3mf(),
             Act::SelectAll => self.select_all(),
             Act::Help => self.chrome.help_open = !self.chrome.help_open,

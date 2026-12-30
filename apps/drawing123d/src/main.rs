@@ -42,6 +42,7 @@ mod pattern_ctrl;
 mod platform;
 mod project_files;
 mod resize_ctrl;
+mod scene_msg;
 mod section_sketch_ctrl;
 mod shared_holes;
 mod side_panels;

@@ -36,6 +36,7 @@ pub fn info_json(doc: &Doc, file: &str) -> Value {
         "units": "mm",
         "display_unit": doc.display_unit.code(),
         "scenes": crate::ops::scenes::scenes_json(doc),
+        "routes": crate::ops::places::routes_json(doc),
         "objects": doc.nodes.iter().map(|n| crate::ops::scenes::object_json(doc, n)).collect::<Vec<Value>>(),
         "counts": counts,
         "explode_percent": doc.explode_percent,
@@ -48,6 +49,7 @@ pub fn info_json(doc: &Doc, file: &str) -> Value {
         "interact_nodes": crate::ops::interact::nodes_json(doc),
         "interact_logic": crate::ops::logic::logic_json(doc),
         "interact_camera": crate::ops::camera::camera_json(doc),
+        "interact_places": crate::ops::places::places_json(doc),
     })
 }
 

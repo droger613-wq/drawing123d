@@ -18,6 +18,7 @@ pub enum Category {
     Physics,
     Camera,
     Sound,
+    Scene,
     Function,
     /// 不放進積木清單，例如佔位積木。
     Hidden,
@@ -62,6 +63,10 @@ pub enum FieldKind {
     Clip,
     /// 存下來的鏡頭。
     Shot,
+    /// 觸發區。
+    Zone,
+    /// 去哪個場景：`場景編號`，或 `場景編號/入口編號`。
+    Entry,
     Variable,
     Text,
     Number { min: Option<f64>, value: f64 },
@@ -222,6 +227,7 @@ fn read(v: &Value) -> BlockDef {
         Some("physics") => Category::Physics,
         Some("camera") => Category::Camera,
         Some("sound") => Category::Sound,
+        Some("scene") => Category::Scene,
         Some("function") => Category::Function,
         _ => Category::Hidden,
     };
@@ -258,6 +264,8 @@ fn field_kind(a: &Value) -> FieldKind {
         (_, Some("path")) => FieldKind::Path,
         (_, Some("clip")) => FieldKind::Clip,
         (_, Some("shot")) => FieldKind::Shot,
+        (_, Some("zone")) => FieldKind::Zone,
+        (_, Some("entry")) => FieldKind::Entry,
         (Some("field_variable"), _) => FieldKind::Variable,
         (Some("field_number"), _) => {
             FieldKind::Number { min: a["min"].as_f64(), value: a["value"].as_f64().unwrap_or(0.0) }

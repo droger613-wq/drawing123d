@@ -335,6 +335,7 @@ pub(crate) struct App {
     pub(crate) blocks: crate::blocks::BlocksState,
     /// 場景分頁列（見 app/scenes_ui.rs）。
     pub(super) scenes: super::scenes_ui::ScenesState,
+    pub(crate) places: crate::interact::places_panel::PlacesState,
     /// 自動更新（0.33.8，見 update.rs）。
     pub(super) update: update::UpdateState,
 }
@@ -412,6 +413,7 @@ impl App {
             shots: Default::default(),
             blocks: Default::default(),
             scenes: Default::default(),
+            places: Default::default(),
             update: update::UpdateState::default(),
         }
     }
@@ -780,6 +782,7 @@ impl App {
     /// 不進 Undo（開檔是換一份文件，不是編輯），歷程/選取/未存檔
     /// 旗標由呼叫端依情境處理。
     pub(crate) fn load_doc_data(&mut self, data: DocData) -> usize {
+        self.travel_stop();
         self.session.doc.load_data(data)
     }
 

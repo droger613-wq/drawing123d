@@ -59,6 +59,9 @@ impl Doc {
         for n in &mut self.interact.nodes {
             n.attach = n.attach.take().filter(alive);
         }
+        for e in &mut self.interact.places.entries {
+            e.object = e.object.take().filter(alive);
+        }
     }
 
     /// 草圖裡的一條線，加上端點相連的其他線；`entity` 省略時取第一條。

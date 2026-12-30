@@ -9,6 +9,9 @@ pub(crate) mod camera_panel;
 pub(crate) mod camera_rig;
 pub(crate) mod dot;
 mod panel;
+pub(crate) mod places_mark;
+pub(crate) mod places_panel;
+pub(crate) mod scene_map;
 mod track_panel;
 
 use crate::blocks::play::Play;

@@ -303,7 +303,7 @@ mod tests {
 
     fn lay(text: &str) -> Layout {
         let ws = Workspace::from_json(text).unwrap();
-        let look = Lookup::new(&doc::Doc::default(), &Default::default());
+        let look = Lookup::new(&doc::Doc::default(), &Default::default(), "");
         let i18n = I18n::new("zh-TW");
         let width = |t: &str| t.chars().count() as f32 * 12.0;
         Maker { words: Words { i18n: &i18n, look: &look, ws: &ws }, width: &width }.workspace(&ws)

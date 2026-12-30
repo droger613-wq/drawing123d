@@ -5,6 +5,7 @@ use super::state::App;
 use geom::geom_key;
 use logic_run::Spawn;
 use play::spawn::{Shape, Spawner};
+use play::zones::Seen;
 
 impl App {
     /// 做完這一幀的複製與刪除。
@@ -32,6 +33,20 @@ impl App {
             Some(Shape { target: leaf_target(&play.scene, flat.top_id, flat.id)?, rest: flat.world, bounds })
         };
         flats.iter().filter_map(shape).collect()
+    }
+
+    /// 誰剛進入或離開觸發區；下一幀交給積木。
+    pub(super) fn play_zones(&mut self) {
+        if self.interact.play().is_none_or(|play| play.zones.is_empty()) {
+            return;
+        }
+        let shapes = self.play_shapes();
+        let poses = self.anim.interact_pose.as_ref().map(|p| &*p.poses);
+        let Some(play) = self.interact.preview.as_mut().and_then(|p| p.play.as_mut()) else { return };
+        let shown = shapes.iter().filter(|s| !play.look.hidden.contains(s.target.leaf_id()));
+        let shapes = shown.filter_map(|s| s.bounds.map(|(lo, hi)| (&s.target, (lo.into(), hi.into())))).collect();
+        let events = play.zones.look(&Seen { scene: &play.scene, poses, copies: &play.copies, shapes });
+        play.events.extend(events);
     }
 
     /// 物理走完一步後，複製品跟到新的位置。

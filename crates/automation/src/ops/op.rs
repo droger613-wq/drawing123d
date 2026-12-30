@@ -478,6 +478,23 @@ pub enum Op {
         #[serde(default)]
         lock_zoom: bool,
     },
+    /// 取代目前場景的入口與觸發區；都不給就是清空。
+    InteractPlacesSet {
+        #[serde(default)]
+        entries: Vec<super::places::EntrySpec>,
+        #[serde(default)]
+        zones: Vec<super::places::ZoneSpec>,
+        /// 每次進場景都從 0 開始的變數。
+        #[serde(default)]
+        own_vars: Vec<String>,
+    },
+    /// 加上「走進觸發區（或被點一下）就換場景」的積木。
+    InteractRouteAdd {
+        object: anim::TargetSpec,
+        zone: Option<String>,
+        scene_id: String,
+        entry: Option<String>,
+    },
     /// 把物件移到節點自由度的指定值。
     InteractPoseApply { id: String, values: std::collections::BTreeMap<String, f64> },
     /// 新增場景並切過去，`created` 帶場景 id；給 `copy_id` 就複製那個場景。

@@ -45,6 +45,16 @@ pub(super) fn make(ws: &mut Workspace, kind: &str, hints: &Hints) -> Option<Bloc
                     b.set_text(&f.name, id);
                 }
             }
+            FieldKind::Zone => {
+                if let [(id, _)] = hints.look.zones() {
+                    b.set_text(&f.name, id);
+                }
+            }
+            FieldKind::Entry => {
+                if let [(id, _)] = hints.look.entries() {
+                    b.set_text(&f.name, id);
+                }
+            }
             FieldKind::Variable => {
                 let id = match ws.variables.first() {
                     Some(v) => v.id.clone(),
