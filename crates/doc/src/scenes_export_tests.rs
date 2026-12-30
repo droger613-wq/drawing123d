@@ -39,7 +39,7 @@ fn every_scene_with_a_model_goes_in_from_the_opening_one() {
     let forest_plan = &plan.scenes[1];
     assert_eq!((forest_plan.id.as_str(), forest_plan.doc.scenes().active()), (forest.as_str(), forest.as_str()));
     let node = |i: usize| forest_plan.entries[i]["node"].as_u64().map(|n| forest_plan.plan.nodes[n as usize].name.as_str());
-    assert_eq!((node(0), node(1), node(2)), (Some("主角"), None, Some("方塊")));
+    assert_eq!((node(0), node(1), node(2)), (Some("主角 1"), None, Some("方塊 1")));
     assert_eq!(forest_plan.entries[0]["at"], json!([1.0, 2.0, 3.0]));
     doc.set_start_scene(&forest).unwrap();
     assert_eq!(doc.scenes_export_plan(all(None), &BakeOpts::default()).unwrap().start, 1);
