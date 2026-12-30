@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.51.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.51.1）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -221,6 +221,14 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **推拉面（P）**：可直接拉草圖的封閉區域，畫完矩形不必先離開草圖。
 - **快捷鍵**：Space 選取、L 線、R 矩形、C 圓、A 弧、F 偏移、P 推拉、E 橡皮擦、M 移動、Q 旋轉、S 縮放、T 測量、B 顏料桶、O 環繞、H 平移、Z 縮放視角、Shift+Z 全部顯示。
 - **尚未完成**：建築CAD模式的第三階段還沒開始。
+
+## 0.51.1 錄好的鏡頭能在遊戲裡播放
+
+- **控制球改成立體箭頭**：六個直箭頭往左右、上下、前後移動，六個彎箭頭轉動（藍色左右、紅色上下、綠色讓畫面歪斜），中間的視角方塊照舊。
+- **第三人稱推著物件走**：前後左右、上升下降都是物件在動，鏡頭跟在後面；拉近拉遠用滾輪或兩指。錄製時物件的移動一起記，播放時跟著走。0.51.0 錄的第三人稱鏡頭要重錄才有這個效果。
+- **物件回原位**：把推走的物件放回去；換回全域或關掉面板也會回去，模型裡的位置不會變。
+- **開場鏡頭會播放錄製**：開場鏡頭有錄移動時，試看、程式試玩、匯出的 HTML 和 Bevy 專案一開始就播放。
+- **「播放鏡頭」積木**：在遊戲中途播一段錄好的鏡頭，播完才做下一塊。
 
 ## 0.51.0 鏡頭錄製與節點吸附
 

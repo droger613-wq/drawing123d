@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.51.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.51.1). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -221,6 +221,14 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Push/Pull (P)**: pull a closed sketch region directly, without leaving the sketch after drawing a rectangle.
 - **Shortcuts**: Space select, L line, R rectangle, C circle, A arc, F offset, P push/pull, E eraser, M move, Q rotate, S scale, T measure, B paint bucket, O orbit, H pan, Z zoom, Shift+Z zoom to fit.
 - **Not done yet**: stage three of Architectural CAD mode has not started.
+
+## 0.51.1 Recorded camera moves play in your game
+
+- **3D arrows on the camera control**: six straight arrows move left, right, up, down, forward and back; six curved arrows turn (blue goes around, red goes over or under, green leans the picture). The view cube in the middle works as before.
+- **Third person pushes the object**: the object itself moves and the camera follows behind; zoom with the wheel or two fingers. The recording includes the object’s moves. Third-person clips recorded in 0.51.0 need to be recorded again to get this.
+- **Put object back**: returns an object you pushed away; Free camera or closing the panel does too. Its place in the model never changes.
+- **The opening view plays its recording**: at the start of previews, program tryouts, exported HTML files and Bevy projects.
+- **Play camera move block**: plays a recorded clip mid-game and waits until it ends.
 
 ## 0.51.0 Camera recording and node snapping
 
