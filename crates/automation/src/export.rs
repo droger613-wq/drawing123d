@@ -65,6 +65,9 @@ impl Api {
         if (!a.clips.is_empty() || a.sequence) && !animated {
             return Err(ApiError::new(Code::Usage, "--clip／--sequence 只用於 GLB、HTML 或 Bevy 專案匯出"));
         }
+        if a.scenes.is_some() && !matches!(ext.as_str(), "html" | "htm") {
+            return Err(ApiError::new(Code::Usage, "--scenes 只用於 HTML 匯出"));
+        }
         if a.model_only && ext != "zip" {
             return Err(ApiError::new(Code::Usage, "--model-only 只用於 Bevy 專案（.zip）匯出"));
         }
@@ -334,7 +337,7 @@ impl Api {
         let bevy = ext == "zip";
         let lang = viewer_lang(a, html)?;
         let style = viewer_style(a, html && !bevy)?;
-        if crate::export_scenes::all_scenes(a, html && !bevy, doc)? {
+        if crate::export_scenes::all_scenes(a, ext, doc)? {
             return self.export_scenes(a, path, doc, lang, style);
         }
         let (with_clips, content) = html_content(a, html, doc)?;

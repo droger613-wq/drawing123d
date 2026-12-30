@@ -20,7 +20,7 @@ pub struct ScenesChoice<'a> {
 }
 
 /// 一個場景的規劃。
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ScenePlan {
     pub id: String,
     pub name: String,
@@ -31,7 +31,7 @@ pub struct ScenePlan {
     pub doc: Doc,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ScenesPlan {
     /// 依場景清單的順序。
     pub scenes: Vec<ScenePlan>,

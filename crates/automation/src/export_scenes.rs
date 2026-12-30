@@ -51,16 +51,15 @@ pub fn unnamed_scene(lang: ViewerLang) -> &'static str {
 }
 
 /// 這次匯出要不要放全部場景。
-pub(crate) fn all_scenes(a: &ExportArgs, html: bool, doc: &Doc) -> Result<bool, ApiError> {
+pub(crate) fn all_scenes(a: &ExportArgs, ext: &str, doc: &Doc) -> Result<bool, ApiError> {
     let usage = |text: &str| Err(ApiError::new(Code::Usage, text));
     let picked = !a.ids.is_empty() || a.clips.iter().any(|c| c != "all");
     match a.scenes.as_deref() {
-        Some(_) if !html => usage("--scenes 只用於 HTML 匯出"),
         Some("all") if picked => usage("--scenes all 會放進全部場景，不能再指定物件或段落"),
         Some("all") => Ok(true),
         Some("current") => Ok(false),
         Some(x) => Err(ApiError::new(Code::Usage, format!("不認得的場景「{x}」，可用：all、current"))),
-        None => Ok(html && !picked && doc.scenes().list().len() > 1),
+        None => Ok(matches!(ext, "html" | "htm") && !picked && doc.scenes().list().len() > 1),
     }
 }
 
