@@ -145,7 +145,7 @@ fn lines(doc: &Doc, i18n: &I18n, ids: &[&str], routes: &[Route]) -> Vec<Line> {
 
 fn draw_box(ui: &mut egui::Ui, p: &Spot, rect: Rect) -> egui::Response {
     let r = ui.interact(rect, ui.scope_id().with(&p.id), Sense::click());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &p.name));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &p.name));
     let painter = ui.painter();
     painter.rect_filled(rect, 6.0, if p.active { ACTIVE } else { Color32::WHITE });
     if p.reachable {
