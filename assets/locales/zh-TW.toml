@@ -2970,7 +2970,7 @@ export = "匯出 HTML…"
 export_tip = "存成一個 HTML 檔，用電腦或手機的瀏覽器打開就能拖動這些物件，不用網路"
 
 [panel.blocks]
-title = "互動程式"
+title = "互動積木"
 show_list = "積木"
 show_side = "說明與變數"
 issues = "{count} 個問題"

@@ -2970,7 +2970,7 @@ export = "Export HTML…"
 export_tip = "Save one HTML file; open it in a computer or phone browser to drag these objects, no internet needed"
 
 [panel.blocks]
-title = "Interactive program"
+title = "Interaction blocks"
 show_list = "Blocks"
 show_side = "Info & variables"
 issues = "{count} issues"
