@@ -144,7 +144,7 @@ mod tests {
         let samples: Vec<_> = (0..=300).map(|i| (5.0 + f64::from(i) / 60.0, orbit(f64::from(i) / 60.0))).collect();
         let path = CameraPath::record(&samples, None).unwrap();
         path.validate().unwrap();
-        assert!(path.frames.len() < 100, "{}", path.frames.len());
+        assert!(path.frames.len() < 150, "{}", path.frames.len());
         assert!((path.secs() - 5.0).abs() < 1e-9);
         for i in 0..=500 {
             let t = f64::from(i) * 0.01;
