@@ -2942,6 +2942,7 @@ back = "後"
 turns = "旋轉"
 
 [panel.interact_camera.turns]
+hint = "自由旋轉：按住中間的方塊拖曳就可以"
 around = "左右"
 around_tip = "輸入角度後按 Enter：0 是正前方，90 是右邊，-90 是左邊，180 是後面"
 over = "上下"

@@ -518,6 +518,7 @@ impl App {
                         }
                     }
                 });
+                ui.small(self.i18n.t("panel.interact_camera.turns.hint"));
             });
         });
         if let Some((which, deg)) = typed {

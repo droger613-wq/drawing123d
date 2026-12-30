@@ -2942,6 +2942,7 @@ back = "BACK"
 turns = "Turn"
 
 [panel.interact_camera.turns]
+hint = "To turn freely, hold and drag the cube in the middle"
 around = "Around"
 around_tip = "Type an angle and press Enter: 0 is the front, 90 the right, -90 the left, 180 the back"
 over = "Up"
