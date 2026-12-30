@@ -2,8 +2,9 @@
 
 use crate::{ApiError, Code};
 use doc::Doc;
-use geom::interact::{CameraSetup, CameraShot};
+use geom::interact::{CameraPath, CameraSetup, CameraShot};
 use serde::Deserialize;
+use serde_json::{Value, json};
 use session::Command;
 
 const DEFAULT_FOV: f64 = 35.0;
@@ -19,6 +20,11 @@ pub struct ShotSpec {
     /// 2D（正交投影，遠近一樣大）。
     #[serde(default)]
     pub flat: bool,
+    /// 左右傾斜（度），正的往右歪。
+    #[serde(default)]
+    pub roll: f64,
+    /// 錄下的移動；省略時，位置沒改的鏡頭沿用原來錄的。
+    pub path: Option<CameraPath>,
     /// 省略時沿用同名鏡頭的 id，沒有才新增。
     pub id: Option<String>,
 }
@@ -33,17 +39,19 @@ pub fn camera_set(
     let old = &doc.interact.camera.shots;
     let shots: Vec<CameraShot> = shots
         .iter()
-        .map(|s| CameraShot {
-            id: s
-                .id
-                .clone()
-                .or_else(|| old.iter().find(|o| o.name == s.name).map(|o| o.id.clone()))
-                .unwrap_or_else(|| doc::new_id("cam")),
-            name: s.name.clone(),
-            pos: s.pos,
-            target: s.target,
-            fov: s.fov.unwrap_or(DEFAULT_FOV),
-            flat: s.flat,
+        .map(|s| {
+            let was = old.iter().find(|o| s.id.as_ref().map_or(o.name == s.name, |id| o.id == *id));
+            let kept = was.filter(|o| (o.pos, o.target) == (s.pos, s.target)).and_then(|o| o.path.clone());
+            CameraShot {
+                id: s.id.clone().or_else(|| was.map(|o| o.id.clone())).unwrap_or_else(|| doc::new_id("cam")),
+                name: s.name.clone(),
+                pos: s.pos,
+                target: s.target,
+                fov: s.fov.unwrap_or(DEFAULT_FOV),
+                flat: s.flat,
+                roll: s.roll,
+                path: s.path.clone().or(kept),
+            }
         })
         .collect();
     let start = match start {
@@ -58,6 +66,16 @@ pub fn camera_set(
         ),
     };
     Ok(Command::SetInteractCamera { setup: CameraSetup { shots, start, lock_turn, lock_zoom } })
+}
+
+/// `info` 的鏡頭設定；錄下的移動只列長度與以誰為主，取樣太多不列。
+pub fn camera_json(doc: &Doc) -> Value {
+    let setup = &doc.interact.camera;
+    let mut out = serde_json::to_value(setup).unwrap_or(Value::Null);
+    for (i, path) in setup.shots.iter().enumerate().filter_map(|(i, s)| Some((i, s.path.as_ref()?))) {
+        out["shots"][i]["path"] = json!({ "secs": path.secs(), "samples": path.frames.len(), "about": path.about });
+    }
+    out
 }
 
 #[cfg(test)]
@@ -110,5 +128,37 @@ mod tests {
         let info = info_json(&saved.session.doc, "a.d123");
         assert_eq!(info["interact_camera"]["shots"][0]["fov"], json!(35.0));
         assert_eq!(info["interact_camera"]["shots"][0]["flat"], json!(true));
+    }
+
+    #[test]
+    fn 重設鏡頭時錄下的移動還在() {
+        let dir = crate::test_dir("camera-path");
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        api.create(&crate::args::NewArgs { file: "a.d123".into(), force: false }).unwrap();
+        let mut set = |shot: serde_json::Value| {
+            api.run(&crate::args::RunArgs {
+                file: "a.d123".into(),
+                ops: vec![json!({ "op": "interact_camera_set", "shots": [shot] })],
+                in_place: true,
+                ..Default::default()
+            })
+        };
+        let info = || {
+            let saved = crate::project::load(&Paths::rooted(&dir).unwrap(), "a.d123").unwrap();
+            info_json(&saved.session.doc, "a.d123")["interact_camera"]["shots"][0].clone()
+        };
+        let frames = json!([[0, 0, -300, 80, 0, 0, 20, 0], [2.5, 50, -300, 80, 0, 0, 20, 10]]);
+        let shot = |more: serde_json::Value| {
+            let mut s = json!({ "name": "門口", "pos": [0, -300, 80], "target": [0, 0, 20] });
+            s.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            s
+        };
+        set(shot(json!({ "path": { "frames": frames } }))).unwrap();
+        assert_eq!(info()["path"], json!({ "secs": 2.5, "samples": 2, "about": null }));
+        set(shot(json!({ "fov": 50, "roll": 5 }))).unwrap();
+        assert_eq!((info()["path"]["secs"].clone(), info()["roll"].clone()), (json!(2.5), json!(5.0)));
+        set(shot(json!({ "pos": [0, -200, 80] }))).unwrap();
+        assert!(info().get("path").is_none(), "換了起點就不沿用");
+        assert!(set(shot(json!({ "path": { "frames": [] } }))).is_err());
     }
 }

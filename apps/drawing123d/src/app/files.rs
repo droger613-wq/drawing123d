@@ -438,15 +438,9 @@ impl App {
         ) else {
             return;
         };
-        // 與 view_matrix 相同的相機座標：前向、右、上
+        // 與 view_matrix 相同的相機座標
         let (pos, target) = (self.camera.pos, self.camera.target);
-        let f = (target - pos).normalize_or(Vec3::Y);
-        let r = if f.z.abs() > 0.9999 {
-            Vec3::X
-        } else {
-            f.cross(Vec3::Z).normalize_or(Vec3::X)
-        };
-        let u = r.cross(f);
+        let (_, u, _) = self.camera.axes();
         let v = |p: Vec3| [f64::from(p.x), f64::from(p.y), f64::from(p.z)];
         let cam = (v(pos), v(target), v(u));
         self.worker.submit(WorkerTask::Export2dView {

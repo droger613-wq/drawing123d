@@ -25,6 +25,18 @@ use super::interact_ui::Cursor;
 use super::state::{App, PickFilter, SubSelection, HoverSub};
 use super::settings::{snap_labels};
 
+/// 視角方塊六個面的字，順序與 `viewport::VIEWCUBE_FACES` 的 index 相同。
+pub(super) fn cube_labels(i18n: &i18n::I18n) -> [&str; 6] {
+    [
+        i18n.t("panel.viewcube.right"),
+        i18n.t("panel.viewcube.left"),
+        i18n.t("panel.viewcube.back"),
+        i18n.t("panel.viewcube.front"),
+        i18n.t("panel.viewcube.top"),
+        i18n.t("panel.viewcube.bottom"),
+    ]
+}
+
 impl App {
     /// 中央視口：事件分派（點選/拖曳/快捷動作）都在這裡收尾，
     /// 回傳視口矩形與 gizmo 資訊給浮動面板定位，不要改成全域狀態。
@@ -110,16 +122,8 @@ impl App {
                 home_tip: self.i18n.t("tool.view_home.tip"),
                 snap_labels: snap_labels(&self.i18n),
                 cube_tip: self.i18n.t("tool.viewcube.tip"),
-                // 順序與 viewport::VIEWCUBE_FACES 的 index 相同
                 capture: self.chrome.take_shot_request(),
-                cube_labels: [
-                    self.i18n.t("panel.viewcube.right"),
-                    self.i18n.t("panel.viewcube.left"),
-                    self.i18n.t("panel.viewcube.back"),
-                    self.i18n.t("panel.viewcube.front"),
-                    self.i18n.t("panel.viewcube.top"),
-                    self.i18n.t("panel.viewcube.bottom"),
-                ],
+                cube_labels: cube_labels(&self.i18n),
             },
         );
         (events, gizmo_draw_info, base_center)

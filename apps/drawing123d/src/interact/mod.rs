@@ -4,7 +4,9 @@
 //! 才各送一筆 Command，所以取消不留痕、每步只佔一筆復原。
 //! 視口事件與出口由 `app/interact_ui.rs` 接上，計算在 `geom::interact`。
 
+pub(crate) mod camera_ball;
 pub(crate) mod camera_panel;
+pub(crate) mod camera_rig;
 pub(crate) mod dot;
 mod panel;
 mod track_panel;

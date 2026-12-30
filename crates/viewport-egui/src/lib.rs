@@ -665,49 +665,52 @@ fn handle_viewcube(
         let home_rect = Rect::from_min_size(Pos2::new(cube_rect.left() - 28.0, cube_rect.top() + 2.0), Vec2::splat(24.0));
 
         let home_resp = ui.interact(home_rect, ui.scope_id().with("viewcube_home"), Sense::click());
-        let cube_resp = ui.interact(cube_rect, ui.scope_id().with("viewcube_cube"), Sense::click_and_drag());
 
         if home_resp.clicked() {
             camera.animate_home(now_sec);
             ui.ctx().request_repaint();
         }
-        if cube_resp.dragged_by(PointerButton::Primary) {
-            let d = cube_resp.drag_delta();
-            camera.orbit(d.x * 1.4, d.y * 1.4);
-        }
-
-        let mut hover_quad = None;
-        let mut hover_face = None;
-        if let Some(p) = ui.input(|i| i.pointer.hover_pos())
-            && (cube_rect.contains(p) || home_rect.contains(p))
-        {
-            pointer_in_cube = true;
-            if cube_rect.contains(p)
-                && !cube_resp.dragged()
-                && let Some(hit) = pick_viewcube(camera, p.x - cube_rect.left(), p.y - cube_rect.top(), cube_size)
-            {
-                hover_quad = Some(hit.hovered_quad_2d);
-                hover_face = Some(hit.face_index);
-            }
-        }
-        if cube_resp.clicked_by(PointerButton::Primary)
-            && let Some(p) = cube_resp.interact_pointer_pos()
-            && let Some(hit) = pick_viewcube(camera, p.x - cube_rect.left(), p.y - cube_rect.top(), cube_size)
-        {
-            camera.animate_to_dir(hit.dir, now_sec, None);
-            ui.ctx().request_repaint();
+        if let Some(p) = ui.input(|i| i.pointer.hover_pos()) {
+            pointer_in_cube = cube_rect.contains(p) || home_rect.contains(p);
         }
         let home_hovered = home_resp.hovered();
         if home_hovered {
             home_resp.on_hover_text(params.home_tip);
-        } else if hover_face.is_some() {
-            cube_resp.clone().on_hover_text(params.cube_tip);
         }
-
         paint_home_button(ui.painter(), home_rect, home_hovered);
-        paint_viewcube(ui.painter(), cube_rect, camera, hover_quad, hover_face, &params.cube_labels);
+        viewcube(ui, camera, cube_rect, now_sec, params.cube_tip, &params.cube_labels);
     }
     pointer_in_cube
+}
+
+/// 視角方塊：拖曳轉動，點面、邊或角轉到那個方向。`rect` 要是正方形。
+pub fn viewcube(ui: &mut Ui, camera: &mut Camera, rect: Rect, now_sec: f64, tip: &str, labels: &[&str; 6]) {
+    let resp = ui.interact(rect, ui.scope_id().with("viewcube_cube"), Sense::click_and_drag());
+    if resp.dragged_by(PointerButton::Primary) {
+        let d = resp.drag_delta();
+        camera.orbit(d.x * 1.4, d.y * 1.4);
+    }
+    let pick = |camera: &Camera, p: Pos2| pick_viewcube(camera, p.x - rect.left(), p.y - rect.top(), rect.width());
+    let mut hover_quad = None;
+    let mut hover_face = None;
+    if let Some(p) = resp.hover_pos()
+        && !resp.dragged()
+        && let Some(hit) = pick(camera, p)
+    {
+        hover_quad = Some(hit.hovered_quad_2d);
+        hover_face = Some(hit.face_index);
+    }
+    if resp.clicked_by(PointerButton::Primary)
+        && let Some(p) = resp.interact_pointer_pos()
+        && let Some(hit) = pick(camera, p)
+    {
+        camera.animate_to_dir(hit.dir, now_sec, None);
+        ui.ctx().request_repaint();
+    }
+    if hover_face.is_some() {
+        resp.on_hover_text(tip);
+    }
+    paint_viewcube(ui.painter(), rect, camera, hover_quad, hover_face, labels);
 }
 
 fn paint_overlays(ui: &mut Ui, camera: &Camera, rect: Rect, params: &ViewportParams<'_>) {

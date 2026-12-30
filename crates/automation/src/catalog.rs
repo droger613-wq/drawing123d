@@ -1088,7 +1088,7 @@ pub const OPS: &[OpDoc] = &[
         name: "interact_camera_set",
         summary: "取代整份鏡頭設定：存下的視角、開場鏡頭、玩家能不能轉動或縮放。在桌面、網頁版試看，並用於匯出的 HTML 與 Bevy 專案。全部省略就是清空。",
         params: &[
-            p("shots", "object[]", false, "鏡頭清單，每個有 name、pos 與 target（世界座標 mm），可加 fov（畫面正中央正方形的視角，5～120 度，預設 35）、flat（true＝2D 正交投影，遠近一樣大）與 id").default("[]"),
+            p("shots", "object[]", false, "鏡頭清單，每個有 name、pos 與 target（世界座標 mm），可加 fov（畫面正中央正方形的視角，5～120 度，預設 35）、flat（true＝2D 正交投影，遠近一樣大）、roll（左右傾斜的度數，正的往右歪）、path（錄下的移動：{frames:[[秒, 鏡頭x,y,z, 看著x,y,z, 傾斜],…]}，從 0 秒開始，中間直線內插；省略時位置沒改的鏡頭沿用原來錄的）與 id").default("[]"),
             p("start", "string", false, "開場鏡頭的名稱或 id；省略＝打開時看全部物件"),
             p("lock_turn", "bool", false, "true＝玩家不能轉動視角").default("false"),
             p("lock_zoom", "bool", false, "true＝玩家不能縮放與平移").default("false"),

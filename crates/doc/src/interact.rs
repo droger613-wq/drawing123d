@@ -137,7 +137,7 @@ mod tests {
         let mut back = Doc::default();
         back.load_data(data);
         assert_eq!(back.interact, doc.interact);
-        let newer = json.replacen("\"version\":12", "\"version\":16", 1);
+        let newer = json.replacen("\"version\":12", "\"version\":17", 1);
         assert!(Doc::parse_project_json(&newer).is_err());
         doc.remove_interact_node("node_1");
         assert!(doc.to_project_json().unwrap().contains("\"version\":2"));
@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn cameras_are_saved_as_version_15_and_bad_ones_are_refused() {
         let mut doc = Doc::default();
-        let shot = |fov| CameraShot { id: "cam_1".into(), name: "開場".into(), pos: [0.0, -300.0, 80.0], target: [0.0; 3], fov, flat: fov == 36.0 };
+        let shot = |fov| CameraShot { id: "cam_1".into(), name: "開場".into(), pos: [0.0, -300.0, 80.0], target: [0.0; 3], fov, flat: fov == 36.0, roll: 0.0, path: None };
         let setup = |fov| CameraSetup { shots: vec![shot(fov)], start: Some("cam_1".into()), ..Default::default() };
         assert!(doc.set_interact_camera(setup(35.0)).unwrap());
         assert!(!doc.set_interact_camera(setup(35.0)).unwrap(), "沒有改變");
@@ -208,6 +208,14 @@ mod tests {
         assert!(json.contains("\"version\":15"), "{json}");
         assert_eq!(Doc::parse_project_json(&json).unwrap().interact, doc.interact);
         assert!(Doc::parse_project_json(&json.replace("\"start\":\"cam_1\"", "\"start\":\"x\"")).is_err());
+        // 錄下的移動：版本 16，舊版不會打開後存掉
+        let mut moving = setup(35.0);
+        let path = r#"{"about":{"object":"s_1","at":[1.0,2.0,3.0]},"frames":[[0.0,0.0,-300.0,80.0,0.0,0.0,0.0,0.0],[1.5,10.0,-300.0,80.0,0.0,0.0,0.0,12.0]]}"#;
+        moving.shots[0].path = Some(serde_json::from_str(path).unwrap());
+        doc.set_interact_camera(moving).unwrap();
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":16"), "{json}");
+        assert_eq!(Doc::parse_project_json(&json).unwrap().interact, doc.interact);
         doc.set_interact_camera(CameraSetup::default()).unwrap();
         assert!(!doc.to_project_json().unwrap().contains("camera"));
     }

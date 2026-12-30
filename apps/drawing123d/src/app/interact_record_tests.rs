@@ -1,0 +1,261 @@
+//! 錄製鏡頭的整套操作：真正按住控制球的箭頭，走每幀流程。
+
+use super::*;
+use crate::chrome::Act;
+use egui::{Event, Modifiers, PointerButton, Pos2, TouchPhase, Vec2};
+use egui_kittest::{Harness, kittest::Queryable};
+use geom::PrimKind;
+use std::time::Duration;
+
+const PC: Vec2 = vec2(1362.0, 872.0);
+const PHONE: Vec2 = vec2(390.0, 844.0);
+/// 控制球各部分的順序，見 `camera_ball::PARTS`。
+const RIGHT: usize = 0;
+const UP: usize = 2;
+const AHEAD: usize = 4;
+const TURN_RIGHT: usize = 6;
+const TILT_RIGHT: usize = 10;
+
+struct Ui {
+    h: Harness<'static, App>,
+}
+
+impl Ui {
+    fn new(size: Vec2) -> Self {
+        let mut frame = eframe::Frame::_new_kittest();
+        let h = Harness::builder()
+            .with_size(size)
+            .with_step_dt(1.0 / 30.0)
+            .with_context_setup(ui_kit::configure_style_and_fonts)
+            .with_accessibility_check(false)
+            .allow_missing_glyphs()
+            .build_ui_state(move |ui, app: &mut App| eframe::App::ui(app, ui, &mut frame), App::new());
+        let mut out = Self { h };
+        out.steps(3);
+        out.h.state_mut().exec(Command::AddPrim {
+            kind: PrimKind::Box,
+            params: Default::default(),
+            t: Default::default(),
+        });
+        for _ in 0..2000 {
+            if !out.app().collect_solid_pick_targets().is_empty() && out.app().camera.anim.is_none() {
+                break;
+            }
+            out.steps(1);
+        }
+        let ctx = out.h.ctx.clone();
+        out.h.state_mut().run_act(Act::InteractCamera, egui::Rect::NOTHING, &ctx);
+        out.steps(3);
+        assert!(out.app().shots.open && out.app().shots.rig.ball.size > 0.0);
+        out
+    }
+
+    fn app(&self) -> &App {
+        self.h.state()
+    }
+
+    fn steps(&mut self, n: usize) {
+        for _ in 0..n {
+            self.h.step();
+            std::thread::sleep(Duration::from_millis(3));
+        }
+    }
+
+    fn press(&mut self, label: &str) {
+        self.h.get_by_label(label).click();
+        self.steps(3);
+    }
+
+    /// 送進輸入，和 eframe 一樣先經過 `raw_input_hook`。
+    fn input(&mut self, events: Vec<Event>) {
+        let ctx = self.h.ctx.clone();
+        let mut raw = egui::RawInput { events, ..Default::default() };
+        self.h.state_mut().rig_input(&ctx, &mut raw);
+        for e in raw.events {
+            self.h.event(e);
+        }
+    }
+
+    fn mouse(&mut self, at: Pos2, pressed: bool) {
+        let button = Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        self.input(vec![Event::PointerMoved(at), button]);
+    }
+
+    fn at(&self, part: usize) -> Pos2 {
+        self.app().shots.rig.ball.part_at(part)
+    }
+
+    /// 按住一支箭頭幾幀，放開後等它停下來。
+    fn hold(&mut self, part: usize, frames: usize) {
+        let at = self.at(part);
+        self.mouse(at, true);
+        assert_ne!(self.app().shots.rig.ball.push(), RigPush::default(), "按到第 {part} 支");
+        self.steps(frames);
+        self.mouse(at, false);
+        self.steps(60);
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..200 {
+            if self.app().camera.anim.is_none() {
+                break;
+            }
+            self.steps(1);
+        }
+        self.steps(2);
+        assert!(self.app().camera.anim.is_none());
+    }
+
+    fn cam(&self) -> CameraAt {
+        self.app().rig_at()
+    }
+
+    fn shots(&self) -> &[CameraShot] {
+        &self.app().session.doc.interact.camera.shots
+    }
+}
+
+fn gap(a: [f64; 3], b: [f64; 3]) -> f64 {
+    len(sub(a, b))
+}
+
+#[test]
+fn holding_an_arrow_keeps_moving_and_letting_go_stops() {
+    let mut u = Ui::new(PC);
+    let from = u.cam();
+    u.hold(RIGHT, 10);
+    let short = gap(u.cam().pos, from.pos);
+    assert!(short > 5.0 && (gap(u.cam().pos, from.pos) - gap(u.cam().target, from.target)).abs() < 0.01, "平移：{short}");
+    let from = u.cam();
+    u.hold(RIGHT, 30);
+    assert!(gap(u.cam().pos, from.pos) > short * 1.8, "按越久走越遠");
+    let still = u.cam();
+    u.steps(20);
+    assert_eq!(u.cam(), still);
+    let from = u.cam();
+    u.hold(TURN_RIGHT, 20);
+    assert!(gap(u.cam().pos, from.pos) > 5.0 && gap(u.cam().target, from.target) < 0.01, "繞著中心轉");
+    u.hold(TILT_RIGHT, 20);
+    assert!(u.cam().roll > 5.0);
+    u.press("擺正");
+    assert_eq!(u.cam().roll, 0.0);
+    assert!(u.shots().is_empty(), "沒按錄製不會存");
+}
+
+#[test]
+fn a_recorded_move_is_saved_in_one_step_and_plays_back() {
+    let mut u = Ui::new(PC);
+    let undo = u.app().session.history.undo_len();
+    let start = u.cam();
+    u.press("從目前畫面開始錄製");
+    u.hold(AHEAD, 15);
+    u.hold(TILT_RIGHT, 15);
+    let end = u.cam();
+    u.press("停止錄製");
+    assert_eq!(u.app().session.history.undo_len(), undo + 1);
+    let shot = u.shots()[0].clone();
+    let path = shot.path.clone().unwrap();
+    assert!(path.secs() > 3.0 && path.about.is_none(), "{}", path.secs());
+    assert_eq!(u.app().session.doc.interact.camera.start.as_ref(), Some(&shot.id), "第一個就是開場");
+    assert!(gap(shot.pos, start.pos) < 0.01, "從按下錄製時的畫面開始");
+
+    u.press("播放");
+    assert!(gap(u.cam().pos, start.pos) < 1.0, "從起點播");
+    for _ in 0..600 {
+        if u.app().shots.rig.run.is_none() {
+            break;
+        }
+        u.steps(1);
+    }
+    assert!(u.app().shots.rig.run.is_none(), "播完自己停");
+    assert!(gap(u.cam().pos, end.pos) < 0.5 && (u.cam().roll - end.roll).abs() < 0.1);
+
+    // 重錄：取代同一段
+    u.press("重錄");
+    u.hold(UP, 10);
+    u.press("停止錄製");
+    assert_eq!(u.shots().len(), 1);
+    assert!(u.shots()[0].path.as_ref().unwrap().secs() < path.secs());
+    u.h.state_mut().shots_close();
+    u.steps(2);
+    assert_eq!(u.cam().roll, 0.0, "關掉面板後不留傾斜");
+}
+
+#[test]
+fn a_saved_view_can_be_the_starting_point() {
+    let mut u = Ui::new(PC);
+    u.press("把目前畫面存成鏡頭");
+    let start = u.cam();
+    u.hold(RIGHT, 20);
+    u.press("從這裡錄製");
+    assert!(gap(u.app().shots.rig.run.as_ref().map_or([0.0; 3], first_sample), start.pos) < 0.01, "回到存下的畫面");
+    u.hold(UP, 10);
+    u.h.key_press(Key::Escape);
+    u.steps(3);
+    assert_eq!(u.shots().len(), 1);
+    assert!(u.shots()[0].path.is_some(), "Esc 也會存");
+}
+
+fn first_sample(run: &Run) -> [f64; 3] {
+    match run {
+        Run::Record { samples, .. } => samples[0].1.pos,
+        Run::Play { .. } => panic!("應該在錄製"),
+    }
+}
+
+#[test]
+fn an_object_can_be_the_subject_in_third_and_first_person() {
+    let mut u = Ui::new(PC);
+    let target = rig_subjects(&u.h.state_mut().interact_scene())[0].1.clone();
+    let ctx = u.h.ctx.clone();
+    u.h.state_mut().rig_choose(&ctx, Some((target.clone(), false)));
+    u.settle();
+    let center = u.app().shots.rig.about.as_ref().unwrap().size.center;
+    assert!(gap(u.cam().target, center) < 0.01);
+    let from = u.cam();
+    u.hold(RIGHT, 20);
+    assert!(gap(u.cam().target, center) < 0.01 && gap(u.cam().pos, from.pos) > 5.0, "繞著物件");
+    u.hold(AHEAD, 200);
+    let radius = u.app().shots.rig.about.as_ref().unwrap().size.radius;
+    assert!(gap(u.cam().pos, center) > radius, "不會鑽進物件");
+    assert_eq!(u.app().build_render_instances().len(), 1);
+
+    u.press("第一人稱");
+    u.settle();
+    let eye = u.cam().pos;
+    assert!((eye[0] - center[0]).hypot(eye[1] - center[1]) < 0.01 && eye[2] > center[2]);
+    assert!(u.app().build_render_instances().is_empty(), "自己不畫");
+    u.press("從目前畫面開始錄製");
+    u.hold(TURN_RIGHT, 15);
+    assert!(gap(u.cam().pos, eye) < 0.01, "原地轉頭");
+    u.hold(AHEAD, 15);
+    assert!(gap(u.cam().pos, eye) > 1.0);
+    u.press("停止錄製");
+    let shot = u.shots()[0].clone();
+    let about = shot.path.unwrap().about.unwrap();
+    assert_eq!((about.object, about.first), (object_id(&target), true));
+    assert!((shot.fov - play::camera::EYE_FOV).abs() < 0.01);
+
+    u.h.state_mut().rig_choose(&ctx, None);
+    u.steps(2);
+    assert_eq!(u.app().build_render_instances().len(), 1, "回到全域就看得到");
+}
+
+#[test]
+fn on_a_phone_two_fingers_push_two_arrows_beside_the_frame() {
+    let mut u = Ui::new(PHONE);
+    u.press("從目前畫面開始錄製");
+    let stage = u.app().chrome.last_stage.unwrap();
+    assert!(stage.contains_rect(u.app().shots.rig.ball.rect()), "整個控制球都在畫面裡");
+    let touch = |id, phase, pos| Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(id), phase, pos, force: None };
+    let (right, ahead) = (u.at(RIGHT), u.at(AHEAD));
+    u.input(vec![touch(1, TouchPhase::Start, right), touch(2, TouchPhase::Start, ahead)]);
+    assert_eq!(u.app().shots.rig.ball.push(), RigPush { right: 1.0, ahead: 1.0, ..Default::default() });
+    let from = u.cam();
+    u.steps(15);
+    assert!(gap(u.cam().pos, from.pos) > 5.0);
+    u.input(vec![touch(1, TouchPhase::End, right), touch(2, TouchPhase::End, ahead)]);
+    u.steps(60);
+    u.press("停止錄製");
+    assert!(u.shots()[0].path.is_some());
+}

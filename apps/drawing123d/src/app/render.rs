@@ -26,6 +26,9 @@ impl App {
             .then(|| crate::anim::role_ui::role_map(&self.session.doc));
         for flat in crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
         {
+            if self.rig_hides(flat.id) {
+                continue;
+            }
             let start = instances.len();
             self.render_flat_instances(
                 &flat,
