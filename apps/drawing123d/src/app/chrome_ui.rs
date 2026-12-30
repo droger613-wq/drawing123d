@@ -29,7 +29,8 @@ impl App {
         let anim_locked = self.anim_locks_modeling();
         let mut exits: Vec<ChromeExit> = Vec::new();
         let result = {
-            let mut ctx = ChromeCtx {
+            let interact_scenes = self.scenes_shown();
+        let mut ctx = ChromeCtx {
                 state: &mut self.chrome,
                 core: ChromeCore {
                     doc: &self.session.doc,
@@ -101,7 +102,7 @@ impl App {
                     interact_track: self.interact.draft.as_ref().is_some_and(|d| d.along.is_some()),
                     interact_blocks: self.blocks.open,
                     interact_camera: self.shots.open,
-                    interact_scenes: self.scenes_shown(),
+                    interact_scenes,
                     anim_locked,
                     display_mode: self.view.display_mode,
                     render_exposure: self.view.render_exposure,
