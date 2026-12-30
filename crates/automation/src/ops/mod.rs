@@ -14,6 +14,7 @@ pub mod extra;
 pub mod feature;
 pub mod freeform;
 pub mod guide;
+pub mod guide_sound;
 pub mod holes;
 pub mod import;
 pub mod interact;
