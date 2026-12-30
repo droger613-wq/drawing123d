@@ -99,6 +99,8 @@ impl Rig {
             up: step(m.up, want.up),
             ahead: step(m.ahead, want.ahead),
             roll: step(m.roll, want.roll),
+            turn: step(m.turn, want.turn),
+            tilt: step(m.tilt, want.tilt),
         };
         (self.moving != RigPush::default()).then_some(self.moving)
     }

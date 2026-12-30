@@ -319,7 +319,7 @@ Setting a node never moves the model.
   (`colour_picker` with `COLOUR: "#rrggbb"`, `colour_rgb`, `colour_blend`,
   `colour_random`) or a variable holding a color.
   Camera blocks: `d123_camera_to` (`SHOT` = a camera view id, input `SECS`),
-  `d123_camera_play` (`SHOT`; plays that view's recorded `path`),
+  `d123_camera_play` (`SHOT`; plays that view's recorded `path`; when it was recorded around an object, that object moves along),
   `d123_camera_look` (`OBJ`, `SECS`), `d123_camera_zoom` (inputs `SCALE`,
   where 2 is twice as big and 0.5 half, and `SECS`) and `d123_camera_player`
   (`ALLOW: on|off`, `WHAT: turn|zoom`). Moves wait until they finish.

@@ -119,8 +119,8 @@ impl App {
             let held = to;
             to = rig_step(&held, &push, self.rig_view(), dt);
             if let Some(a) = &mut self.shots.rig.about {
-                // 物件和鏡頭一起走
-                let by = sub(to.pos, held.pos);
+                // 物件和鏡頭一起走；繞著轉不算
+                let by = if a.first { sub(to.pos, held.pos) } else { sub(to.target, held.target) };
                 (a.moved, a.eye) = (add(a.moved, by), add(a.eye, by));
             }
         }
@@ -447,7 +447,7 @@ impl App {
         let pad = &mut self.shots.rig.pad;
         (pad.center, pad.size) = corner(stage, narrow, panel);
         let pad = &self.shots.rig.pad;
-        let names = ["right", "left", "up", "down", "ahead", "back", "roll_left", "roll_right"].map(|n| format!("panel.interact_camera.pad.{n}"));
+        let names = ["right", "left", "up", "down", "ahead", "back"].map(|n| format!("panel.interact_camera.pad.{n}"));
         let names = names.each_ref().map(|key| self.i18n.t(key));
         let labels = super::viewport_panel::cube_labels(&self.i18n);
         let tip = self.i18n.t("tool.viewcube.tip");

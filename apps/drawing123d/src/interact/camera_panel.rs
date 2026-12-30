@@ -243,8 +243,6 @@ impl ShotsCtx<'_> {
                 self.exits.push(ShotsExit::Home);
             }
         });
-        ui.add_enabled(free, egui::Checkbox::new(&mut self.state.rig.pad.roll, self.i18n.t("panel.interact_camera.roll")))
-            .on_hover_text(self.i18n.t("panel.interact_camera.roll_tip"));
         self.flat_ui(ui, free && !self.state.rig.first());
     }
 
