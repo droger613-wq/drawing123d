@@ -112,6 +112,89 @@ impl Role {
     }
 }
 
+/// 大人的肩膀在身高的幾成。
+const SHOULDER: f64 = 0.81;
+
+/// 外框：左右前後的中間、腳底，以及大小。
+struct Frame {
+    mid: DVec3,
+    floor: f64,
+    tall: f64,
+    half: f64,
+    deep: f64,
+}
+
+/// 指尖離中線多遠、前後與高度（mm）。
+struct Tip {
+    out: f64,
+    y: f64,
+    z: f64,
+}
+
+impl Frame {
+    fn new(lo: DVec3, hi: DVec3) -> Self {
+        let size = (hi - lo).max(DVec3::splat(1.0));
+        Self { mid: (lo + hi) * 0.5, floor: lo.z, tall: size.z, half: size.x * 0.5, deep: size.y }
+    }
+
+    /// 肩膀離中線多遠。
+    fn shoulder(&self) -> f64 {
+        (self.tall * 0.11).min(self.half * 0.6)
+    }
+
+    /// 肩膀在 `shoulder`（身高的幾成）、手臂和大人一樣長時，指尖在哪裡。
+    fn hand(&self, shoulder: f64) -> Tip {
+        let arm = self.tall * 0.42;
+        let reach = (self.half * 0.96 - self.shoulder()).clamp(0.0, arm);
+        let z = self.floor + shoulder * self.tall - (arm * arm - reach * reach).sqrt();
+        Tip { out: self.shoulder() + reach, y: self.mid.y, z }
+    }
+
+    /// 手張開時最外側的點是指尖，往裡一點的點看得出手臂多斜；看不出來是 `None`。
+    fn arms(&self, points: &[DVec3]) -> Option<(f64, Tip)> {
+        if self.half < self.tall * 0.25 {
+            return None;
+        }
+        let out = |p: &DVec3| (p.x - self.mid.x).abs() / self.half;
+        let mean = |keep: &dyn Fn(&DVec3) -> bool| {
+            let (n, sum) = points.iter().filter(|p| keep(p)).fold((0.0, DVec3::ZERO), |(n, s), p| (n + 1.0, s + *p));
+            (n > 0.0).then(|| sum / n)
+        };
+        let tip = mean(&|p| out(p) > 0.94)?;
+        let near = mean(&|p| (0.72..0.84).contains(&out(p)) && (p.z - tip.z).abs() < self.tall * 0.1);
+        let up = near.map_or(0.0, |p| (p.z - tip.z) / (self.half * 0.19)).clamp(0.0, 1.5);
+        let far = self.half * 0.97;
+        let shoulder = (tip.z + up * (far - self.shoulder()) - self.floor) / self.tall;
+        (0.3..0.9).contains(&shoulder).then_some((shoulder, Tip { out: far, y: tip.y, z: tip.z }))
+    }
+
+    /// 肩膀以下照大人的比例縮放。
+    fn body(&self, shoulder: f64, tip: Tip) -> Body {
+        let low = shoulder / SHOULDER;
+        let at = |x: f64, y: f64, z: f64| DVec3::new(self.mid.x + x, self.mid.y + y, self.floor + z * self.tall);
+        let hip = (self.tall * 0.055).min(self.half * 0.4);
+        let toe = (self.deep * 0.45).min(self.tall * 0.12);
+        let mut points = [DVec3::ZERO; POINTS];
+        points[0] = at(0.0, 0.0, 0.53 * low);
+        points[1] = at(0.0, 0.0, 0.63 * low);
+        points[2] = at(0.0, 0.0, 0.85 * low);
+        points[HEAD_TOP] = at(0.0, 0.0, 1.0);
+        for (k, side) in [1.0, -1.0].into_iter().enumerate() {
+            let from = at(side * self.shoulder(), 0.0, shoulder);
+            let to = DVec3::new(self.mid.x + side * tip.out, tip.y, tip.z);
+            for (n, f) in [0.0, 0.42, 0.8].into_iter().enumerate() {
+                points[3 + k * 3 + n] = from.lerp(to, f);
+            }
+            points[HEAD_TOP + 1 + k] = to;
+            points[9 + k * 3] = at(side * hip, 0.0, 0.5 * low);
+            points[10 + k * 3] = at(side * hip, 0.0, 0.27 * low);
+            points[11 + k * 3] = at(side * hip, 0.0, 0.05 * low);
+            points[HEAD_TOP + 3 + k] = at(side * hip, -toe, 0.02 * low);
+        }
+        Body { points: points.map(|p| p.to_array()) }
+    }
+}
+
 /// 一個人形的全部關節點（群組座標，mm）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Body {
@@ -119,37 +202,21 @@ pub struct Body {
 }
 
 impl Body {
-    /// 從外框猜一個站著的人；手臂照外框的寬度張開。
+    /// 只知道外框時猜一個大人比例、站著的人；手臂照外框的寬度張開。
     pub fn guess(lo: Vec3, hi: Vec3) -> Self {
-        let (lo, hi) = (DVec3::from(lo), DVec3::from(hi));
-        let size = (hi - lo).max(DVec3::splat(1.0));
-        let (mid, tall) = ((lo + hi) * 0.5, size.z);
-        let half = size.x * 0.5;
-        let at = |x: f64, y: f64, z: f64| DVec3::new(mid.x + x, mid.y + y, lo.z + z * tall);
-        let shoulder = (tall * 0.11).min(half * 0.6);
-        let hip = (tall * 0.055).min(half * 0.4);
-        let arm = tall * 0.42;
-        let reach = (half * 0.96 - shoulder).clamp(0.0, arm);
-        let drop = (arm * arm - reach * reach).sqrt() / tall;
-        // 手臂上的一點：0 是肩膀、1 是指尖
-        let along = |side: f64, f: f64| at(side * (shoulder + reach * f), 0.0, 0.81 - drop * f);
-        let toe = (size.y * 0.45).min(tall * 0.12);
-        let mut points = [DVec3::ZERO; POINTS];
-        points[0] = at(0.0, 0.0, 0.53);
-        points[1] = at(0.0, 0.0, 0.63);
-        points[2] = at(0.0, 0.0, 0.85);
-        points[HEAD_TOP] = at(0.0, 0.0, 1.0);
-        for (k, side) in [1.0, -1.0].into_iter().enumerate() {
-            for (n, f) in [0.0, 0.42, 0.8].into_iter().enumerate() {
-                points[3 + k * 3 + n] = along(side, f);
-            }
-            points[HEAD_TOP + 1 + k] = along(side, 1.0);
-            points[9 + k * 3] = at(side * hip, 0.0, 0.5);
-            points[10 + k * 3] = at(side * hip, 0.0, 0.27);
-            points[11 + k * 3] = at(side * hip, 0.0, 0.05);
-            points[HEAD_TOP + 3 + k] = at(side * hip, -toe, 0.02);
+        let frame = Frame::new(lo.into(), hi.into());
+        frame.body(SHOULDER, frame.hand(SHOULDER))
+    }
+
+    /// 從模型的點猜：手張開的人看手在多高、手臂多斜，推出肩膀，大頭矮身的人也對得上。
+    pub fn fit(points: &[DVec3]) -> Self {
+        let grow = |(lo, hi): (DVec3, DVec3), p: &DVec3| (lo.min(*p), hi.max(*p));
+        let (lo, hi) = points.iter().fold((DVec3::INFINITY, DVec3::NEG_INFINITY), grow);
+        if points.is_empty() {
+            return Self::guess([0.0; 3], [0.0; 3]);
         }
-        Self { points: points.map(|p| p.to_array()) }
+        let frame = Frame::new(lo, hi);
+        frame.arms(points).map_or_else(|| Self::guess(lo.to_array(), hi.to_array()), |(shoulder, tip)| frame.body(shoulder, tip))
     }
 
     /// 從 [`Body::rig`] 做的骨架讀回關節點；其他骨架是 `None`。

@@ -31,30 +31,32 @@ impl App {
         if ids.iter().all(bare) { ids.clone() } else { Vec::new() }
     }
 
-    /// 選取的物件裡每個實體的外框。
-    fn figure_parts(&self, ids: &[String], place: DMat4) -> Vec<Part> {
+    /// 選取的物件裡每個實體的外框，以及全部的點。
+    fn figure_parts(&self, ids: &[String], place: DMat4) -> (Vec<Part>, Vec<DVec3>) {
+        let mut points = Vec::new();
         let back = place.inverse();
         let targets = self.collect_solid_pick_targets();
         let mine = targets.iter().filter(|t| ids.iter().any(|id| id == t.top_id));
-        let one = |t: &SolidPickTarget<'_>| {
-            let (b, to) = (&t.mesh.bbox, back * t.model.as_dmat4());
-            let corner = |i: usize| DVec3::from_array(std::array::from_fn(|k| if i >> k & 1 == 0 { b.min[k] } else { b.max[k] }));
-            let corners = (0..8).map(|i| to.transform_point3(corner(i)));
-            let (lo, hi) = corners.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(lo, hi), p| (lo.min(p), hi.max(p)));
+        let mut one = |t: &SolidPickTarget<'_>| {
+            let to = back * t.model.as_dmat4();
+            let from = points.len();
+            points.extend(t.mesh.positions.chunks_exact(3).map(|p| to.transform_point3(DVec3::new(p[0].into(), p[1].into(), p[2].into()))));
+            let (lo, hi) = points[from..].iter().fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
             let name = self.session.doc.find(t.solid_id).map_or("", SceneNode::name).to_owned();
             Part { id: t.solid_id.to_owned(), name, lo, hi }
         };
-        mine.map(one).collect()
+        let parts = mine.map(one).collect();
+        (parts, points)
     }
 
     /// 替 `ids` 裝骨架；已經裝過就從原來的關節開始調。
     pub(super) fn figure_rig_start(&mut self, ids: Vec<String>) {
-        let parts = self.figure_place(&ids).map(|place| self.figure_parts(&ids, place)).unwrap_or_default();
+        let (parts, points) = self.figure_place(&ids).map(|place| self.figure_parts(&ids, place)).unwrap_or_default();
         if parts.is_empty() {
             self.set_err(self.tr("err.core_session.figure_empty").to_owned());
             return;
         }
-        let mut draft = RigDraft::new(ids, self.tr("panel.figure.title").to_owned(), parts);
+        let mut draft = RigDraft::new(ids, self.tr("panel.figure.title").to_owned(), parts, &points);
         let figures = self.session.doc.figures();
         if let Some(f) = figures.iter().find(|f| draft.ids.contains(&f.node.id)) {
             draft.body = Body::of(f.rig).unwrap_or(draft.body);
