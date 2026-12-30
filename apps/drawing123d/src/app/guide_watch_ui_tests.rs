@@ -5,7 +5,7 @@ use eframe::egui::vec2;
 use egui_kittest::{Harness, kittest::Queryable};
 use geom::PrimKind;
 use geom::anim::AnimTarget;
-use geom::guide::Guide;
+use geom::guide::{Choice, Guide, Next};
 use geom::interact::CameraShot;
 
 type Bench = Harness<'static, App>;
@@ -144,4 +144,53 @@ fn a_phone_fits_the_caption_and_buttons() {
         let r = h.get_by_label(label).rect();
         assert!(r.left() >= 0.0 && r.right() <= 400.0 && r.height() >= 40.0, "{label}：{r:?}");
     }
+}
+
+#[test]
+fn a_choice_branches_and_back_follows_the_way_taken() {
+    let (mut h, first, kitchen) = bench(400.0);
+    let mut guide = h.state().session.doc.guide.clone();
+    let go = |text: &str, en: &str, to: Option<&str>| Choice { text: text.into(), text_en: en.into(), to: to.map(str::to_owned) };
+    guide.steps[0].next = Next::Choice(vec![go("去廚房", "Kitchen", Some("c")), go("看完了", "Done", None)]);
+    h.state_mut().exec(Command::SetGuide { guide });
+    h.state_mut().watch_start();
+    until(&mut h, "第一步", arrived(50.0));
+    assert!(h.query_by_label("下一步").is_none(), "有選項時不給下一步");
+    h.key_press(Key::ArrowRight);
+    settle(&mut h);
+    assert_eq!(h.state().guide.watch.as_ref().unwrap().at, "a");
+    press(&mut h, "English");
+    assert!(h.query_by_label("Kitchen").is_some_and(|b| b.rect().right() <= 400.0) && h.query_by_label("Auto play").is_some());
+    press(&mut h, "中文");
+    press(&mut h, "去廚房");
+    until(&mut h, "廚房", arrived(70.0));
+    assert_eq!(active(&h), kitchen);
+    press(&mut h, "上一步");
+    until(&mut h, "回到選項", arrived(50.0));
+    assert_eq!(active(&h), first, "退回選的那一步，不是清單的前一步");
+    press(&mut h, "看完了");
+    assert!(!h.state().watching());
+}
+
+#[test]
+fn tapping_the_highlighted_part_goes_on() {
+    let (mut h, ..) = bench(1362.0);
+    let mut guide = h.state().session.doc.guide.clone();
+    guide.steps[0].next = Next::Mark;
+    h.state_mut().exec(Command::SetGuide { guide });
+    h.state_mut().watch_start();
+    until(&mut h, "第一步", arrived(50.0));
+    assert!(h.query_by_label("點亮起來的零件").is_some() && h.query_by_label("下一步").is_none());
+    let tap = |h: &mut Bench, at: eframe::egui::Pos2| {
+        h.drag_at(at);
+        h.step();
+        h.drop_at(at);
+        settle(h);
+    };
+    tap(&mut h, eframe::egui::pos2(30.0, 60.0));
+    assert_eq!(h.state().guide.watch.as_ref().unwrap().at, "a", "點空白不會換");
+    // 鏡頭正對著方塊的底部中心
+    let center = h.state().camera.world_to_screen(glam::Vec3::new(0.0, 0.0, 5.0), 1362.0, 872.0).unwrap();
+    tap(&mut h, eframe::egui::pos2(center[0], center[1]));
+    assert_eq!(h.state().guide.watch.as_ref().unwrap().at, "b");
 }

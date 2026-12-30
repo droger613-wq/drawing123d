@@ -2,9 +2,11 @@
 
 use super::*;
 use crate::chrome::Act;
+use crate::interact::guide_next::Typed;
 use egui_kittest::{Harness, kittest::Queryable};
 use geom::PrimKind;
 use geom::anim::{AnimClip, AnimTarget};
+use geom::guide::Choice;
 
 fn harness(width: f32) -> Harness<'static, App> {
     let mut frame = eframe::Frame::_new_kittest();
@@ -81,7 +83,8 @@ fn typing_is_kept_when_the_panel_closes() {
     let mut h = harness(1362.0);
     press(&mut h, "＋ 新步驟");
     let id = guide(&h).steps[0].id.clone();
-    h.state_mut().guide.text = Some((id, "這是屋頂 ".into()));
+    let lang = h.state().guide.lang;
+    h.state_mut().guide.text = Some(Typed { step: id, choice: None, lang, text: "這是屋頂 ".into() });
     h.state_mut().guide_toggle();
     steps(&mut h);
     assert_eq!(guide(&h).steps[0].text, "這是屋頂");
@@ -165,5 +168,34 @@ fn a_phone_shows_cards_that_fit() {
     for label in ["錄移動", "用目前畫面", "✕"] {
         let r = h.get_by_label(label).rect();
         assert!(r.right() <= 400.0, "{label} 超出畫面：{r:?}");
+    }
+}
+
+#[test]
+fn choices_are_written_below_the_step_in_both_languages() {
+    for width in [1362.0, 400.0] {
+        let mut h = harness(width);
+        press(&mut h, "＋ 新步驟");
+        press(&mut h, "＋ 新步驟");
+        let mut now = guide(&h);
+        let last = now.steps[1].id.clone();
+        now.steps[0].next = Next::Choice(vec![Choice { text: "再看".into(), to: Some(last.clone()), ..Default::default() }]);
+        now.steps[1].next = Next::End;
+        exit(&mut h, GuideExit::Set(now));
+        press(&mut h, "＋ 選項");
+        assert_eq!(guide(&h).steps[0].next.choices().len(), 2);
+        press(&mut h, "說明：中文");
+        assert!(h.state().guide.lang == ViewerLang::En && h.query_by_label("說明：English").is_some());
+        let typed = Typed { step: guide(&h).steps[0].id.clone(), choice: Some(0), lang: ViewerLang::En, text: "Again ".into() };
+        h.state_mut().guide.text = Some(typed);
+        h.state_mut().guide_keep_text();
+        let choice = guide(&h).steps[0].next.choices()[0].clone();
+        assert_eq!((choice.text.as_str(), choice.text_en.as_str(), choice.to), ("再看", "Again", Some(last)));
+        // 接在結束的那一步後面：改由新的這一步結束
+        press(&mut h, "＋ 新步驟");
+        let steps = guide(&h).steps;
+        assert_eq!((steps.len(), &steps[1].next, &steps[2].next), (3, &Next::Button, &Next::End));
+        let delete = h.get_by_label("＋ 選項").rect();
+        assert!(delete.right() <= width);
     }
 }

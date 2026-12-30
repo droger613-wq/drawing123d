@@ -10,12 +10,21 @@ use crate::interact::camera_rig::Run;
 use crate::interact::guide_panel::{GuideCtx, GuideExit};
 use eframe::egui::{self, Align2, Color32, FontId, pos2, vec2};
 use geom::anim::timing::clip_duration;
-use geom::guide::{Guide, GuideStep};
+use geom::guide::{Guide, GuideStep, Next};
 use geom::interact::{CameraAt, CameraPath, CameraShot};
+use geom::viewer_html::ViewerLang;
 use session::Command;
 
 /// 標示的底色。
 const MARK: Color32 = Color32::from_rgb(217, 95, 2);
+
+/// 標示零件的名稱標籤。
+pub(super) struct MarkLabel {
+    pub(super) rect: egui::Rect,
+    /// 指著零件的那一點。
+    tip: egui::Pos2,
+    text: std::sync::Arc<egui::Galley>,
+}
 
 impl App {
     pub(crate) fn guide_toggle(&mut self) {
@@ -26,6 +35,7 @@ impl App {
         self.blocks.stop();
         self.blocks.open = false;
         self.guide.open = true;
+        self.guide.lang = ViewerLang::from_code(self.i18n.current_lang());
         if !self.shots.open {
             self.shots.flat = false;
         }
@@ -47,8 +57,11 @@ impl App {
 
     /// 打到一半的說明寫進步驟。
     pub(super) fn guide_keep_text(&mut self) {
-        if let Some((id, text)) = self.guide.text.take() {
-            self.guide_change(&id, |s| s.text = text.trim().to_owned());
+        let Some(typed) = self.guide.text.take() else { return };
+        let mut guide = self.session.doc.guide.clone();
+        typed.put(&mut guide);
+        if guide != self.session.doc.guide {
+            self.exec(Command::SetGuide { guide });
         }
     }
 
@@ -81,7 +94,7 @@ impl App {
         let guide = &self.session.doc.guide;
         let gone = |id: &String| guide.step(id).is_none();
         self.guide.current.take_if(|id| gone(id));
-        self.guide.text.take_if(|t| gone(&t.0));
+        self.guide.text.take_if(|t| gone(&t.step));
         self.guide.secs.take_if(|t| gone(&t.0));
         let Some(mark) = self.guide_mark() else { return };
         let scene = self.interact_scene();
@@ -96,21 +109,27 @@ impl App {
         step.mark.clone().filter(|_| here)
     }
 
-    /// 標示的物件上方寫出名稱。
-    pub(super) fn guide_label_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
-        let Some(mark) = self.guide_mark() else { return };
+    /// 標示的物件上方的名稱要畫在哪裡；看不到時是 `None`。
+    pub(super) fn guide_label(&mut self, ctx: &egui::Context, stage: egui::Rect) -> Option<MarkLabel> {
+        let mark = self.guide_mark()?;
         let scene = self.interact_scene();
         if !scene.nodes.contains_key(&mark) {
-            return;
+            return None;
         }
         let (lo, hi) = self.interact_bounds(&scene, &mark);
         let top = ((lo + hi) * 0.5).with_z(hi.z);
         let at = top.is_finite().then(|| self.camera.world_to_screen(top, stage.width(), stage.height())).flatten();
-        let Some([x, y]) = at else { return };
-        let painter = ctx.layer_painter(egui::LayerId::background()).with_clip_rect(stage);
+        let [x, y] = at?;
+        let painter = ctx.layer_painter(egui::LayerId::background());
         let text = painter.layout_no_wrap(crate::interact::target_name(&scene, &mark), FontId::proportional(14.0), Color32::WHITE);
         let tip = stage.min + vec2(x, y);
         let rect = Align2::CENTER_BOTTOM.anchor_size(tip - vec2(0.0, 14.0), text.size() + vec2(16.0, 8.0));
+        Some(MarkLabel { rect, tip, text })
+    }
+
+    pub(super) fn guide_label_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        let Some(MarkLabel { rect, tip, text }) = self.guide_label(ctx, stage) else { return };
+        let painter = ctx.layer_painter(egui::LayerId::background()).with_clip_rect(stage);
         painter.line_segment([rect.center_bottom(), tip], egui::Stroke::new(2.0, MARK));
         painter.rect_filled(rect, 6.0, MARK);
         painter.galley(pos2(rect.left() + 8.0, rect.top() + 4.0), text, Color32::WHITE);
@@ -199,7 +218,10 @@ impl App {
         let view = Some(self.shot_now(id.clone(), String::new()));
         let after = self.guide.current.as_ref().and_then(|now| steps.iter().position(|s| s.id == *now));
         let at = after.map_or(steps.len(), |i| i + 1);
-        steps.insert(at, GuideStep { id: id.clone(), scene, view, ..Default::default() });
+        // 接在結束的那一步後面：改由新的這一步結束
+        let last = at.checked_sub(1).map(|i| &mut steps[i].next).filter(|n| **n == Next::End);
+        let next = last.map(std::mem::take).unwrap_or_default();
+        steps.insert(at, GuideStep { id: id.clone(), scene, view, next, ..Default::default() });
         self.exec(Command::SetGuide { guide: Guide { steps } });
         self.shots.viewing = Some(id.clone());
         self.guide.current = Some(id);
@@ -245,8 +267,12 @@ impl App {
     pub(super) fn guide_pose(&mut self, step: &GuideStep) {
         let doc = &self.session.doc;
         let steps = &doc.guide.steps;
-        let i = steps.iter().position(|s| s.id == step.id).unwrap_or_default();
-        let before = steps[..i].iter().rev().take_while(|s| s.scene == step.scene);
+        // 觀看時照走過的路，編排時照清單
+        let before: Vec<&GuideStep> = match &self.guide.watch {
+            Some(watch) => watch.trail.iter().filter_map(|id| doc.guide.step(id)).collect(),
+            None => steps.iter().take_while(|s| s.id != step.id).collect(),
+        };
+        let before = before.into_iter().rev().take_while(|s| s.scene == step.scene);
         let clip = |s: &GuideStep| Some(doc.anim_clip(s.clip.as_ref()?)?.clone());
         let own = clip(step);
         let playing = own.is_some();

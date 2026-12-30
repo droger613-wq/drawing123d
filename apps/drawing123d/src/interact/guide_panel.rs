@@ -4,42 +4,50 @@
 //! 這裡只收集修改，整份改好後由 `app/guide_ui.rs` 送一筆 Command。
 
 use super::camera_rig::clock;
+use super::guide_next::Typed;
 use super::guide_watch::Watch;
 use doc::{Doc, SceneView, StepLook};
-use eframe::egui::{self, Button, Color32, ComboBox, DragValue, Frame, Layout, RichText, TextEdit, Ui, vec2};
+use eframe::egui::{self, Button, Color32, ComboBox, DragValue, Frame, Layout, RichText, Ui, vec2};
 use geom::anim::AnimTarget;
-use geom::guide::{Guide, GuideStep, STEP_SECS, TEXT_MAX};
+use geom::guide::{Guide, GuideStep, Next, STEP_SECS};
+use geom::viewer_html::ViewerLang;
 use i18n::I18n;
 use std::collections::HashSet;
 use ui_kit::LIGHT_CAD;
 
 /// 手指按得到的高度。
-const TOUCH: f32 = 32.0;
+pub(super) const TOUCH: f32 = 32.0;
 /// 比這窄就排成卡片。
-const TABLE: f32 = 980.0;
-/// 表格各欄的寬度：編號、場景、鏡頭、動畫、標示；說明用剩下的，再來是秒數與順序。
+const TABLE: f32 = 1110.0;
+/// 表格各欄的寬度：編號、場景、鏡頭、動畫、標示；說明用剩下的，再來是下一步與順序。
 const COLS: [f32; 5] = [40.0, 120.0, 190.0, 130.0, 150.0];
-const TAIL: [f32; 2] = [96.0, 112.0];
-const GAP: f32 = 8.0;
+const TAIL: [f32; 2] = [150.0, 112.0];
+pub(super) const GAP: f32 = 8.0;
 /// 每一列外框留的邊。
 const EDGE: f32 = 4.0;
 const RECORD: Color32 = Color32::from_rgb(197, 34, 31);
-/// 還沒寫說明的底色。
-const EMPTY: Color32 = Color32::from_rgb(255, 247, 214);
 
-#[derive(Default)]
 pub(crate) struct GuideState {
     pub(crate) open: bool,
     /// 目前這一步的 id。
     pub(crate) current: Option<String>,
-    /// 還沒寫進文件的說明：(步驟 id, 內容)。
-    pub(crate) text: Option<(String, String)>,
+    /// 正在寫哪一種語言。
+    pub(crate) lang: ViewerLang,
+    /// 還沒寫進文件的說明或選項。
+    pub(crate) text: Option<Typed>,
     /// 拖動或輸入中的秒數。
     pub(crate) secs: Option<(String, f64)>,
     /// 要亮起來的零件。
     pub(crate) lit: HashSet<String>,
     /// 正在觀看；這時面板收起來。
     pub(crate) watch: Option<Watch>,
+}
+
+impl Default for GuideState {
+    fn default() -> Self {
+        let lang = ViewerLang::ZhTw;
+        Self { open: false, current: None, lang, text: None, secs: None, lit: HashSet::new(), watch: None }
+    }
 }
 
 pub(crate) enum GuideExit {
@@ -88,16 +96,16 @@ fn cell<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 impl GuideCtx<'_> {
-    fn small(&self, key: &str) -> RichText {
+    pub(super) fn small(&self, key: &str) -> RichText {
         RichText::new(self.i18n.t(key)).color(LIGHT_CAD.muted).size(12.0)
     }
 
-    fn button(&self, ui: &mut Ui, on: bool, key: &str) -> egui::Response {
+    pub(super) fn button(&self, ui: &mut Ui, on: bool, key: &str) -> egui::Response {
         let why = self.i18n.t(self.blocked.unwrap_or("panel.guide.go_first"));
         ui.add_enabled(on, Button::new(self.i18n.t(key)).min_size(vec2(0.0, TOUCH))).on_disabled_hover_text(why)
     }
 
-    fn change(&mut self, id: &str, f: impl FnOnce(&mut GuideStep)) {
+    pub(super) fn change(&mut self, id: &str, f: impl FnOnce(&mut GuideStep)) {
         if let Some(step) = self.draft.steps.iter_mut().find(|s| s.id == id) {
             f(step);
         }
@@ -151,14 +159,29 @@ impl GuideCtx<'_> {
                     self.exits.push(exit);
                 }
             }
+            self.lang_ui(ui);
             let (count, secs) = (steps.len().to_string(), format!("{:.0}", doc.guide_secs()));
             let mut total = self.i18n.t_args("panel.guide.total", &[("count", &count), ("secs", &secs)]);
-            let silent = steps.iter().filter(|s| s.text.trim().is_empty()).count();
+            let english = self.state.lang == ViewerLang::En;
+            let blank = |s: &&GuideStep| if english { s.text_en.trim().is_empty() } else { s.text.trim().is_empty() };
+            let silent = steps.iter().filter(blank).count();
             if silent > 0 {
-                total += &self.i18n.t_args("panel.guide.silent", &[("count", &silent.to_string())]);
+                let key = if english { "panel.guide.silent_en" } else { "panel.guide.silent" };
+                total += &self.i18n.t_args(key, &[("count", &silent.to_string())]);
             }
             ui.label(RichText::new(total).color(LIGHT_CAD.muted).size(12.0));
         });
+    }
+
+    /// 換成寫另一種語言的說明與選項。
+    fn lang_ui(&mut self, ui: &mut Ui) {
+        let (key, other) = match self.state.lang {
+            ViewerLang::ZhTw => ("panel.guide.lang_zh", ViewerLang::En),
+            ViewerLang::En => ("panel.guide.lang_en", ViewerLang::ZhTw),
+        };
+        if self.button(ui, true, key).on_hover_text(self.i18n.t("panel.guide.lang_tip")).clicked() {
+            self.state.lang = other;
+        }
     }
 
     /// 說明那一欄多寬；`width` 是整列（不含外框）的寬度。
@@ -169,7 +192,7 @@ impl GuideCtx<'_> {
 
     fn titles_ui(&self, ui: &mut Ui) {
         let text = Self::text_width(ui.available_width() - EDGE * 2.0);
-        let keys = ["number", "scene", "view", "clip", "mark", "text", "secs", "order"];
+        let keys = ["number", "scene", "view", "clip", "mark", "text", "next", "order"];
         let widths = COLS.into_iter().chain([text]).chain(TAIL);
         ui.horizontal(|ui| {
             ui.add_space(EDGE);
@@ -189,6 +212,7 @@ impl GuideCtx<'_> {
         let edge = if table { egui::Stroke::NONE } else { egui::Stroke::new(1.0, LIGHT_CAD.panel_stroke) };
         Frame::NONE.fill(fill).stroke(edge).corner_radius(6).inner_margin(EDGE).show(ui, |ui| {
             if table { self.table_ui(ui, row, on) } else { self.card_ui(ui, row, on) }
+            self.choices_ui(ui, row);
         });
     }
 
@@ -201,7 +225,7 @@ impl GuideCtx<'_> {
             cell(ui, COLS[3], |ui| self.clip_ui(ui, row, COLS[3]));
             cell(ui, COLS[4], |ui| self.mark_ui(ui, row, COLS[4]));
             cell(ui, text, |ui| self.text_ui(ui, row));
-            cell(ui, TAIL[0], |ui| self.secs_ui(ui, row));
+            cell(ui, TAIL[0], |ui| self.leave_ui(ui, row));
             cell(ui, TAIL[1], |ui| self.order_ui(ui, row));
         });
     }
@@ -226,8 +250,9 @@ impl GuideCtx<'_> {
             });
         });
         ui.horizontal_top(|ui| {
+            let tail = (ui.available_width() - COLS[2] - GAP).clamp(110.0, TAIL[0]);
             cell(ui, COLS[2], |ui| self.view_ui(ui, row));
-            cell(ui, TAIL[0], |ui| self.secs_ui(ui, row));
+            cell(ui, tail, |ui| self.leave_ui(ui, row));
         });
     }
 
@@ -243,7 +268,7 @@ impl GuideCtx<'_> {
     }
 
     /// 下拉選單；選了不一樣的才回傳。`None` 是「沒有」。
-    fn choose<T: Clone + PartialEq>(&self, ui: &mut Ui, salt: &str, width: f32, now: Choice<T>) -> Option<Option<T>> {
+    pub(super) fn choose<T: Clone + PartialEq>(&self, ui: &mut Ui, salt: &str, width: f32, now: Pick<T>) -> Option<Option<T>> {
         let shown = match (&now.value, now.lost) {
             (_, true) => RichText::new(self.i18n.t("panel.guide.lost")).color(LIGHT_CAD.err_red),
             (None, _) => RichText::new(now.none.unwrap_or_default()).color(LIGHT_CAD.muted),
@@ -269,7 +294,7 @@ impl GuideCtx<'_> {
     fn scene_ui(&mut self, ui: &mut Ui, row: &Row, width: f32) {
         let scene = &row.step.scene;
         let name = self.scenes.iter().find(|s| s.0 == *scene).map(|s| s.1.clone()).unwrap_or_default();
-        let now = Choice { value: Some(scene.clone()), name, lost: row.look.scene_lost, none: None, list: &self.scenes };
+        let now = Pick { value: Some(scene.clone()), name, lost: row.look.scene_lost, none: None, list: &self.scenes };
         let Some(Some(to)) = self.choose(ui, "scene", width, now) else { return };
         // 鏡頭、動畫與物件都是原來那個場景的；先用新場景的開場鏡頭
         let start = self.doc.scene_view(&to).and_then(|v| v.interact.camera.start_shot().cloned());
@@ -319,7 +344,7 @@ impl GuideCtx<'_> {
         let list: Vec<_> = clips.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
         let name = list.iter().find(|c| Some(&c.0) == row.step.clip.as_ref()).map(|c| c.1.clone()).unwrap_or_default();
         let none = Some(self.i18n.t("panel.guide.no_clip"));
-        let now = Choice { value: row.step.clip.clone(), name, lost: row.look.clip_lost, none, list: &list };
+        let now = Pick { value: row.step.clip.clone(), name, lost: row.look.clip_lost, none, list: &list };
         if let Some(clip) = self.choose(ui, "clip", width, now) {
             self.change(&row.step.id, |s| s.clip = clip);
             if self.blocked.is_none() {
@@ -335,7 +360,7 @@ impl GuideCtx<'_> {
         let mark = &row.step.mark;
         let name = mark.as_ref().and_then(named).unwrap_or_default();
         let none = Some(self.i18n.t("panel.guide.no_mark"));
-        let now = Choice { value: mark.clone(), name, lost: row.look.mark_lost, none, list: &list };
+        let now = Pick { value: mark.clone(), name, lost: row.look.mark_lost, none, list: &list };
         let mut pick = self.choose(ui, "mark", width, now);
         // 在 3D 畫面選到的可以是群組或組裝裡的零件
         let here = row.step.scene == self.doc.scenes().active() && self.state.current.as_ref() == Some(&row.step.id);
@@ -353,27 +378,11 @@ impl GuideCtx<'_> {
         }
     }
 
-    fn text_ui(&mut self, ui: &mut Ui, row: &Row) {
-        let id = &row.step.id;
-        let typed = self.state.text.as_ref().filter(|t| t.0 == *id);
-        let mut text = typed.map_or_else(|| row.step.text.clone(), |t| t.1.clone());
-        let mut edit = TextEdit::multiline(&mut text)
-            .id_salt("text")
-            .desired_rows(2)
-            .desired_width(f32::INFINITY)
-            .char_limit(TEXT_MAX)
-            .hint_text(self.i18n.t("panel.guide.text_hint"));
-        if row.step.text.trim().is_empty() {
-            edit = edit.background_color(EMPTY);
-        }
-        let r = ui.add(edit);
-        if r.changed() {
-            self.state.text = Some((id.clone(), text));
-        }
-        if r.lost_focus()
-            && let Some((_, text)) = self.state.text.take_if(|t| t.0 == *id)
-        {
-            self.change(id, |s| s.text = text.trim().to_owned());
+    /// 怎麼到下一步，以及停幾秒；有選項時等人選，不用秒數。
+    fn leave_ui(&mut self, ui: &mut Ui, row: &Row) {
+        self.next_ui(ui, row, ui.available_width());
+        if !matches!(row.step.next, Next::Choice(_)) {
+            ui.horizontal(|ui| self.secs_ui(ui, row));
         }
     }
 
@@ -381,7 +390,7 @@ impl GuideCtx<'_> {
         let id = &row.step.id;
         let mut secs = self.state.secs.as_ref().filter(|s| s.0 == *id).map_or(row.look.secs, |s| s.1);
         let field = DragValue::new(&mut secs).range(STEP_SECS).speed(0.1).max_decimals(1).suffix(self.i18n.t("panel.guide.secs_unit"));
-        let r = ui.add_sized(vec2(TAIL[0], TOUCH), field).on_hover_text(self.i18n.t("panel.guide.secs_tip"));
+        let r = ui.add_sized(vec2(64.0, TOUCH), field).on_hover_text(self.i18n.t("panel.guide.secs_tip"));
         if r.changed() {
             self.state.secs = Some((id.clone(), secs));
         }
@@ -417,20 +426,20 @@ impl GuideCtx<'_> {
 }
 
 /// 一步的內容與現況。
-struct Row<'a> {
-    index: usize,
-    step: &'a GuideStep,
-    look: &'a StepLook,
+pub(super) struct Row<'a> {
+    pub(super) index: usize,
+    pub(super) step: &'a GuideStep,
+    pub(super) look: &'a StepLook,
     view: Option<&'a SceneView<'a>>,
 }
 
 /// 下拉選單目前的值與選項。
-struct Choice<'a, T> {
-    value: Option<T>,
-    name: String,
+pub(super) struct Pick<'a, T> {
+    pub(super) value: Option<T>,
+    pub(super) name: String,
     /// 選的東西已經被刪掉。
-    lost: bool,
+    pub(super) lost: bool,
     /// 「沒有」的說法；不能沒有時是 `None`。
-    none: Option<&'a str>,
-    list: &'a [(T, String)],
+    pub(super) none: Option<&'a str>,
+    pub(super) list: &'a [(T, String)],
 }

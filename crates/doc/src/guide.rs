@@ -5,7 +5,7 @@ use crate::scenes::SceneView;
 use crate::{Doc, SceneNode};
 use geom::anim::AnimTarget;
 use geom::anim::timing::clip_duration;
-use geom::guide::{Guide, GuideStep, auto_secs};
+use geom::guide::{Guide, GuideStep, Next, auto_secs};
 
 /// 一個步驟現在的狀況。
 #[derive(Clone, Debug, PartialEq)]
@@ -17,11 +17,13 @@ pub struct StepLook {
     pub scene_lost: bool,
     pub clip_lost: bool,
     pub mark_lost: bool,
+    /// 有選項要去的步驟已經刪掉。
+    pub choice_lost: bool,
 }
 
 impl StepLook {
     pub fn lost(&self) -> bool {
-        self.scene_lost || self.clip_lost || self.mark_lost
+        self.scene_lost || self.clip_lost || self.mark_lost || self.choice_lost
     }
 }
 
@@ -54,6 +56,7 @@ impl Doc {
     pub fn set_guide(&mut self, guide: Guide) -> Result<bool, String> {
         guide.validate()?;
         guide.steps.iter().try_for_each(|s| self.check_step(s))?;
+        self.check_choices(&guide)?;
         let changed = guide != self.guide;
         self.guide = guide;
         Ok(changed)
@@ -75,24 +78,39 @@ impl Doc {
         Ok(())
     }
 
+    /// 選項要去的步驟要找得到；原來就指著、後來被刪掉的先留著。
+    fn check_choices(&self, guide: &Guide) -> Result<(), String> {
+        for step in &guide.steps {
+            let was = self.guide.step(&step.id).map_or(&[][..], |w| w.next.choices());
+            let kept = |to: &Option<String>| was.iter().any(|c| c.to == *to);
+            if step.next.choices().iter().any(|c| guide.choice_lost(c) && !kept(&c.to)) {
+                return Err("找不到選項要去的步驟".into());
+            }
+        }
+        Ok(())
+    }
+
     pub fn step_look(&self, step: &GuideStep) -> StepLook {
         let view = self.scene_view(&step.scene);
         let clip = step.clip.as_ref().map(|id| view.as_ref().and_then(|v| v.anim_clips.iter().find(|c| c.id == *id)));
         let mark = step.mark.as_ref().map(|t| view.as_ref().and_then(|v| v.object_name(t)));
         let path = step.view.as_ref().and_then(|v| v.path.as_ref()).map(|p| p.secs());
-        let auto = auto_secs(&step.text, clip.flatten().map(clip_duration), path);
+        let auto = auto_secs([&step.text, &step.text_en], clip.flatten().map(clip_duration), path);
         StepLook {
             auto,
             secs: step.secs.unwrap_or(auto),
             scene_lost: view.is_none(),
             clip_lost: clip.is_some_and(|c| c.is_none()),
             mark_lost: mark.is_some_and(|m| m.is_none()),
+            choice_lost: step.next.choices().iter().any(|c| self.guide.choice_lost(c)),
         }
     }
 
-    /// 全部步驟照順序播完要幾秒。
+    /// 全部步驟照順序播完要幾秒；只問去哪裡、沒有東西可看的步驟不算。
     pub fn guide_secs(&self) -> f64 {
-        self.guide.steps.iter().map(|s| self.step_look(s).secs).sum()
+        let moves = |s: &GuideStep| s.clip.is_some() || s.view.as_ref().is_some_and(|v| v.path.is_some());
+        let shown = self.guide.steps.iter().filter(|s| !matches!(s.next, Next::Choice(_)) || moves(s));
+        shown.map(|s| self.step_look(s).secs).sum()
     }
 }
 

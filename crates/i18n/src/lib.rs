@@ -71,6 +71,11 @@ impl I18n {
         self.catalogs.keys().cloned().collect()
     }
 
+    /// 指定語系的文字；沒有時照 [`I18n::t`] 找。
+    pub fn t_in<'a>(&'a self, lang: &str, key: &'a str) -> &'a str {
+        self.catalogs.get(lang).and_then(|m| m.get(key)).map_or_else(|| self.t(key), String::as_str)
+    }
+
     /// 查詢文字：當前語系 → `en` → key 本身。
     pub fn t<'a>(&'a self, key: &'a str) -> &'a str {
         if let Some(v) = self.catalogs.get(&self.current).and_then(|m| m.get(key)) {

@@ -65,6 +65,7 @@ impl App {
         self.last_vp_aspect = (rect.width() / rect.height().max(1.0)).max(0.01);
         let (events, gizmo_draw_info, base_center) = self.viewport_show(ui, rect);
         if self.watching() {
+            self.watch_events(ctx, rect, &events);
             return (Some(rect), None); // 觀看解說時只能轉畫面，不選取物件
         }
         self.draw_face_snap_label(ui, rect);
