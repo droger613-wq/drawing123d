@@ -4,7 +4,7 @@ use super::camera_pad::CameraPad;
 use crate::blocks::pad::Fingers;
 use geom::Vec3;
 use geom::anim::AnimTarget;
-use geom::anim::math::add;
+use geom::anim::math::{add, len, normalize, sub};
 use geom::interact::{CameraAt, RigPush};
 use std::collections::HashSet;
 
@@ -55,6 +55,37 @@ pub(crate) enum Run {
     },
 }
 
+/// 正在轉到輸入的角度。
+pub(crate) struct Turning {
+    /// 左右、上下、歪斜。
+    pub(crate) now: [f64; 3],
+    pub(crate) want: [f64; 3],
+    /// 上一次轉到的方向；被別的操作轉開就不再轉。
+    pub(crate) placed: CameraAt,
+}
+
+impl Turning {
+    /// 往輸入的角度靠近；到了是 `true`。
+    pub(crate) fn step(&mut self, dt: f64) -> bool {
+        let k = 1.0 - (-dt * TURN_EASE).exp();
+        let mut there = true;
+        for (now, want) in self.now.iter_mut().zip(self.want) {
+            *now += (want - *now) * k;
+            there &= (want - *now).abs() < 0.05;
+        }
+        if there {
+            self.now = self.want;
+        }
+        there
+    }
+
+    /// 還朝著上一次轉到的方向，沒有被拖曳或方塊轉開；移動不算。
+    pub(crate) fn untouched(&self, c: &CameraAt) -> bool {
+        let way = |c: &CameraAt| normalize(sub(c.target, c.pos)).unwrap_or_default();
+        len(sub(way(c), way(&self.placed))) < 2e-3 && (c.roll - self.placed.roll).abs() < 0.05
+    }
+}
+
 pub(crate) struct Rig {
     pub(crate) pad: CameraPad,
     pub(crate) fingers: Fingers,
@@ -62,6 +93,7 @@ pub(crate) struct Rig {
     pub(crate) speed: f64,
     /// 現在的速度；起步與停止都稍微放慢。
     pub(crate) moving: RigPush,
+    pub(crate) turning: Option<Turning>,
     pub(crate) about: Option<About>,
     pub(crate) run: Option<Run>,
     /// 錄或播到第幾秒。
@@ -75,6 +107,7 @@ impl Default for Rig {
             fingers: Fingers::default(),
             speed: 1.0,
             moving: RigPush::default(),
+            turning: None,
             about: None,
             run: None,
             secs: 0.0,
@@ -84,6 +117,8 @@ impl Default for Rig {
 
 /// 每秒追上按著的速度的快慢。
 const EASE: f64 = 7.0;
+/// 轉到輸入的角度的快慢；大約半秒。
+const TURN_EASE: f64 = 10.0;
 
 impl Rig {
     /// 往按著的方向加速或放慢；完全停下來時是 `None`。
@@ -98,9 +133,6 @@ impl Rig {
             right: step(m.right, want.right),
             up: step(m.up, want.up),
             ahead: step(m.ahead, want.ahead),
-            roll: step(m.roll, want.roll),
-            turn: step(m.turn, want.turn),
-            tilt: step(m.tilt, want.tilt),
         };
         (self.moving != RigPush::default()).then_some(self.moving)
     }

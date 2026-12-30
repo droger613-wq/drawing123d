@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::chrome::Act;
+use crate::interact::camera_pad::SWITCH;
+use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, TouchPhase, Vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use geom::PrimKind;
@@ -13,8 +15,6 @@ const PHONE: Vec2 = vec2(390.0, 844.0);
 const RIGHT: usize = 0;
 const UP: usize = 2;
 const AHEAD: usize = 4;
-const ROLL_RIGHT: usize = 7;
-const TURN_RIGHT: usize = 8;
 
 struct Ui {
     h: Harness<'static, App>,
@@ -108,6 +108,27 @@ impl Ui {
         self.steps(60);
     }
 
+    /// 按圓鈕打開角度欄位。
+    fn show_turns(&mut self) {
+        let at = self.at(SWITCH);
+        self.mouse(at, true);
+        self.steps(1);
+        self.mouse(at, false);
+        self.steps(3);
+    }
+
+    /// 在欄位輸入角度（0 左右、1 上下、2 歪斜），等它轉完。
+    fn turn(&mut self, which: usize, deg: f64) {
+        self.h.state_mut().rig_turn(which, deg);
+        for _ in 0..200 {
+            self.steps(1);
+            if self.app().shots.rig.turning.is_none() {
+                return;
+            }
+        }
+        panic!("一直轉不到 {deg}");
+    }
+
     fn settle(&mut self) {
         for _ in 0..200 {
             if self.app().camera.anim.is_none() {
@@ -148,8 +169,8 @@ fn holding_an_arrow_keeps_moving_and_letting_go_stops() {
     let from = u.cam();
     u.drag_cube(vec2(60.0, 0.0));
     assert!(gap(u.cam().pos, from.pos) > 5.0 && gap(u.cam().target, from.target) < 0.01, "繞著中心轉");
-    u.hold(ROLL_RIGHT, 20);
-    assert!(u.cam().roll > 5.0);
+    u.turn(2, 20.0);
+    assert_eq!(u.cam().roll, 20.0);
     u.press("擺正");
     assert_eq!(u.cam().roll, 0.0);
     assert!(u.shots().is_empty(), "沒按錄製不會存");
@@ -162,13 +183,13 @@ fn a_recorded_move_is_saved_in_one_step_and_plays_back() {
     let start = u.cam();
     u.press("從目前畫面開始錄製");
     u.hold(AHEAD, 15);
-    u.hold(ROLL_RIGHT, 15);
+    u.turn(2, 20.0);
     let end = u.cam();
     u.press("停止錄製");
     assert_eq!(u.app().history_undo_len(), undo + 1);
     let shot = u.shots()[0].clone();
     let path = shot.path.clone().unwrap();
-    assert!(path.secs() > 3.0 && path.about.is_none(), "{}", path.secs());
+    assert!(path.secs() > 2.5 && path.about.is_none(), "{}", path.secs());
     assert_eq!(u.app().session.doc.interact.camera.start.as_ref(), Some(&shot.id), "第一個就是開場");
     assert!(gap(shot.pos, start.pos) < 0.01, "從按下錄製時的畫面開始");
 
@@ -222,7 +243,7 @@ fn trying_it_out_plays_the_opening_recording_and_then_puts_the_view_back() {
     let start = u.cam();
     u.press("從目前畫面開始錄製");
     u.hold(AHEAD, 15);
-    u.hold(ROLL_RIGHT, 15);
+    u.turn(2, 20.0);
     u.press("停止錄製");
     let end = u.cam();
     let secs = u.shots()[0].path.as_ref().unwrap().secs();
@@ -326,8 +347,8 @@ fn third_person_buttons_push_the_object_and_the_camera_follows() {
     assert!((dist(u.cam()) - dist(from)).abs() < 0.01, "不是拉近拉遠");
     u.drag_cube(vec2(60.0, 0.0));
     let turned = u.cam().pos;
-    u.hold(TURN_RIGHT, 10);
-    assert!(gap(u.cam().pos, turned) > 5.0 && gap(u.cam().target, add(center, by)) < 0.01, "彎的箭頭繞著它轉");
+    u.turn(0, 120.0);
+    assert!(gap(u.cam().pos, turned) > 5.0 && gap(u.cam().target, add(center, by)) < 0.01, "輸入角度繞著它轉");
     assert_eq!(moved(&u), by, "轉視角不會推到物件");
     u.hold(UP, 10);
     let end = moved(&u);
@@ -424,4 +445,41 @@ fn on_a_phone_two_fingers_push_two_arrows_beside_the_frame() {
     u.steps(60);
     u.press("停止錄製");
     assert!(u.shots()[0].path.is_some());
+}
+
+#[test]
+fn typing_an_angle_turns_the_view_there() {
+    let mut u = Ui::new(PC);
+    assert!(u.h.query_by_role_and_label(Role::SpinButton, "左右").is_none(), "平常收起來");
+    u.show_turns();
+    let from = u.cam();
+    let at = u.h.get_by_role_and_label(Role::SpinButton, "左右").rect().center();
+    u.mouse(at, true);
+    u.steps(1);
+    u.mouse(at, false);
+    u.steps(3);
+    let key = |pressed| Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    u.input(vec![Event::Text("90".into())]);
+    u.steps(2);
+    u.input(vec![key(true), key(false)]);
+    u.steps(60);
+    let to = u.cam();
+    let away = sub(to.pos, to.target);
+    assert!(away[0] > 1.0 && away[1].abs() < 0.01, "轉到右邊：{away:?}");
+    assert!(gap(to.target, from.target) < 0.01 && (gap(to.pos, to.target) - gap(from.pos, from.target)).abs() < 0.01);
+
+    u.turn(1, 90.0);
+    u.turn(0, 0.0);
+    let top = sub(u.cam().pos, u.cam().target);
+    assert!(top[0].abs() < 0.05 && top[2] > 1.0, "正上方：{top:?}");
+
+    // 轉到一半拖曳方塊，就照手指的
+    u.h.state_mut().rig_turn(0, 90.0);
+    u.steps(2);
+    u.drag_cube(vec2(0.0, -80.0));
+    let left = u.cam();
+    u.steps(30);
+    assert_eq!(u.cam(), left);
+    u.show_turns();
+    assert!(u.h.query_by_role_and_label(Role::SpinButton, "左右").is_none());
 }

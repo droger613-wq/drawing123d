@@ -1,7 +1,6 @@
 //! 鏡頭控制球：中間是視角方塊，四周是按住就一直動的立體箭頭。
 //!
-//! 直的箭頭沿著鏡頭的三個軸移動，彎的箭頭繞著同色的軸轉。全部是真的立體位置再投影到畫面上：
-//! 「前」在後方比較小，「後」在前方比較大。
+//! 上下左右平放成十字，「前」在右上往畫面裡面指、「後」在右下朝自己指。轉動直接拖曳方塊；左下角的圓鈕打開輸入角度的欄位。
 
 use crate::blocks::pad::{Touched, Zone};
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2, pos2, vec2};
@@ -9,23 +8,22 @@ use geom::interact::RigPush;
 use glam::Vec3;
 use std::f32::consts::TAU;
 
-/// 從哪個角度看（弧度）。
-const YAW: f32 = 0.6;
-const TILT: f32 = 0.46;
 /// 以下長度都是控制球大小的倍數。眼睛離中心多遠，決定近大遠小的程度。
 const EYE: f32 = 4.2;
-/// 直箭頭：桿子從哪裡開始、頭從哪裡到哪裡、名稱放哪裡。
-const SHAFT: f32 = 0.41;
-const HEAD: f32 = 0.7;
-const TIP: f32 = 1.04;
-const LABEL: f32 = 0.83;
-/// 彎箭頭：離中心多遠，以及頭從幾度（弧度）開始、多長。
-const RING: f32 = 0.62;
-const SPAN: f32 = 1.0;
-const POINT: f32 = 0.3;
-/// 手指離直箭頭、彎箭頭多近算按到。
-const NEAR: f32 = 0.17;
-const NEAR_ARC: f32 = 0.11;
+/// 箭頭是圓錐：底離中心多遠、多長、底的半徑、名稱離底多遠。
+const NEAR: f32 = 0.38;
+const LONG: f32 = 0.35;
+/// 斜著擺的看起來會變短，做長一點。
+const SLANTED: f32 = 0.42;
+const ROUND: f32 = 0.165;
+const LABEL: f32 = 0.13;
+/// 往畫面裡面的方向：斜斜往右上遠去，才看得出前後。
+const AWAY: Vec3 = Vec3::new(0.74, 0.48, -0.471);
+/// 「前」「後」的中間離中心往右、往上下多遠。
+const SIDE: f32 = 0.62;
+const CORNER: f32 = 0.7;
+/// 手指離圓錐多近也算按到。
+const LOOSE: f32 = 0.03;
 /// 中間方塊的框，以及整個控制球（一半）。
 const CUBE: f32 = 0.4;
 const REACH: f32 = 1.12;
@@ -34,60 +32,47 @@ const RED: Color32 = Color32::from_rgb(219, 58, 50);
 const BLUE: Color32 = Color32::from_rgb(42, 98, 223);
 const GREEN: Color32 = Color32::from_rgb(33, 158, 64);
 const PRESSED: Color32 = Color32::from_rgb(245, 163, 0);
+const ACCENT: Color32 = Color32::from_rgb(26, 95, 180);
 
-/// 箭頭的樣子；x 往右、y 往上、z 朝自己。
-#[derive(Clone, Copy)]
-enum Form {
-    /// 朝哪個方向。
-    Straight(Vec3),
-    /// 從 `from` 往 `toward` 彎過去，`long` 是長度的倍數。
-    Curved { from: Vec3, toward: Vec3, long: f32 },
-}
-
+/// 一個箭頭；x 往右、y 往上、z 朝自己。
 struct Key {
-    form: Form,
+    /// 圓錐底的中心，以及尖端朝哪裡。
+    base: Vec3,
+    way: Vec3,
     color: Color32,
     push: RigPush,
 }
 
-const STILL: RigPush = RigPush { right: 0.0, up: 0.0, ahead: 0.0, roll: 0.0, turn: 0.0, tilt: 0.0 };
+const STILL: RigPush = RigPush { right: 0.0, up: 0.0, ahead: 0.0 };
 
-const fn go(way: Vec3, color: Color32, push: RigPush) -> Key {
-    Key { form: Form::Straight(way), color, push }
+const fn key(base: Vec3, way: Vec3, color: Color32, push: RigPush) -> Key {
+    Key { base, way, color, push }
 }
 
-const fn spin(from: Vec3, toward: Vec3, long: f32, color: Color32, push: RigPush) -> Key {
-    Key { form: Form::Curved { from, toward, long }, color, push }
+/// 斜著擺的箭頭，中間在這個位置。
+const fn slanted(x: f32, y: f32, k: f32, push: RigPush) -> Key {
+    let half = k * SLANTED / 2.0;
+    let base = Vec3::new(x - AWAY.x * half, y - AWAY.y * half, -AWAY.z * half);
+    key(base, Vec3::new(AWAY.x * k, AWAY.y * k, AWAY.z * k), GREEN, push)
 }
 
-/// 右、左、上、下、前、後有名稱，順序相同；再來是左歪、右歪、往右轉、往左轉、往上轉、往下轉。
-static KEYS: [Key; 12] = [
-    go(Vec3::X, RED, RigPush { right: 1.0, ..STILL }),
-    go(Vec3::NEG_X, RED, RigPush { right: -1.0, ..STILL }),
-    go(Vec3::Y, BLUE, RigPush { up: 1.0, ..STILL }),
-    go(Vec3::NEG_Y, BLUE, RigPush { up: -1.0, ..STILL }),
-    go(Vec3::NEG_Z, GREEN, RigPush { ahead: 1.0, ..STILL }),
-    go(Vec3::Z, GREEN, RigPush { ahead: -1.0, ..STILL }),
-    spin(Vec3::Y, Vec3::NEG_X, 0.72, GREEN, RigPush { roll: -1.0, ..STILL }),
-    spin(Vec3::Y, Vec3::X, 0.72, GREEN, RigPush { roll: 1.0, ..STILL }),
-    spin(Vec3::Z, Vec3::X, 1.0, BLUE, RigPush { turn: 1.0, ..STILL }),
-    spin(Vec3::Z, Vec3::NEG_X, 0.78, BLUE, RigPush { turn: -1.0, ..STILL }),
-    spin(Vec3::Z, Vec3::Y, 1.0, RED, RigPush { tilt: 1.0, ..STILL }),
-    spin(Vec3::Z, Vec3::NEG_Y, 0.78, RED, RigPush { tilt: -1.0, ..STILL }),
+/// 名稱的順序相同。
+static KEYS: [Key; SWITCH] = [
+    key(Vec3::new(NEAR, 0.0, 0.0), Vec3::X, RED, RigPush { right: 1.0, ..STILL }),
+    key(Vec3::new(-NEAR, 0.0, 0.0), Vec3::NEG_X, RED, RigPush { right: -1.0, ..STILL }),
+    key(Vec3::new(0.0, NEAR, 0.0), Vec3::Y, BLUE, RigPush { up: 1.0, ..STILL }),
+    key(Vec3::new(0.0, -NEAR, 0.0), Vec3::NEG_Y, BLUE, RigPush { up: -1.0, ..STILL }),
+    slanted(SIDE, CORNER, 1.0, RigPush { ahead: 1.0, ..STILL }),
+    slanted(SIDE, -CORNER, -1.0, RigPush { ahead: -1.0, ..STILL }),
 ];
-pub(crate) const NAMED: usize = 6;
+/// 開關角度欄位的圓鈕，編號接在箭頭後面。
+pub(crate) const SWITCH: usize = 6;
+const SWITCH_AT: Vec2 = vec2(-0.72, 0.72);
+const SWITCH_SIZE: f32 = 0.19;
 
-/// 照控制球的角度轉過去；z 越大離眼睛越近。
-fn seen(p: Vec3) -> Vec3 {
-    let ((sy, cy), (st, ct)) = (YAW.sin_cos(), TILT.sin_cos());
-    let (x, z) = (p.x * cy - p.z * sy, p.x * sy + p.z * cy);
-    Vec3::new(x, p.y * ct - z * st, p.y * st + z * ct)
-}
-
-/// 投影到畫面；以中心為原點、y 往下。另一個值是放大倍數。
-fn project(p: Vec3) -> (Vec2, f32) {
-    let k = EYE / (EYE - p.z);
-    (vec2(p.x, -p.y) * k, k)
+/// 投影到畫面；以中心為原點、y 往下。
+fn project(p: Vec3) -> Vec2 {
+    vec2(p.x, -p.y) * (EYE / (EYE - p.z))
 }
 
 /// 立體表面的一小片。
@@ -97,77 +82,50 @@ struct Facet {
     color: Color32,
 }
 
-/// 圓台的一端：中心與半徑。
-type End = (Vec3, f32);
-
-/// 從 `a` 到 `b` 的圓台；`cap` 時封住 `a` 那一端。
-fn tube(out: &mut Vec<Facet>, a: End, b: End, sides: usize, color: Color32, cap: bool) {
-    let long = (b.0 - a.0).length().max(1e-6);
-    let way = (b.0 - a.0) / long;
-    let u = way.cross(if way.y.abs() > 0.8 { Vec3::X } else { Vec3::Y }).normalize();
-    let w = way.cross(u);
-    let round = |i: f32| {
-        let (sin, cos) = (i / sides as f32 * TAU).sin_cos();
-        u * cos + w * sin
-    };
-    let at = |end: &End, i: usize| end.0 + round(i as f32) * end.1;
-    for i in 0..sides {
-        let normal = (round(i as f32 + 0.5) + way * ((a.1 - b.1) / long)).normalize();
-        out.push(Facet { corners: vec![at(&a, i), at(&a, i + 1), at(&b, i + 1), at(&b, i)], normal, color });
+impl Key {
+    /// 沿著箭頭離底多遠的點。
+    fn at(&self, along: f32) -> Vec3 {
+        self.base + self.way * along
     }
-    if cap {
-        out.push(Facet { corners: (0..sides).map(|i| at(&a, i)).collect(), normal: -way, color });
-    }
-}
 
-impl Form {
-    /// 直箭頭上離中心 `t` 的點，或彎箭頭轉了 `t` 的點。
-    fn at(&self, t: f32) -> Vec3 {
-        match self {
-            Form::Straight(way) => *way * t,
-            Form::Curved { from, toward, long } => {
-                let (sin, cos) = (t * long).sin_cos();
-                (*from * cos + *toward * sin) * RING
-            }
+    fn long(&self) -> f32 {
+        if self.way.z == 0.0 { LONG } else { SLANTED }
+    }
+
+    /// 名稱放哪裡：「前」寫在看得到的圓底中間，「後」在圓錐寬的那一頭。
+    fn label(&self) -> Vec3 {
+        self.at(match self.way.z {
+            z if z < 0.0 => 0.0,
+            z if z > 0.0 => 0.08,
+            _ => LABEL,
+        })
+    }
+
+    fn has(&self, p: Vec2) -> bool {
+        if self.way.z != 0.0 {
+            return (p - project(self.at(SLANTED / 2.0))).length() <= ROUND + LOOSE * 2.0;
         }
-    }
-
-    /// 手指按得到的範圍與多近。
-    fn touch(&self) -> (std::ops::RangeInclusive<f32>, f32) {
-        match self {
-            Form::Straight(_) => (HEAD + 0.06..=1.0, NEAR),
-            Form::Curved { .. } => (0.3..=SPAN + POINT * 0.8, NEAR_ARC),
-        }
-    }
-
-    /// 離這個位置多遠；1 是剛好按得到的邊緣。
-    fn far(&self, p: Vec2) -> f32 {
-        let (range, near) = self.touch();
-        let steps = 12.0;
-        let spots = (0..=12).map(|i| range.start() + (range.end() - range.start()) * i as f32 / steps);
-        spots.map(|t| (p - project(seen(self.at(t))).0).length() / near).fold(f32::INFINITY, f32::min)
-    }
-
-    /// 在視角方塊後面，要先畫。
-    fn behind(&self) -> bool {
-        matches!(self, Form::Straight(way) if seen(*way).z < 0.0)
+        let off = Vec3::new(p.x, -p.y, 0.0) - self.base;
+        let along = off.dot(self.way);
+        (-LOOSE..=LONG + LOOSE).contains(&along) && (off - self.way * along).length() <= ROUND + LOOSE
     }
 
     /// `sink` 是按下去時往中心縮多少。
     fn build(&self, out: &mut Vec<Facet>, color: Color32, sink: f32) {
-        match self {
-            Form::Straight(_) => {
-                let (neck, tip) = (HEAD - sink, TIP - sink);
-                tube(out, (self.at(SHAFT), 0.05), (self.at(neck + 0.02), 0.05), 14, color, false);
-                tube(out, (self.at(neck), 0.165), (self.at(tip), 0.004), 22, color, true);
-            }
-            Form::Curved { .. } => {
-                let steps = 12;
-                let at = |i: usize| self.at(SPAN * i as f32 / steps as f32);
-                (0..steps).for_each(|i| tube(out, (at(i), 0.022), (at(i + 1), 0.022), 10, color, false));
-                tube(out, (self.at(SPAN), 0.082), (self.at(SPAN + POINT), 0.003), 16, color, true);
-            }
+        const SIDES: usize = 24;
+        let (base, tip) = (self.at(-sink), self.at(self.long() - sink));
+        let u = self.way.cross(Vec3::Z).normalize();
+        let w = self.way.cross(u);
+        let round = |i: f32| {
+            let (sin, cos) = (i / SIDES as f32 * TAU).sin_cos();
+            u * cos + w * sin
+        };
+        let rim = |i: usize| base + round(i as f32) * ROUND;
+        for i in 0..SIDES {
+            let normal = (round(i as f32 + 0.5) + self.way * (ROUND / self.long())).normalize();
+            out.push(Facet { corners: vec![rim(i), rim(i + 1), tip], normal, color });
         }
+        out.push(Facet { corners: (0..SIDES).map(rim).collect(), normal: -self.way, color });
     }
 }
 
@@ -185,6 +143,8 @@ pub(crate) struct CameraPad {
     pub(crate) center: Pos2,
     /// 沒顯示時是 0。
     pub(crate) size: f32,
+    /// 角度欄位打開了。
+    pub(crate) turns: bool,
     held: Vec<usize>,
 }
 
@@ -202,23 +162,22 @@ impl CameraPad {
         Rect::from_center_size(self.center, Vec2::splat(self.size * CUBE * 2.0))
     }
 
-    /// 這個位置按到哪個箭頭。直的和彎的疊在一起時算直的，其餘取比較近的。
+    /// 這個位置按到哪個箭頭或圓鈕。
     pub(crate) fn hit(&self, at: Pos2) -> Option<Zone> {
         if self.size <= 0.0 {
             return None;
         }
         let p = (at - self.center) / self.size;
-        let nearest = |keys: &[Key]| {
-            let far = keys.iter().enumerate().map(|(i, k)| (i, k.form.far(p)));
-            far.filter(|(_, d)| *d < 1.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
-        };
-        let (straight, curved) = KEYS.split_at(NAMED);
-        nearest(straight).or_else(|| nearest(curved).map(|i| i + NAMED)).map(Zone::Button)
+        if (p - SWITCH_AT).length() < SWITCH_SIZE * 1.15 {
+            return Some(Zone::Button(SWITCH));
+        }
+        KEYS.iter().position(|k| k.has(p)).map(Zone::Button)
     }
 
     pub(crate) fn touched(&mut self, zone: Zone, what: Touched) {
         let Zone::Button(i) = zone else { return };
         match what {
+            Touched::Press(_) if i == SWITCH => self.turns = !self.turns,
             Touched::Press(_) => self.held.push(i),
             Touched::Move(_) => {}
             Touched::Release => self.held.retain(|h| *h != i),
@@ -233,37 +192,45 @@ impl CameraPad {
     /// 箭頭在畫面上的位置，測試按它用。
     #[cfg(test)]
     pub(crate) fn key_at(&self, i: usize) -> Pos2 {
-        let form = &KEYS[i].form;
-        self.place(form.at(if i < NAMED { LABEL } else { 0.7 }))
+        match KEYS.get(i) {
+            Some(key) => self.place(key.label()),
+            None => self.center + SWITCH_AT * self.size,
+        }
     }
 
     fn place(&self, p: Vec3) -> Pos2 {
-        self.center + project(seen(p)).0 * self.size
+        self.center + project(p) * self.size
     }
 
-    /// `front` 是方塊前面的，其餘在方塊後面，要先畫。
-    pub(crate) fn paint(&self, p: &Painter, hover: Option<Pos2>, names: &[&str; NAMED], front: bool) {
-        if !front {
-            p.circle_filled(self.center, self.size * 1.1, Color32::from_white_alpha(140));
-        }
+    /// 方塊後面的底，先畫。
+    pub(crate) fn paint_back(&self, p: &Painter) {
+        p.circle_filled(self.center, self.size * 1.1, Color32::from_white_alpha(140));
+    }
+
+    pub(crate) fn paint(&self, p: &Painter, hover: Option<Pos2>, names: &[&str; SWITCH], switch: &str) {
         let hover = hover.and_then(|at| self.hit(at));
-        let mine = || KEYS.iter().enumerate().filter(move |(_, k)| k.form.behind() != front);
         let mut facets = Vec::new();
-        for (i, key) in mine() {
+        for (i, key) in KEYS.iter().enumerate() {
             let held = self.held.contains(&i);
             let color = match (held, hover == Some(Zone::Button(i))) {
                 (true, _) => PRESSED,
                 (_, true) => shade(key.color, 1.22),
                 _ => key.color,
             };
-            key.form.build(&mut facets, color, if held { 0.05 } else { 0.0 });
+            key.build(&mut facets, color, if held { 0.04 } else { 0.0 });
         }
         self.paint_facets(p, facets);
-        for (i, key) in mine().filter(|(i, _)| *i < NAMED) {
-            // 「前」在後面，名稱往中心靠一點才不會被切到
-            let at = key.form.at(if key.push.ahead > 0.0 { 0.74 } else { LABEL });
-            self.paint_name(p, at, names[i]);
+        for (key, name) in KEYS.iter().zip(names) {
+            self.paint_name(p, key.label(), name);
         }
+        self.paint_switch(p, hover == Some(Zone::Button(SWITCH)), switch);
+    }
+
+    fn paint_switch(&self, p: &Painter, hover: bool, name: &str) {
+        let (at, radius) = (self.center + SWITCH_AT * self.size, SWITCH_SIZE * self.size);
+        let (fill, text) = if self.turns { (ACCENT, Color32::WHITE) } else { (Color32::WHITE, ACCENT) };
+        p.circle(at, radius, fill, Stroke::new(1.8, if hover { PRESSED } else { ACCENT }));
+        p.text(at, Align2::CENTER_CENTER, name, FontId::proportional(self.size * 0.125), text);
     }
 
     /// 背對眼睛的不畫，其餘遠的先畫。
@@ -271,12 +238,11 @@ impl CameraPad {
         let light = Vec3::new(-0.45, 0.75, 0.6).normalize();
         let mut order: Vec<(f32, Shape)> = Vec::new();
         for f in facets {
-            let normal = seen(f.normal);
-            let middle = seen(f.corners.iter().sum::<Vec3>() / f.corners.len() as f32);
-            if normal.dot(Vec3::Z * EYE - middle) <= 0.0 {
+            let middle = f.corners.iter().sum::<Vec3>() / f.corners.len() as f32;
+            if f.normal.dot(Vec3::Z * EYE - middle) <= 0.0 {
                 continue;
             }
-            let color = shade(f.color, 0.55 + 0.75 * normal.dot(light).max(0.0));
+            let color = shade(f.color, 0.55 + 0.75 * f.normal.dot(light).max(0.0));
             let corners = f.corners.iter().map(|c| self.place(*c)).collect();
             order.push((middle.z, Shape::convex_polygon(corners, color, Stroke::new(0.7, color))));
         }
@@ -286,7 +252,7 @@ impl CameraPad {
 
     fn paint_name(&self, p: &Painter, at: Vec3, name: &str) {
         let wide = if name.chars().count() > 1 { 0.085 } else { 0.145 };
-        let font = FontId::proportional(self.size * wide * project(seen(at)).1);
+        let font = FontId::proportional(self.size * wide);
         let at = self.place(at);
         for by in [vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, -1.0), vec2(0.0, 1.0)] {
             p.text(at + by, Align2::CENTER_CENTER, name, font.clone(), Color32::from_black_alpha(110));
@@ -296,14 +262,7 @@ impl CameraPad {
 }
 
 pub(crate) fn plus(a: &RigPush, b: &RigPush) -> RigPush {
-    RigPush {
-        right: a.right + b.right,
-        up: a.up + b.up,
-        ahead: a.ahead + b.ahead,
-        roll: a.roll + b.roll,
-        turn: a.turn + b.turn,
-        tilt: a.tilt + b.tilt,
-    }
+    RigPush { right: a.right + b.right, up: a.up + b.up, ahead: a.ahead + b.ahead }
 }
 
 /// 控制球放哪裡、多大：在正方形框外的角落，讓出右邊的檢視工具與下面的狀態列。
@@ -330,8 +289,9 @@ mod tests {
             let at = b.key_at(i);
             assert_eq!(b.hit(at), Some(Zone::Button(i)), "第 {i} 個");
             let mut facets = Vec::new();
-            key.form.build(&mut facets, key.color, 0.0);
-            assert!(facets.iter().flat_map(|f| &f.corners).all(|c| b.rect().contains(b.place(*c))), "第 {i} 個超出範圍");
+            key.build(&mut facets, key.color, 0.0);
+            let inside = facets.iter().flat_map(|f| &f.corners).all(|c| b.rect().contains(b.place(*c)));
+            assert!(inside, "第 {i} 個超出範圍");
             b.touched(Zone::Button(i), Touched::Press(at));
             assert_eq!(b.push(), key.push);
             b.touched(Zone::Button(i), Touched::Release);
@@ -340,9 +300,21 @@ mod tests {
     }
 
     #[test]
+    fn the_round_button_only_opens_and_closes_the_angles() {
+        let mut b = pad();
+        let at = b.key_at(SWITCH);
+        for open in [true, false] {
+            assert_eq!(b.hit(at), Some(Zone::Button(SWITCH)));
+            b.touched(Zone::Button(SWITCH), Touched::Press(at));
+            b.touched(Zone::Button(SWITCH), Touched::Release);
+            assert_eq!((b.turns, b.push()), (open, STILL));
+        }
+    }
+
+    #[test]
     fn the_middle_is_left_to_the_view_cube() {
         let b = pad();
-        for by in [vec2(0.0, 0.0), vec2(0.28, 0.0), vec2(0.0, -0.2), vec2(0.15, 0.12), vec2(0.2, -0.2)] {
+        for by in [vec2(0.0, 0.0), vec2(0.28, 0.0), vec2(0.0, -0.28), vec2(0.25, 0.25), vec2(-0.25, -0.25)] {
             assert_eq!(b.hit(b.center + by * b.size), None, "{by:?}");
         }
         assert_eq!(b.hit(b.center + vec2(b.size * 2.0, 0.0)), None);
@@ -359,12 +331,5 @@ mod tests {
         assert_eq!(b.push().right, 0.0);
         b.hide();
         assert_eq!(b.push(), STILL);
-    }
-
-    #[test]
-    fn forward_is_behind_the_cube_and_back_is_in_front() {
-        let big = |i: usize| project(seen(KEYS[i].form.at(LABEL))).1;
-        assert!(big(4) < 0.9 && big(5) > 1.15, "近大遠小：{} {}", big(4), big(5));
-        assert!(KEYS[4].form.behind() && !KEYS[5].form.behind());
     }
 }
