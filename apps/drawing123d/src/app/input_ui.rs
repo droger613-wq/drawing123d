@@ -9,6 +9,7 @@ use geom::sketch::SketchSnapKind;
 use glam::{DMat4, Vec3};
 use session::Command;
 use viewport::subpick::{SketchSnapHit, frame_from_face};
+use viewport_egui::DragMods;
 
 use crate::arrange_ctrl::Arrange;
 use crate::feature_ctrl::{FeatureKind, RevolveAxisMode};
@@ -554,8 +555,9 @@ impl App {
         self.with_input_ctx(None, |c| c.scene_drag_start_pick(x, y, w, h, additive));
     }
 
-    pub(crate) fn scene_drag_move(&mut self, x: f32, y: f32, w: f32, h: f32, alt: bool) {
-        if self.interact_drag_move(Cursor { x, y, w, h }, alt) || self.erase_drag_move(x, y, w, h) {
+    pub(crate) fn scene_drag_move(&mut self, x: f32, y: f32, w: f32, h: f32, mods: DragMods) {
+        let alt = mods.alt;
+        if self.interact_drag_move(Cursor { x, y, w, h }, mods) || self.erase_drag_move(x, y, w, h) {
             return;
         }
         if self.nurbs_edit_active() {
@@ -584,7 +586,7 @@ impl App {
             }
             return;
         }
-        self.with_input_ctx(None, |c| c.scene_drag_move_scene(x, y, w, h, alt));
+        self.with_input_ctx(None, |c| c.scene_drag_move_scene(x, y, w, h, mods));
     }
 
     pub(crate) fn scene_drag_end(&mut self) {

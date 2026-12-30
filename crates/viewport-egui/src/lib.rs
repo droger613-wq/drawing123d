@@ -162,6 +162,15 @@ pub struct ViewportParams<'a> {
     pub capture: Option<CaptureRequest>,
 }
 
+/// 拖拉時按住的輔助鍵。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DragMods {
+    /// 暫停吸附。
+    pub alt: bool,
+    /// 只走直線；旋轉時每次 90°。
+    pub shift: bool,
+}
+
 pub enum ViewportEvent {
     Clicked { local_x: f32, local_y: f32, width: f32, height: f32, shift: bool },
     DoubleClicked { local_x: f32, local_y: f32, width: f32, height: f32 },
@@ -169,11 +178,11 @@ pub enum ViewportEvent {
     HoverLeave,
     /// 左鍵在 3D 場景開始拖拉（座標為按下位置）；框選或沿格面拖移物體由應用層決定。
     SceneDragStart { local_x: f32, local_y: f32, width: f32, height: f32, additive: bool },
-    SceneDragMove { local_x: f32, local_y: f32, width: f32, height: f32, alt: bool },
+    SceneDragMove { local_x: f32, local_y: f32, width: f32, height: f32, mods: DragMods },
     SceneDragEnd,
     GizmoHover(Option<GizmoHandle>),
     GizmoPress { handle: GizmoHandle, local_x: f32, local_y: f32, width: f32, height: f32 },
-    GizmoDragMove { local_x: f32, local_y: f32, width: f32, height: f32, alt: bool },
+    GizmoDragMove { local_x: f32, local_y: f32, width: f32, height: f32, mods: DragMods },
     GizmoDragEnd,
     /// 懸停中的特徵箭頭索引（微調邊緣時即軸編號 0=X、1=Y、2=Z）。
     FeatureArrowHover(Option<usize>),
@@ -560,12 +569,12 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, mut params: ViewportParam
         handle_nav(ui, camera, rect, &resp, pointer_in_cube, !has_multi_touch, nav);
         return events;
     }
-    let (suppress_scene_click, alt_held) = handle_pointer_events(
+    let (suppress_scene_click, mods) = handle_pointer_events(
         ui, camera, rect, &resp, &params, pointer_in_cube, has_multi_touch,
         &arrow_tuples, &arrow_axes, &mut events,
     );
     if !suppress_scene_click {
-        scene_drag_events(ui, rect, &resp, pointer_in_cube, alt_held, &mut events);
+        scene_drag_events(ui, rect, &resp, pointer_in_cube, mods, &mut events);
     }
     if !suppress_scene_click && !pointer_in_cube {
         click_events(ui, rect, &resp, &mut events);
@@ -803,15 +812,15 @@ fn handle_pointer_events(
     arrow_tuples: &[(glam::Vec3, glam::Vec3, f32)],
     arrow_axes: &[Option<usize>],
     events: &mut Vec<ViewportEvent>,
-) -> (bool, bool) {
+) -> (bool, DragMods) {
     let mut suppress_scene_click = params.gizmo_dragging || params.feature_arrow_dragging || has_multi_touch;
     let primary_pressed = ui.input(|i| i.pointer.button_pressed(PointerButton::Primary));
     let primary_down = ui.input(|i| i.pointer.primary_down());
     let primary_released = ui.input(|i| i.pointer.button_released(PointerButton::Primary));
-    let alt_held = ui.input(|i| i.modifiers.alt);
+    let mods = ui.input(|i| DragMods { alt: i.modifiers.alt, shift: i.modifiers.shift });
     let hover_pos = ui.input(|i| i.pointer.hover_pos());
     let dragging = drag_move_events(
-        ui, rect, params, primary_down, primary_released, alt_held, events);
+        ui, rect, params, primary_down, primary_released, mods, events);
     if !dragging && !pointer_in_cube {
         if press_pick(
             camera, rect, resp, params, primary_pressed, hover_pos,
@@ -821,7 +830,7 @@ fn handle_pointer_events(
         }
         hover_events(ui, camera, rect, resp, params, hover_pos, arrow_tuples, events);
     }
-    (suppress_scene_click, alt_held)
+    (suppress_scene_click, mods)
 }
 
 fn drag_move_events(
@@ -830,7 +839,7 @@ fn drag_move_events(
     params: &ViewportParams<'_>,
     primary_down: bool,
     primary_released: bool,
-    alt_held: bool,
+    mods: DragMods,
     events: &mut Vec<ViewportEvent>,
 ) -> bool {
     if params.feature_arrow_dragging {
@@ -858,7 +867,7 @@ fn drag_move_events(
                 local_y: pos.y - rect.top(),
                 width: rect.width(),
                 height: rect.height(),
-                alt: alt_held,
+                mods,
             });
         }
         if primary_released || !primary_down {
@@ -970,7 +979,7 @@ fn scene_drag_events(
     rect: Rect,
     resp: &egui::Response,
     pointer_in_cube: bool,
-    alt_held: bool,
+    mods: DragMods,
     events: &mut Vec<ViewportEvent>,
 ) {
     let local = |p: Pos2| (p.x - rect.left(), p.y - rect.top());
@@ -986,7 +995,7 @@ fn scene_drag_events(
         && let Some(p) = ui.input(|i| i.pointer.latest_pos())
     {
         let (local_x, local_y) = local(p);
-        events.push(ViewportEvent::SceneDragMove { local_x, local_y, width: rect.width(), height: rect.height(), alt: alt_held });
+        events.push(ViewportEvent::SceneDragMove { local_x, local_y, width: rect.width(), height: rect.height(), mods });
     }
     if resp.drag_stopped_by(PointerButton::Primary) {
         events.push(ViewportEvent::SceneDragEnd);

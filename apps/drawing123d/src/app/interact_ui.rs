@@ -6,6 +6,7 @@ use super::interact_track_ui::draw_track;
 use super::state::App;
 use crate::anim_ctrl::PoseCache;
 use crate::anim_export_ui::ExportFocus;
+use crate::gizmo_ctrl::SHIFT_TURN_DEG;
 use crate::interact::dot::{self, DotDrag, Handle, Screen};
 use crate::interact::{Draft, InteractCore, InteractCtx, InteractExit, Preview, PreviewDrag};
 use eframe::egui;
@@ -18,7 +19,7 @@ use std::rc::Rc;
 use viewport::axis;
 use viewport::gizmo::gizmo_scale;
 use viewport::subpick::{edge_circle, pick_edge, pick_scene_solid, pick_sketch};
-use viewport_egui::{PointMarker, ThickLineSegment};
+use viewport_egui::{DragMods, PointMarker, ThickLineSegment};
 
 pub(super) const NODE_COLOR: [f32; 4] = [0.95, 0.45, 0.10, 1.0];
 
@@ -387,12 +388,12 @@ impl App {
         true
     }
 
-    pub(super) fn interact_drag_move(&mut self, c: Cursor, alt: bool) -> bool {
+    pub(super) fn interact_drag_move(&mut self, c: Cursor, mods: DragMods) -> bool {
         if !self.interact.busy() {
             return false;
         }
         if self.interact.draft.is_some() {
-            self.interact_drag_dot(c, alt);
+            self.interact_drag_dot(c, mods);
         } else {
             self.interact_drag_object(c);
         }
@@ -432,17 +433,24 @@ impl App {
         }
     }
 
-    fn interact_drag_dot(&mut self, c: Cursor, alt: bool) {
+    fn interact_drag_dot(&mut self, c: Cursor, mods: DragMods) {
         let Some(mut drag) = self.interact.draft.as_ref().and_then(|d| d.drag.clone()) else { return };
         let (orig, dir) = self.camera.ray_from_screen(c.x, c.y, c.w, c.h);
+        let cfg = &self.snap.cfg;
+        let on = cfg.enabled && !mods.alt;
+        let grid = if on { cfg.grid_step_mm } else { 0.0 };
+        let turn = if on { cfg.angle_step_deg } else { 0.0 };
         let frame = if drag.handle == Handle::Center {
-            let hit = self.pivot_drag_point(orig, dir, c.x, c.y, c.w, c.h, alt);
-            let (_, forward) = self.camera.ray_from_screen(c.w * 0.5, c.h * 0.5, c.w, c.h);
-            hit.or_else(|| drag.plane_point(orig, dir, forward)).map(|p| drag.moved_to(p))
+            let hit = self.pivot_drag_point(orig, dir, c.x, c.y, c.w, c.h, mods.alt);
+            if mods.shift {
+                let screen = Screen { camera: &self.camera, w: c.w, h: c.h };
+                drag.straight(&screen, [c.x, c.y], self.face_snap_hover.map(|p| p.point), grid)
+            } else {
+                let (_, forward) = self.camera.ray_from_screen(c.w * 0.5, c.h * 0.5, c.w, c.h);
+                hit.or_else(|| drag.plane_point(orig, dir, forward)).map(|p| drag.moved_to(p))
+            }
         } else {
-            let cfg = &self.snap.cfg;
-            let step = (cfg.enabled && !alt).then_some((cfg.grid_step_mm, cfg.angle_step_deg));
-            drag.update(orig, dir, step)
+            drag.update(orig, dir, Some((grid, if mods.shift { SHIFT_TURN_DEG } else { turn })))
         };
         if let Some(f) = frame {
             self.interact_set_frame(&f);

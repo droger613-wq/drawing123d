@@ -8,6 +8,7 @@ use drawing123d_engine::direct::OcctManifoldKernel;
 use geom::stl::{parse_stl_any, weld_mesh};
 use geom::{encode_mesh_b64, hash_text, PrimKind, Transform, WeldedMesh};
 use kernel_api::GeometryKernel;
+use viewport_egui::DragMods;
 
 const W: f32 = 1000.0;
 const H: f32 = 600.0;
@@ -23,7 +24,7 @@ fn cube_mesh() -> WeldedMesh {
 }
 
 /// 實機由背景工作緒產生顯示網格；測試直接用核心產生。
-fn fill_display_meshes(app: &mut App) {
+pub(crate) fn fill_display_meshes(app: &mut App) {
     let mut kernel = OcctManifoldKernel::new();
     // flatten 借著 doc，先收集幾何再 insert meshes（doc() 借整個 app）
     let geoms: Vec<_> = app
@@ -88,7 +89,7 @@ fn box_select_picks_mesh_and_solid() {
     let (mut app, mesh_id, box_id) = app_with_mesh_and_box();
     // 從視口左上角的空白處往右下拖，整個場景都在框內
     app.scene_drag_start(2.0, 2.0, W, H, false);
-    app.scene_drag_move(W - 2.0, H - 2.0, W, H, false);
+    app.scene_drag_move(W - 2.0, H - 2.0, W, H, Default::default());
     app.scene_drag_end();
     assert_eq!(selected(&app), sorted(&[&mesh_id, &box_id]));
 }
@@ -121,7 +122,7 @@ fn box_select_hugs_the_visible_outline() {
     // 只比輪廓大 3 px 的框就該選到
     let (from, to) = (outline.min - egui::vec2(3.0, 3.0), outline.max + egui::vec2(3.0, 3.0));
     app.scene_drag_start(from.x, from.y, W, H, false);
-    app.scene_drag_move(to.x, to.y, W, H, false);
+    app.scene_drag_move(to.x, to.y, W, H, Default::default());
     app.scene_drag_end();
     assert_eq!(selected(&app), vec![id]);
 }
@@ -513,7 +514,7 @@ fn dragging_the_gizmo_center_ball_sets_the_pivot_that_rotation_uses() {
         ids.clone(),
         Default::default(),
     );
-    app.gizmo.update_drag(&app.camera, 200.0, 200.0, W, H, false, &app.snap.cfg, &[]);
+    app.gizmo.update_drag(&app.camera, 200.0, 200.0, W, H, Default::default(), &app.snap.cfg, &[]);
     app.gizmo.set_pivot_target(Some(corner));
     assert!(app.gizmo.end_drag(app.doc_rev).is_none(), "移動中心球不產生文件指令");
     assert!((app.gizmo_base_center().as_dvec3() - corner).length() < 1e-4, "Gizmo 中心應該在角點");
@@ -618,14 +619,14 @@ fn moving_a_box_along_an_axis_snaps_its_corner_to_a_sketch_line_end() {
         Default::default(),
     );
     app.gizmo.set_snap_sets(src, dst);
-    app.gizmo.update_drag(&app.camera, s1[0], s1[1], W, H, false, &app.snap.cfg, &[]);
+    app.gizmo.update_drag(&app.camera, s1[0], s1[1], W, H, Default::default(), &app.snap.cfg, &[]);
     let d = app.gizmo.drag.as_ref().expect("拖拉中");
     assert!((d.delta_vec[0] - 30.0).abs() < 1e-3, "應吸到線端點，位移 30，實際 {:?}", d.delta_vec);
     let t = d.feature_snap.expect("要有吸附標記");
     assert!((t.point - Vec3::new(40.0, -10.0, 0.0)).length() < 1e-3, "目標點應是線端點，實際 {:?}", t.point);
 
     // 按住 Alt 不吸附：維持游標算出的位移
-    app.gizmo.update_drag(&app.camera, s1[0], s1[1], W, H, true, &app.snap.cfg, &[]);
+    app.gizmo.update_drag(&app.camera, s1[0], s1[1], W, H, DragMods { alt: true, shift: false }, &app.snap.cfg, &[]);
     let d = app.gizmo.drag.as_ref().expect("拖拉中");
     assert!((d.delta_vec[0] - 28.5).abs() < 0.05 && d.feature_snap.is_none(), "Alt 不吸附，實際 {:?}", d.delta_vec);
 }
