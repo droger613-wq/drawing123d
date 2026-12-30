@@ -550,6 +550,8 @@ pub enum NavMode {
     Orbit,
     Zoom,
 }
+
+/// 有 `nav` 時左鍵用來轉畫面，事件只有點一下與點兩下，怎麼用由呼叫端決定。
 pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, mut params: ViewportParams<'_>) -> Vec<ViewportEvent> {
     let mut events = Vec::new();
     let now_sec = ui.input(|i| i.time);
@@ -569,6 +571,9 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, mut params: ViewportParam
     let has_multi_touch = handle_camera_ops(ui, camera, rect, &resp, pointer_in_cube);
     if let Some(nav) = &params.nav {
         handle_nav(ui, camera, rect, &resp, pointer_in_cube, !has_multi_touch, nav);
+        if !has_multi_touch && !pointer_in_cube {
+            click_events(ui, rect, &resp, &mut events);
+        }
         return events;
     }
     let (suppress_scene_click, mods) = handle_pointer_events(

@@ -182,6 +182,8 @@ fn choices_are_written_below_the_step_in_both_languages() {
         now.steps[0].next = Next::Choice(vec![Choice { text: "再看".into(), to: Some(last.clone()), ..Default::default() }]);
         now.steps[1].next = Next::End;
         exit(&mut h, GuideExit::Set(now));
+        h.get_by_label("＋ 選項").scroll_to_me();
+        steps(&mut h);
         press(&mut h, "＋ 選項");
         assert_eq!(guide(&h).steps[0].next.choices().len(), 2);
         press(&mut h, "說明：中文");
