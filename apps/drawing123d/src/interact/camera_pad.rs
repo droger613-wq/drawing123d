@@ -271,7 +271,7 @@ impl CameraPad {
         let wide = match name.chars().count() {
             1 => 0.17,
             _ if name.is_ascii() => 0.085,
-            _ => 0.115,
+            _ => 0.1,
         };
         let font = FontId::proportional(self.size * wide * project(label).1);
         p.text(self.place(label), Align2::CENTER_CENTER, name, font, Color32::WHITE);
