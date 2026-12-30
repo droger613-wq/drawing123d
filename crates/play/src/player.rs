@@ -5,6 +5,7 @@ use crate::copies::{Copies, CopyPart};
 use crate::names::{chain, draggable, find, resolve};
 use crate::physics::{Frame, PlayPhysics};
 use crate::spawn::{Shape, Spawner};
+use crate::zones::{Seen, ZoneWatch};
 use geom::Vec3;
 use geom::anim::eval::Poses;
 use geom::anim::math::{self, M4};
@@ -50,6 +51,7 @@ pub struct Player {
     outside: Locals,
     camera: Director,
     pad: Pad,
+    zones: ZoneWatch,
 }
 
 /// 畫面上要放的搖桿與按鈕。
@@ -94,6 +96,7 @@ impl Player {
             outside: Locals::new(),
             camera: Director::new(&data.setup.camera),
             pad: data.logic.as_ref().map(Pad::new).unwrap_or_default(),
+            zones: data.logic.as_ref().map(ZoneWatch::new).unwrap_or_default(),
         })
     }
 
@@ -229,7 +232,18 @@ impl Player {
             self.copies.follow(physics);
         }
         self.world.poses = poses;
+        self.look_at_zones();
         Ok(self.camera.run(view, &self.out.camera, dt, &self.world))
+    }
+
+    fn look_at_zones(&mut self) {
+        if self.zones.is_empty() {
+            return;
+        }
+        let hidden = self.not_shown();
+        let World { scene, poses, shapes, .. } = &self.world;
+        let shapes = shapes.iter().filter(|(t, _)| !hidden.contains(*t)).map(|(t, b)| (t, *b)).collect();
+        self.events.extend(self.zones.look(&Seen { scene, poses: Some(poses), copies: &self.copies, shapes }));
     }
 
     fn run_spawns(&mut self, view: &CameraPose) {

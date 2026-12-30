@@ -2,9 +2,10 @@
 
 use crate::Doc;
 use crate::anim_export::Interactive;
+use crate::places::zones_setup;
 use geom::anim::timing::clip_duration;
 use geom::anim::{AnimClip, AnimScene, AnimTarget, LoopMode};
-use geom::interact::{CameraSetup, InteractNode, InteractSetup, Locals, PlayData, Track, clip_pose};
+use geom::interact::{CameraSetup, InteractNode, InteractSetup, Locals, Places, PlayData, Track, clip_pose};
 use logic_ast::{Block, Category, FieldKind, LoadError, References, Shape, Workspace};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -55,6 +56,8 @@ impl Doc {
             paths: nodes.iter().filter(on_path).map(|n| n.id.clone()).collect(),
             clips: self.anim_clips.iter().map(|c| c.id.clone()).collect(),
             shots: self.interact.camera.shots.iter().map(|s| s.id.clone()).collect(),
+            zones: self.interact.places.zones.iter().map(|z| z.id.clone()).collect(),
+            entries: self.destinations().into_iter().map(|d| d.0).collect(),
         }
     }
 
@@ -90,6 +93,12 @@ impl Doc {
         }
         if let Some(pad) = pad_setup(&ws) {
             out["pad"] = pad;
+        }
+        if let Some(zones) = zones_setup(&ws, &self.interact.places) {
+            out["zones"] = zones;
+        }
+        if !self.interact.places.own_vars.is_empty() {
+            out["own"] = json!(self.interact.places.own_vars);
         }
         Some(out)
     }
@@ -137,7 +146,7 @@ impl Doc {
         if logic.is_none() && !nodes && !content.physics && !opening {
             return None;
         }
-        let mut setup = InteractSetup { logic: String::new(), ..self.interact.clone() };
+        let mut setup = InteractSetup { logic: String::new(), places: Places::default(), ..self.interact.clone() };
         if logic.is_none() && !content.nodes {
             setup.nodes.clear();
         }

@@ -4417,5 +4417,116 @@
     }
    }
   ]
+ },
+ {
+  "name": "觸發區與換場景：變數照名稱帶走，自己的不帶",
+  "setup": {
+   "code": [
+    "d123.variables({\"v1\":\"分數\",\"v2\":\"剩下時間\",\"v3\":\"這關的\"});",
+    "d123.on(\"start\", {\"block\":\"e0\",\"again\":\"ignore\"}, function* (run) {",
+    "run.step(\"a\"); run.showText(run.join(run.getVar(\"v1\"), \"/\", run.getVar(\"v2\"), \"/\", run.getVar(\"v3\")));",
+    "});",
+    "d123.on(\"zone\", {\"block\":\"e1\",\"again\":\"ignore\",\"object\":\"me\",\"zone\":\"z\",\"inside\":true}, function* (run) {",
+    "run.step(\"b\"); run.addVar(\"v1\", 1); run.goScene(\"\", 1); run.goScene(\"s2/door\", 0.5); run.goScene(\"s3\", 0);",
+    "});",
+    "d123.on(\"zone\", {\"block\":\"e2\",\"again\":\"ignore\",\"object\":\"me\",\"zone\":\"z\",\"inside\":false}, function* (run) {",
+    "run.step(\"c\"); run.showText(\"離開\"); run.goScene(\"s2\", \"?\");",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {},
+   "carried": {
+    "分數": 4,
+    "這關的": 9,
+    "別的": 1
+   },
+   "own": [
+    "v3"
+   ]
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "text": "4/0/0",
+     "scene": null
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "events": [
+      {
+       "type": "zone",
+       "objects": [
+        "me"
+       ],
+       "zone": "other",
+       "inside": true
+      }
+     ]
+    },
+    "want": {
+     "steps": [],
+     "scene": null
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "events": [
+      {
+       "type": "zone",
+       "objects": [
+        "copy",
+        "me"
+       ],
+       "zone": "z",
+       "inside": true
+      }
+     ]
+    },
+    "want": {
+     "steps": [
+      "e1",
+      "b"
+     ],
+     "scene": {
+      "entry": "s2/door",
+      "secs": 0.5,
+      "vars": {
+       "分數": 5,
+       "剩下時間": 0
+      }
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "events": [
+      {
+       "type": "zone",
+       "objects": [
+        "me"
+       ],
+       "zone": "z",
+       "inside": false
+      }
+     ]
+    },
+    "want": {
+     "text": "離開",
+     "scene": {
+      "entry": "s2",
+      "secs": 0,
+      "vars": {
+       "分數": 5,
+       "剩下時間": 0
+      }
+     }
+    }
+   }
+  ]
  }
 ]

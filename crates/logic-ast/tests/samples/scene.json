@@ -1,0 +1,77 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "d123_on_zone",
+    "id": "e1",
+    "x": 40,
+    "y": 0,
+    "fields": {
+     "OBJ": "s_me",
+     "WAY": "in",
+     "ZONE": "z_door",
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_go_scene",
+      "id": "g1",
+      "fields": {
+       "ENTRY": "scene_1/en_south"
+      },
+      "inputs": {
+       "SECS": {
+        "block": {
+         "type": "math_number",
+         "id": "n1",
+         "fields": {
+          "NUM": 0.5
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "d123_on_zone",
+    "id": "e2",
+    "x": 40,
+    "y": 120,
+    "fields": {
+     "OBJ": "s_me",
+     "WAY": "out",
+     "ZONE": "z_door",
+     "AGAIN": "restart"
+    },
+    "next": {
+     "block": {
+      "type": "d123_go_scene",
+      "id": "g2",
+      "fields": {
+       "ENTRY": "main"
+      },
+      "inputs": {
+       "SECS": {
+        "block": {
+         "type": "math_number",
+         "id": "n2",
+         "fields": {
+          "NUM": 0
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "分數",
+   "id": "var1"
+  }
+ ]
+}

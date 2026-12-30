@@ -340,6 +340,7 @@ pub(crate) fn ends_preview(cmd: &Command) -> bool {
             | Command::UpsertInteractNode { .. }
             | Command::DeleteInteractNode { .. }
             | Command::SetInteractCamera { .. }
+            | Command::SetInteractPlaces { .. }
             | Command::Copy { .. }
     )
 }

@@ -105,3 +105,35 @@ fn shared_models_follow_commands_and_undo_as_one_step() {
     s.execute(place(false)).unwrap();
     assert_eq!(there(&s), ["桌子"]);
 }
+
+#[test]
+fn places_and_their_blocks_are_one_undo_step() {
+    let mut s = Session::default();
+    let zone = geom::interact::Zone { id: "z".into(), name: "門".into(), at: [0.0; 3], size: [10.0; 3], turn: 0.0 };
+    let places = geom::interact::Places { zones: vec![zone], ..Default::default() };
+    let logic = r#"{"blocks":{"languageVersion":0,"blocks":[{"type":"d123_go_home","id":"a"}]}}"#;
+    let set = |places, logic: Option<&str>| Command::SetInteractPlaces { places, logic: logic.map(str::to_owned) };
+    s.execute(set(places.clone(), Some(logic))).unwrap();
+    assert!(!s.doc.interact.logic.is_empty() && s.doc.interact.places == places);
+    assert!(s.execute(set(Default::default(), Some("{"))).is_err());
+    assert_eq!(s.doc.interact.places, places, "積木不正確時，觸發區也不變");
+    s.execute(Command::Undo).unwrap();
+    assert!(s.doc.interact.is_empty());
+}
+
+#[test]
+fn a_visit_leaves_the_document_untouched() {
+    let mut s = Session::default();
+    s.execute(Command::AddScene { name: Some("森林".into()), copy_of: None, share: false }).unwrap();
+    s.dirty = false;
+    let before = s.doc.to_project_json().unwrap();
+    s.visit_scene(doc::MAIN_SCENE).unwrap();
+    assert!(s.visiting() && s.doc.scenes().active() == doc::MAIN_SCENE);
+    assert!(s.visit_scene("沒有").is_err() && s.visiting());
+    assert!(s.execute(Command::Undo).is_err(), "試玩中不能改文件");
+    assert_eq!(s.home().to_project_json().unwrap(), before);
+    assert!(s.end_visit() && !s.end_visit());
+    assert_eq!(s.doc.to_project_json().unwrap(), before);
+    assert!(!s.dirty);
+    s.execute(Command::Undo).unwrap();
+}

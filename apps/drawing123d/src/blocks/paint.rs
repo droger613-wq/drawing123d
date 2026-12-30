@@ -39,6 +39,7 @@ pub(super) fn color(c: Category) -> Color32 {
         Category::Physics => Color32::from_rgb(28, 120, 98),
         Category::Camera => Color32::from_rgb(72, 80, 150),
         Category::Sound => Color32::from_rgb(20, 116, 120),
+        Category::Scene => Color32::from_rgb(150, 60, 140),
         Category::Function => Color32::from_rgb(14, 110, 138),
         Category::Hidden => Color32::from_rgb(107, 114, 128),
     }

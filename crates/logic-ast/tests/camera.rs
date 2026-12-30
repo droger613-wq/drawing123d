@@ -36,6 +36,21 @@ fn sound_blocks_write_the_tested_program() {
 }
 
 #[test]
+fn a_scene_block_needs_a_zone_and_an_entry_that_exist() {
+    let ws = Workspace::from_json(include_str!("samples/scene.json")).unwrap();
+    assert_eq!(generate(&ws), include_str!("samples/scene.js"));
+    let mut refs = References { objects: ["s_me".to_owned()].into(), ..References::default() };
+    refs.zones.insert("z_door".into());
+    refs.entries.extend(["main".to_owned(), "scene_1".into(), "scene_1/en_south".into()]);
+    assert_eq!(check(&ws, &refs), []);
+    refs.zones.clear();
+    refs.entries.remove("scene_1/en_south");
+    let found: Vec<_> = check(&ws, &refs).into_iter().map(|i| (i.kind, i.part)).collect();
+    let missing = |part: &str| (IssueKind::Missing, part.to_owned());
+    assert_eq!(found, [missing("ZONE"), missing("ENTRY"), missing("ZONE")]);
+}
+
+#[test]
 fn a_deleted_view_is_reported() {
     let mut refs = References {
         objects: ["s_lamp".to_owned()].into(),

@@ -6,6 +6,7 @@ import { eyeOf } from './camera.js';
 import { Copies } from './copies.js';
 import { fromGltf } from './drag.js';
 import { called } from './names.js';
+import { ZoneWatch } from './zones.js';
 
 export class LogicPlayer {
   constructor({ setup, gltf, drag, physics, camera, pad, speaker, onText, onAsk, onError }) {
@@ -48,6 +49,7 @@ export class LogicPlayer {
     this.stop();
     this.runtime = createRuntime(this.setup.logic);
     this.events = [];
+    this.zones = new ZoneWatch(this.setup.logic.zones);
     this.first = true;
     this.out = null;
     this.seen = '';
@@ -123,6 +125,7 @@ export class LogicPlayer {
     this.events.push(...this.physicsStep(dt, out.physics));
     drag.apply();
     this.copies.sync();
+    if (this.zones.list.length) this.events.push(...this.zones.look(this.parts()));
     this.camera.run(out.camera, dt, this.scene());
     this.pad.aim(this.camera.walking());
     this.speaker?.run(out.sounds);
@@ -157,9 +160,24 @@ export class LogicPlayer {
   /// 推進物理；碰到的東西下一幀交給積木。
   physicsStep(dt, commands) {
     if (!this.physics) return [];
-    const { show } = this.look;
-    const hidden = (object) => this.copies.gone.has(object) || last(show, (id) => called(this.chains[object], id)) === false;
-    return this.physics.step(commands, { dt, hidden, ...this.drag.driving() });
+    return this.physics.step(commands, { dt, hidden: (object) => this.hidden(object), ...this.drag.driving() });
+  }
+
+  /// 積木藏起來或刪掉的；第一人稱時自己不畫，但不算藏起來。
+  hidden(object) {
+    return this.copies.gone.has(object) || last(this.look.show, (id) => called(this.chains[object], id)) === false;
+  }
+
+  /// 看得見的每一塊現在在哪裡，給觸發區比對。
+  parts() {
+    this.copies.root.updateWorldMatrix(true, true);
+    const uids = new Map(this.copies.list.map((c) => [c.object, c.uid]));
+    const list = this.drag.meshes.map((mesh) => [mesh, this.drag.objectOf.get(mesh)]);
+    return list.filter(([, object]) => object !== undefined && !this.hidden(object)).map(([mesh, object]) => ({
+      names: this.chains[object],
+      uid: uids.get(object) ?? '',
+      corners: this.copies.corners(mesh),
+    }));
   }
 
   /// 動畫段落控制的物件改照段落的姿態。

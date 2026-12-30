@@ -10,5 +10,6 @@ pub mod physics;
 pub mod physics_data;
 mod player;
 pub mod spawn;
+pub mod zones;
 
 pub use player::{Pad, Player};

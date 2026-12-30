@@ -58,6 +58,9 @@ fn event(b: &Block) -> Option<(&'static str, String)> {
             ("limit", format!(", node: {}, axis: {}, end: {}", field(b, "NODE"), field(b, "AXIS"), field(b, "END")))
         }
         "d123_on_hit" => ("hit", format!("{}, other: {}", object(), field(b, "OTHER"))),
+        "d123_on_zone" => {
+            ("zone", format!("{}, zone: {}, inside: {}", object(), field(b, "ZONE"), b.text("WAY") != "out"))
+        }
         "d123_on_ground" => ("ground", object()),
         "d123_on_button" => ("button", format!(", name: {}", field(b, "LABEL"))),
         "d123_on_key" => ("key", format!(", key: {}", field(b, "KEY"))),
@@ -142,6 +145,7 @@ fn call(b: &Block) -> String {
         "d123_sound_stop" => format!("run.stopSound({})", f("WHAT")),
         "d123_sound_volume" => format!("run.soundVolume({}, {})", f("WHAT"), v("VOLUME")),
         "d123_stick_drive" => format!("run.stickDrive({}, {})", f("OBJ"), v("SPEED")),
+        "d123_go_scene" => format!("run.goScene({}, {})", f("ENTRY"), v("SECS")),
         "d123_wait" => format!("yield* run.wait({})", v("SECS")),
         "d123_broadcast" => format!("run.broadcast({})", f("MSG")),
         "d123_physics" => format!("run.physics({})", !on("RUN", "stop")),

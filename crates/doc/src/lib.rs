@@ -16,6 +16,7 @@ mod interact;
 mod library;
 mod logic;
 mod node;
+mod places;
 mod scenes;
 mod serde_io;
 mod thread;
@@ -29,6 +30,7 @@ pub use logic::{LOGIC_AXES, logic_axes, logic_object};
 pub use node::{AssemblyInstance, AssemblyNode, AssemblyProto, AutoName,
                FlatSketch, FlatSolid, GroupNode, SceneNode, SketchNode,
                SolidNode};
+pub use places::{Route, RouteBy, entry_key};
 pub use scenes::{DEFAULT_SCENE_NAME, MAIN_SCENE, ModelFrames, SceneContent, SceneSet, SceneSlot, SceneView};
 pub use serde_io::{DocData, History, ProjectFile};
 pub use thread::{FALLBACK_THREAD_TURNS, HoleSpec, ThreadCut, ThreadPreset,

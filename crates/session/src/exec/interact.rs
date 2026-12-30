@@ -1,6 +1,6 @@
 //! 互動節點的指令：新增／修改、刪除、把拖好的姿態寫回模型。
 use crate::{Command, Session};
-use geom::interact::{CameraSetup, InteractNode, Values};
+use geom::interact::{CameraSetup, InteractNode, Places, Values};
 
 impl Session {
     pub(crate) fn exec_interact(&mut self, cmd: Command) -> Result<String, String> {
@@ -9,6 +9,7 @@ impl Session {
             Command::DeleteInteractNode { id } => self.interact_delete(&id),
             Command::SetInteractLogic { workspace } => self.interact_logic(&workspace),
             Command::SetInteractCamera { setup } => self.interact_camera(setup),
+            Command::SetInteractPlaces { places, logic } => self.interact_places(places, logic.as_deref()),
             Command::ApplyInteractPose { values } => self.interact_apply(&values),
             _ => unreachable!("exec_interact 只接受分派給它的指令"),
         }
@@ -53,6 +54,22 @@ impl Session {
         self.history.push(&prev);
         self.dirty = true;
         Ok("已更新鏡頭".into())
+    }
+
+    fn interact_places(&mut self, places: Places, logic: Option<&str>) -> Result<String, String> {
+        let prev = self.doc.to_data();
+        let mut next = self.doc.clone();
+        let mut changed = next.set_interact_places(places)?;
+        if let Some(logic) = logic {
+            changed |= next.set_interact_logic(logic)?;
+        }
+        if !changed {
+            return Ok("入口與觸發區沒有變更".into());
+        }
+        self.doc = next;
+        self.history.push(&prev);
+        self.dirty = true;
+        Ok("已更新入口與觸發區".into())
     }
 
     fn interact_apply(&mut self, values: &Values) -> Result<String, String> {

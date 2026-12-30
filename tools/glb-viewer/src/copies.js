@@ -2,7 +2,7 @@
 //
 // 每個複製品是照原物件做的網格，配一個排在原有物件後面的物件編號，
 // 所以點選、換色、顯示與相機都和原物件走同一條路。
-import { Box3 } from 'three';
+import { Box3, Vector3 } from 'three';
 import { toGltf, toModel } from './drag.js';
 import { called } from './names.js';
 import { add, scale, sub } from './vec.js';
@@ -88,6 +88,13 @@ export class Copies {
     if (box.isEmpty()) return null;
     const [a, b] = [toModel(box.min, M_TO_MM), toModel(box.max, M_TO_MM)];
     return [a.map((v, k) => Math.min(v, b[k])), a.map((v, k) => Math.max(v, b[k]))];
+  }
+
+  /// 網格外框的八個角，在模型座標（mm）裡；矩陣要先更新過。
+  corners(mesh) {
+    const { min, max } = mesh.geometry.boundingBox ?? (mesh.geometry.computeBoundingBox(), mesh.geometry.boundingBox);
+    const pick = (i) => new Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z);
+    return Array.from({ length: 8 }, (_, i) => toModel(pick(i).applyMatrix4(mesh.matrixWorld), M_TO_MM));
   }
 
   restBounds(name) {

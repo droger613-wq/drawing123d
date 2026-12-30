@@ -142,6 +142,7 @@ impl SceneSet {
 }
 
 /// 唯讀看一個場景的內容，不管它是不是正在編輯。
+#[derive(Clone, Copy)]
 pub struct SceneView<'a> {
     pub id: &'a str,
     pub nodes: &'a [SceneNode],
@@ -153,6 +154,7 @@ pub struct SceneView<'a> {
 /// 讀檔時的互動資料檢查，正在編輯與收起來的場景共用。
 pub(crate) fn check_interact(setup: &geom::interact::InteractSetup) -> Result<(), String> {
     setup.nodes.iter().filter_map(|n| n.track.as_ref()).try_for_each(geom::interact::Track::validate)?;
+    setup.places.validate()?;
     setup.camera.validate()
 }
 

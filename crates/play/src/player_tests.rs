@@ -223,3 +223,28 @@ fn copies_are_shot_fall_and_go_away() {
     run(&mut p, 1);
     assert!(p.copies().is_empty() && p.hidden().contains("ball"), "{:?}", p.out().errors);
 }
+
+#[test]
+fn walking_into_a_zone_runs_the_blocks() {
+    let code = r#"d123.on("zone", { "block": "e", "again": "ignore", "object": "g_1", "zone": "z", "inside": true }, function* (run) {
+        run.showText("到了"); run.goScene("scene_1/en", 1);
+    });"#;
+    let (cabinet, part) = (AnimTarget::node("g_1"), AnimTarget::node("s_door"));
+    let mut scene = AnimScene::default();
+    let info = |parent| SceneNodeInfo { parent, rest_local: math::IDENTITY, name: String::new() };
+    scene.nodes.insert(cabinet.clone(), info(None));
+    scene.nodes.insert(part, info(Some(cabinet)));
+    let zone = json!({ "id": "z", "name": "", "at": [300, 0, 0], "size": [100, 100, 100] });
+    let logic = json!({ "code": code, "nodes": {}, "clips": {}, "zones": [{ "object": "g_1", "zone": zone }] });
+    let mut data = PlayData { logic: Some(logic), ..Default::default() };
+    data.set_scene(scene);
+    let mut p = Player::new(&data).unwrap();
+    p.set_shape("s_door", ([0.0; 3], [80.0, 80.0, 200.0]));
+    p.step(0.1, STILL, VIEW).unwrap();
+    p.moved_outside("g_1", math::translation([200.0, 0.0, 0.0]));
+    p.step(0.1, STILL, VIEW).unwrap();
+    assert_eq!(p.out().text, "", "下一幀才交給積木");
+    p.step(0.1, STILL, VIEW).unwrap();
+    assert_eq!(p.out().text, "到了", "{:?}", p.out().errors);
+    assert_eq!(p.out().scene.as_ref().map(|s| s.entry.as_str()), Some("scene_1/en"));
+}

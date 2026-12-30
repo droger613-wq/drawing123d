@@ -46,6 +46,12 @@ export function createRuntime(setup) {
   let spawns = [];
   /// 這一幀要播或停的聲音。
   let sounds = [];
+  /// 這一幀要換到哪個場景；第一個說的算。
+  let leaving = null;
+  /// 上一個場景帶來的變數（名稱 → 值），以及不帶進也不帶走的變數編號。
+  const carried = setup.carried ?? {};
+  const own = setup.own ?? [];
+  let names = {};
   /// 還在的複製品，舊的在前。
   const copies = [];
   let made = 0;
@@ -502,6 +508,11 @@ export function createRuntime(setup) {
       playSound(sound) {
         if (!sounds.some((s) => s.do === 'play' && s.sound === sound)) sounds.push({ do: 'play', sound });
       },
+      goScene(entry, secs) {
+        if (!entry || leaving) return;
+        const kept = Object.keys(names).filter((id) => !own.includes(id)).map((id) => [names[id], vars[id]]);
+        leaving = { entry, secs: Math.max(number(secs, 0), 0), vars: Object.fromEntries(kept) };
+      },
       playMusic: (sound) => sounds.push({ do: 'music', sound }),
       stopSound: (what) => sounds.push({ do: 'stop', what }),
       soundVolume: (what, percent) => sounds.push({ do: 'volume', what, percent: Math.min(Math.max(number(percent, 100), 0), 100) }),
@@ -582,7 +593,9 @@ export function createRuntime(setup) {
       if (q) q.answer = e.value;
     } else if (e.type === 'button') emit('button', (o) => o.name === e.name);
     else if (e.type === 'key') emit('key', (o) => o.key === e.key);
-    else if (e.type === 'hit') {
+    else if (e.type === 'zone') {
+      emit('zone', (o) => o.zone === e.zone && o.inside === e.inside && has(e.objects, o.object) && { me: which(e.objects, o.object) });
+    } else if (e.type === 'hit') {
       const { objects: a, others: b } = e;
       emit('hit', (o) => {
         if (has(a, o.object) && has(b, o.other)) return { me: which(a, o.object), other: which(b, o.other) };
@@ -644,6 +657,7 @@ export function createRuntime(setup) {
     views = [];
     spawns = [];
     sounds = [];
+    leaving = null;
     sensed = input.physics ?? sensed;
     stick = input.stick ?? stick;
     steps.clear();
@@ -680,6 +694,7 @@ export function createRuntime(setup) {
       camera: views,
       objects: spawns,
       sounds,
+      scene: leaving,
       steps: [...steps],
       active: tasks.map((t) => t.run.block),
       errors,
@@ -687,8 +702,9 @@ export function createRuntime(setup) {
   }
 
   const api = {
-    variables(names) {
-      for (const id of Object.keys(names)) vars[id] = 0;
+    variables(list) {
+      names = list;
+      for (const id of Object.keys(names)) vars[id] = own.includes(id) ? 0 : (carried[names[id]] ?? 0);
     },
     /// 同名的只認第一個。
     define(name, params, body) {

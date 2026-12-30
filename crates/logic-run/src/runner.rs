@@ -17,6 +17,8 @@ pub enum Event {
     DragEnd { objects: Vec<String> },
     /// 兩個物件碰在一起。
     Hit { objects: Vec<String>, others: Vec<String> },
+    /// 物件進入（`inside`）或離開觸發區。
+    Zone { objects: Vec<String>, zone: String, inside: bool },
     /// 物件碰到地面。
     Ground { objects: Vec<String> },
     Key { key: String },
@@ -102,6 +104,17 @@ pub enum Sound {
     Volume { what: String, percent: f64 },
 }
 
+/// 積木要換場景；和 [`Runner`] 的設定 `carried` 接起來，變數就帶到下一個場景。
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct GoScene {
+    /// `場景編號`，或 `場景編號/入口編號`。
+    pub entry: String,
+    /// 淡出加淡入的秒數。
+    pub secs: f64,
+    /// 變數名稱 → 值。
+    pub vars: serde_json::Map<String, Value>,
+}
+
 /// 畫面上的搖桿，都是 -1 到 1。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub struct Stick {
@@ -169,6 +182,8 @@ pub struct Output {
     pub camera: Vec<CameraOrder>,
     pub objects: Vec<Spawn>,
     pub sounds: Vec<Sound>,
+    #[serde(default)]
+    pub scene: Option<GoScene>,
     /// 這一幀執行到的積木。
     pub steps: Vec<String>,
     /// 還沒做完、停在上面的積木。
@@ -182,7 +197,7 @@ pub struct Runner {
 }
 
 impl Runner {
-    /// `setup` 是 `{code, nodes, clips, physics?}`，由 `doc::Doc::logic_setup` 產生。
+    /// `setup` 是 `{code, nodes, clips, physics?, own?, carried?}`，由 `doc::Doc::logic_setup` 產生。
     pub fn new(setup: &Value) -> Result<Self, String> {
         let runtime = RUNTIME.replacen("\nexport function", "\nfunction", 1);
         // 一律以 JSON 文字往返，兩種引擎的行為才會相同

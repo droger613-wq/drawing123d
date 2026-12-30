@@ -26,6 +26,7 @@ mod command;
 mod edit_state;
 mod exec;
 mod extrude_cut;
+mod visit;
 
 pub use command::{Command, FeatureBoolMode, HoleSpecScope, ShellDir};
 pub use extrude_cut::SketchSweep;
@@ -44,6 +45,8 @@ pub struct Session {
     pub part_edit: Option<PartEditState>,
     /// 共用孔草圖編輯進行中時為 `Some`（見 `SharedHoleEditState`）。
     pub shared_hole_edit: Option<SharedHoleEditState>,
+    /// 試玩走進別的場景時，使用者自己的文件放在這裡（見 `visit.rs`）。
+    home: Option<Box<Doc>>,
 }
 
 impl Session {
@@ -73,6 +76,9 @@ impl Session {
     /// 再依領域分派到 exec/ 的 exec_* 方法。Undo/Redo 留在本函式，
     /// 因為它們是交易邊界本身，不屬於任何建模領域。
     pub fn execute(&mut self, cmd: Command) -> Result<String, String> {
+        if self.visiting() {
+            return Err("正在試玩別的場景，請先停止試玩".into());
+        }
         self.guard_part_edit(&cmd)?;
         self.guard_shared_hole_edit(&cmd)?;
         // 場景指令、復原與重做換的是整份內容；編輯零件或共用孔時文件是暫時的
@@ -195,6 +201,7 @@ impl Session {
                     | Command::DeleteInteractNode { .. }
                     | Command::ApplyInteractPose { .. }
                     | Command::SetInteractCamera { .. }
+                    | Command::SetInteractPlaces { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
                     | Command::RenamePart { .. }
@@ -238,6 +245,7 @@ impl Session {
                     | Command::DeleteInteractNode { .. }
                     | Command::ApplyInteractPose { .. }
                     | Command::SetInteractCamera { .. }
+                    | Command::SetInteractPlaces { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
                     | Command::RenamePart { .. }
@@ -301,6 +309,7 @@ impl Session {
             paste_count: self.paste_count,
             part_edit: None,
             shared_hole_edit: None,
+            home: None,
         };
         staging.execute(cmd.clone())?;
         Ok(staging
@@ -389,6 +398,7 @@ fn is_interact_command(cmd: &Command) -> bool {
         Command::DeleteInteractNode { .. } |
         Command::SetInteractLogic { .. } |
         Command::SetInteractCamera { .. } |
+        Command::SetInteractPlaces { .. } |
         Command::ApplyInteractPose { .. }
     )
 }

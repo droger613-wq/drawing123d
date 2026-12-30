@@ -1,6 +1,6 @@
 //! 和 `tools/glb-viewer/test/logic.mjs` 讀同一份案例，確認 Boa 與瀏覽器結果相同。
 
-use logic_run::{CameraOrder, Event, Input, Physics, Runner, Sensed, Sound, Spawn, Stick};
+use logic_run::{CameraOrder, Event, GoScene, Input, Physics, Runner, Sensed, Sound, Spawn, Stick};
 use serde_json::{Value, json};
 
 /// 案例的輸入直接照欄位讀；`Input` 只需要寫出，不提供讀入。
@@ -13,6 +13,11 @@ fn input(v: &Value) -> Input {
             "button" => Event::Button { name: e["name"].as_str().unwrap().into() },
             "hit" => Event::Hit { objects: objects(), others: serde_json::from_value(e["others"].clone()).unwrap() },
             "answer" => Event::Answer { id: e["id"].as_u64().unwrap(), value: e["value"].as_str().unwrap().into() },
+            "zone" => Event::Zone {
+                objects: objects(),
+                zone: e["zone"].as_str().unwrap().into(),
+                inside: e["inside"].as_bool().unwrap(),
+            },
             "ground" => Event::Ground { objects: objects() },
             other => panic!("案例沒有 {other}"),
         }
@@ -82,7 +87,11 @@ fn boa_matches_the_browser() {
                 let want: Vec<Sound> = serde_json::from_value(want.clone()).unwrap();
                 assert_eq!(out.sounds, want, "{} 第 {i} 步", case["name"]);
             }
-            let others = |k: &&String| !["physics", "camera", "objects", "sounds"].contains(&k.as_str());
+            if let Some(want) = step["want"].get("scene") {
+                let want: Option<GoScene> = serde_json::from_value(want.clone()).unwrap();
+                assert_eq!(out.scene, want, "{} 第 {i} 步", case["name"]);
+            }
+            let others = |k: &&String| !["physics", "camera", "objects", "sounds", "scene"].contains(&k.as_str());
             for (k, want) in step["want"].as_object().unwrap().iter().filter(|(k, _)| others(k)) {
                 // 錯誤訊息的文字由各引擎決定，只比是哪一塊
                 let blocks = || want.as_array().unwrap().iter().map(|e| e["block"].clone()).collect();

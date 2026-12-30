@@ -6,7 +6,7 @@ use eframe::egui::{self, Button, Rect, RichText, ScrollArea, Sense, Ui, UiBuilde
 use logic_ast::{Block, Category, Stack, Workspace, catalog, is_call};
 use ui_kit::LIGHT_CAD;
 
-const TABS: [(Category, &str); 12] = [
+const TABS: [(Category, &str); 13] = [
     (Category::Event, "panel.blocks.cat_event"),
     (Category::Action, "panel.blocks.cat_action"),
     (Category::Time, "panel.blocks.cat_time"),
@@ -18,6 +18,7 @@ const TABS: [(Category, &str); 12] = [
     (Category::Physics, "panel.blocks.cat_physics"),
     (Category::Camera, "panel.blocks.cat_camera"),
     (Category::Sound, "panel.blocks.cat_sound"),
+    (Category::Scene, "panel.blocks.cat_scene"),
     (Category::Function, "panel.blocks.cat_function"),
 ];
 const SCALE: f32 = 0.92;
