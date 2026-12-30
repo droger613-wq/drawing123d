@@ -15,6 +15,7 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.film_clock(raw);
         self.pad_input(ctx, raw);
         self.rig_input(ctx, raw);
     }
@@ -96,6 +97,7 @@ impl eframe::App for App {
         self.scene_sync();
         self.validate_selected_instance();
         self.frames_tick(&ctx);
+        self.film_tick(&ctx);
         self.anim_tick(&ctx);
         self.interact_tick(&ctx);
         self.watch_tick(&ctx);
@@ -105,6 +107,7 @@ impl eframe::App for App {
         self.blocks_marks();
         self.guide_tick();
         self.guide_sound_tick(&ctx);
+        self.film_shoot(&ctx);
         self.validate_picked_hole();
         self.validate_hole_state();
         self.validate_shared_hole_state();
@@ -137,6 +140,7 @@ impl eframe::App for App {
             self.anim_export_dialog_ui(&ctx);
             self.frames_dialog_ui(&ctx);
             self.frames_progress_ui(&ctx);
+            self.film_ui(&ctx);
             self.assembly_dialog_ui(&ctx);
             self.parts_dialogs_ui(&ctx);
             self.hole_spec_dialog_ui(&ctx);

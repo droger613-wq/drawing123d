@@ -38,6 +38,7 @@ mod files;
 mod floating_panels;
 mod import_export_state;
 mod input_ui;
+mod guide_film_ui;
 mod guide_sound_ui;
 mod guide_ui;
 mod guide_watch_ui;

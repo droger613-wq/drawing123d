@@ -1,0 +1,15 @@
+[package]
+name = "movie"
+version = "0.51.2"
+edition = "2024"
+
+# 一格一格的畫面加一軌聲音，存成手機、瀏覽器與簡報軟體都能播的 MP4（H.264＋AAC）。
+# 不碰 GPU、檔案與介面。
+[dependencies]
+oxideav-aac = { workspace = true }
+oxideav-core = { workspace = true }
+rusty_h264-common = { workspace = true }
+rusty_h264-encoder = { workspace = true }
+
+[dev-dependencies]
+voice = { workspace = true }

@@ -66,6 +66,7 @@ fn a_choice_can_only_lead_to_a_step_that_is_there() {
     let steps = vec![GuideStep { next: ask("st_2"), ..step("st_1", "main") }, step("st_2", "main")];
     assert!(doc.set_guide(Guide { steps: steps.clone(), ..Default::default() }).unwrap());
     assert_eq!(doc.guide_secs(), 2.5, "只問去哪裡的那一步不算");
+    assert_eq!(doc.guide_shown().map(|(i, s)| (i, s.id.as_str())).collect::<Vec<_>>(), [(1, "st_2")]);
     // 去的步驟刪掉後，選項留著並標出來
     assert!(doc.set_guide(Guide { steps: steps[..1].to_vec(), ..Default::default() }).unwrap());
     assert!(doc.step_look(&doc.guide.steps[0]).choice_lost);

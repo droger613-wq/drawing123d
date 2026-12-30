@@ -9,6 +9,7 @@ pub(crate) mod camera_panel;
 pub(crate) mod camera_rig;
 pub(crate) mod dot;
 pub(crate) mod guide_caption;
+pub(crate) mod guide_film;
 pub(crate) mod guide_next;
 pub(crate) mod guide_panel;
 pub(crate) mod guide_voice;

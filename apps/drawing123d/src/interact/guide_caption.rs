@@ -1,7 +1,7 @@
 //! 觀看解說時畫面上的說明、選項與按鈕；播到哪一步在 `guide_watch.rs`。
 
 use super::guide_watch::WatchExit;
-use eframe::egui::{self, Align, Align2, Area, Button, Color32, Frame, Id, Label, Layout, Margin, Order, RichText, Sense, Stroke, Ui, vec2};
+use eframe::egui::{self, Align, Align2, Area, Button, Color32, FontId, Frame, Id, Label, Layout, Margin, Order, Painter, Pos2, Rect, RichText, Sense, Stroke, Ui, vec2};
 use geom::guide::Leave;
 use geom::viewer_html::ViewerLang;
 use i18n::I18n;
@@ -14,6 +14,40 @@ const WIDTH: f32 = 720.0;
 const PANEL: Color32 = Color32::from_rgba_premultiplied(14, 30, 50, 238);
 const INK: Color32 = Color32::from_rgb(15, 32, 54);
 const DOT: Color32 = Color32::from_rgb(251, 191, 36);
+/// 標示的底色。
+const MARK: Color32 = Color32::from_rgb(217, 95, 2);
+
+/// 標示零件的名稱標籤。
+pub(crate) struct MarkLabel {
+    pub(crate) rect: Rect,
+    /// 指著零件的那一點。
+    tip: Pos2,
+    text: std::sync::Arc<egui::Galley>,
+}
+
+impl MarkLabel {
+    pub(crate) fn new(painter: &Painter, tip: Pos2, name: String) -> Self {
+        let text = painter.layout_no_wrap(name, FontId::proportional(14.0), Color32::WHITE);
+        let rect = Align2::CENTER_BOTTOM.anchor_size(tip - vec2(0.0, 14.0), text.size() + vec2(16.0, 8.0));
+        Self { rect, tip, text }
+    }
+
+    pub(crate) fn paint(self, painter: &Painter) {
+        painter.line_segment([self.rect.center_bottom(), self.tip], Stroke::new(2.0, MARK));
+        painter.rect_filled(self.rect, 6.0, MARK);
+        painter.galley(self.rect.min + vec2(8.0, 4.0), self.text, Color32::WHITE);
+    }
+}
+
+/// 影片的字幕：和觀看時一樣的框，沒有按鈕。
+pub(crate) fn subtitle(painter: &Painter, stage: Rect, text: &str) {
+    let margin = vec2(18.0, 12.0);
+    let room = (stage.width() - 24.0).min(WIDTH) - margin.x * 2.0;
+    let text = painter.layout(text.to_owned(), FontId::proportional(17.0), Color32::WHITE, room);
+    let rect = Align2::CENTER_BOTTOM.anchor_size(stage.center_bottom() - vec2(0.0, 16.0), text.size() + margin * 2.0);
+    painter.rect_filled(rect, 14.0, PANEL);
+    painter.galley(rect.min + margin, text, Color32::WHITE);
+}
 
 pub(crate) struct Caption<'a> {
     pub(crate) i18n: &'a I18n,

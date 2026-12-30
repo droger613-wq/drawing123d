@@ -105,7 +105,8 @@ impl App {
         if self.guide.sound.listening.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
-        let want = self.guide_heard();
+        // 做影片時不出聲，聲音存在檔案裡
+        let want = if self.guide.film.is_some() { Heard::default() } else { self.guide_heard() };
         if want == self.guide.sound.now {
             return;
         }
@@ -142,7 +143,7 @@ impl App {
     }
 
     /// 現在該聽到什麼。
-    fn guide_heard(&self) -> Heard {
+    pub(super) fn guide_heard(&self) -> Heard {
         let guide = &self.session.doc.guide;
         if let Some(watch) = &self.guide.watch {
             let step = guide.step(&watch.at).filter(|_| watch.speaking());
