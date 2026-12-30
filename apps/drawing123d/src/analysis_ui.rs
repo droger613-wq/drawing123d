@@ -29,6 +29,8 @@ pub(crate) struct AnalysisState {
     /// flat.id → 裁切後網格在 App.meshes 的 key。
     pub clipped: HashMap<String, String>,
     clipped_sig: String,
+    /// 每次重切換新的 key：顯示卡只認 key，同名不會重新上傳。
+    clipped_gen: u64,
     pub deviation: crate::deviation_ui::DeviationState,
 }
 
@@ -44,6 +46,7 @@ impl Default for AnalysisState {
             contacts: None,
             clipped: HashMap::new(),
             clipped_sig: String::new(),
+            clipped_gen: 0,
             deviation: Default::default(),
         }
     }
@@ -283,6 +286,20 @@ fn point_in_loop(p: [f64; 2], pts: &[[f64; 2]]) -> bool {
 /// 分析唯讀 core：文件/語系/網格參照＋adapter 先算好的顯示實體清單
 /// （id、網格 key、world；爆炸/動畫姿勢在 adapter 蒸餾，分析不碰 anim）。
 /// 分析只碰 AnalysisState，裁切網格寫回 App.meshes 走出口。
+/// 剖面位置的數字欄：打字中不限制範圍，否則才打第一位就被拉回邊界。
+fn position_field(ui: &mut egui::Ui, z: &mut f64, lo: f64, hi: f64) -> egui::Response {
+    let field = ui.add(egui::DragValue::new(z).speed(1.0).suffix(" mm"));
+    if !field.has_focus() {
+        *z = z.clamp(lo, hi);
+    }
+    field
+}
+
+/// 剖面位置的滑桿：只在拖動時改值，不動正在打的數字。
+fn position_slider(ui: &mut egui::Ui, z: &mut f64, lo: f64, hi: f64) {
+    ui.add(egui::Slider::new(z, lo..=hi).show_value(false).clamping(egui::SliderClamping::Edits));
+}
+
 pub(crate) struct AnalysisCore<'a> {
     pub(crate) doc: &'a Doc,
     pub(crate) i18n: &'a I18n,
@@ -294,6 +311,7 @@ pub(crate) enum AnalysisExit {
     SetOk(String),
     SetErr(String),
     InsertMesh(String, DisplayMesh),
+    RemoveMesh(String),
 }
 
 pub(crate) struct AnalysisCtx<'a> {
@@ -361,10 +379,8 @@ impl<'a> AnalysisCtx<'a> {
     // 同幀 render 看得到，與原版直接 insert 時序一致。
     fn refresh_section_view(&mut self) {
         if !self.state.section_view {
-            if !self.state.clipped.is_empty() {
-                self.state.clipped.clear();
-                self.state.clipped_sig.clear();
-            }
+            self.drop_clipped();
+            self.state.clipped_sig.clear();
             return;
         }
         let axis = self.state.section_axis;
@@ -378,16 +394,24 @@ impl<'a> AnalysisCtx<'a> {
             return;
         }
         self.state.clipped_sig = sig;
-        self.state.clipped.clear();
+        self.drop_clipped();
+        self.state.clipped_gen += 1;
+        let turn = self.state.clipped_gen;
         for (id, k, world) in flats {
             if let Some(mesh) = self.core.meshes.get(k) {
                 let clipped = clip_mesh(mesh, world, axis, offset);
-                let ck = format!("section-view:{id}");
+                let ck = format!("section-view:{turn}:{id}");
                 self.exits.push(AnalysisExit::InsertMesh(ck.clone(), clipped));
                 self.state.clipped.insert(id.clone(), ck);
             }
         }
         self.analysis_run_section();
+    }
+
+    fn drop_clipped(&mut self) {
+        for (_, key) in self.state.clipped.drain() {
+            self.exits.push(AnalysisExit::RemoveMesh(key));
+        }
     }
 
     fn analysis_export_section(&mut self, ctx: &egui::Context, ext: &'static str) {
@@ -533,16 +557,12 @@ impl<'a> AnalysisCtx<'a> {
                     });
                     ui.horizontal(|ui| {
                         ui.label(&z_label);
-                        ui.add(
-                            egui::DragValue::new(&mut self.state.section_z)
-                                .speed(1.0)
-                                .suffix(" mm"),
-                        );
+                        position_field(ui, &mut self.state.section_z, lo, hi);
                         if ui.button(&run_label).clicked() {
                             run = true;
                         }
                     });
-                    ui.add(egui::Slider::new(&mut self.state.section_z, lo..=hi).show_value(false));
+                    position_slider(ui, &mut self.state.section_z, lo, hi);
                     ui.checkbox(
                         &mut self.state.section_view,
                         &view_label,
