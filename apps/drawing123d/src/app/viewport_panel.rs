@@ -94,13 +94,14 @@ impl App {
             sketch_snap_hit, crosshair_cursor,
         ) = self.viewport_frame_data(rect, gizmo_center, g_scale);
         let nav = self.shots_nav().or(self.chrome.nav);
+        let watching = self.watching();
         let events = show_viewport(
             ui,
             &mut self.camera,
             ViewportParams {
                 rect,
                 mode: self.view.display_mode,
-                show_grid: self.view.show_grid && !self.watching(),
+                show_grid: self.view.show_grid && !watching,
                 exposure: self.view.render_exposure,
                 environment: self.view.render_env,
                 background: self.view.render_bg,
@@ -122,7 +123,7 @@ impl App {
                 dim_overlays: &dim_overlays,
                 crosshair_cursor,
                 nav,
-                show_cube: !self.watching(),
+                show_cube: !watching,
                 home_tip: self.i18n.t("tool.view_home.tip"),
                 snap_labels: snap_labels(&self.i18n),
                 cube_tip: self.i18n.t("tool.viewcube.tip"),

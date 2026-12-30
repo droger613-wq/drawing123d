@@ -146,7 +146,7 @@ impl GuideCtx<'_> {
                 return;
             }
             for (key, on, exit) in [("watch", self.blocked.is_none(), GuideExit::Watch), ("export", true, GuideExit::ExportHtml)] {
-                let tip = self.i18n.t(&format!("panel.guide.{key}_tip"));
+                let tip = self.i18n.t(&format!("panel.guide.{key}_tip")).to_owned();
                 if self.button(ui, on, &format!("panel.guide.{key}")).on_hover_text(tip).clicked() {
                     self.exits.push(exit);
                 }
