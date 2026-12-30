@@ -56,9 +56,24 @@ fn deleted_ones_stop_and_edited_ones_are_reloaded() {
 
 #[test]
 fn bones_are_joined_to_their_parents() {
-    let rig = person();
+    let mut rig = person();
+    let mut play = FigurePlay::default();
     let (mut lines, mut marks) = (Vec::new(), Vec::new());
-    draw_bones(&rig, &rig.placed(&rig.rest()), &mut lines, &mut marks);
+    play.find_movers("a", &rig, vec![]);
+    draw_bones(&rig, &rig.placed(&rig.rest()), play.movers("a").unwrap(), &mut lines, &mut marks);
     // 14 根接在上一層，頭、兩手、兩腳各多一段末端
     assert_eq!((lines.len(), marks.len()), (19, 15));
+
+    // 匯入的骨架不知道哪根是哪根：只畫帶動身體的，中間跳過的接起來
+    rig.bones.iter_mut().for_each(|b| (b.role, b.tip) = (None, None));
+    let rest = rig.placed(&rig.rest());
+    let on = [Role::Hips, Role::LeftUpperArm, Role::LeftHand].map(|r| r as u16);
+    let skins = on.map(|b| Skin::rigid(b, DMat4::IDENTITY));
+    play.find_movers("a", &rig, skins.iter().collect());
+    lines.clear();
+    marks.clear();
+    draw_bones(&rig, &rest, play.movers("a").unwrap(), &mut lines, &mut marks);
+    assert_eq!((lines.len(), marks.len()), (2, 3));
+    let at = |r: Role| rest[r as usize].w_axis.truncate().as_vec3();
+    assert_eq!((lines[1].a, lines[1].b), (at(Role::LeftUpperArm), at(Role::LeftHand)));
 }

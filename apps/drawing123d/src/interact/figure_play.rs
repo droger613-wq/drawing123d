@@ -1,7 +1,8 @@
 //! 在編輯器播放人物的動作：每個人物各播各的，重複播放；只影響畫面，不改文件。
 
-use geom::figure::{Motion, Rig, Track};
+use geom::figure::{Motion, Rig, Skin, Track};
 use glam::{DMat4, DVec3};
+use std::collections::HashMap;
 use viewport_egui::{PointMarker, ThickLineSegment};
 
 const BONE: [f32; 4] = [0.10, 0.42, 0.85, 1.0];
@@ -26,6 +27,8 @@ pub(crate) struct FigurePlay {
     list: Vec<Playing>,
     /// 看骨架。
     pub(crate) bones: bool,
+    /// 人物 → 它的實體怎麼跟著動，以及因此要畫哪些骨頭。
+    movers: HashMap<String, (Vec<Skin>, Vec<bool>)>,
 }
 
 impl FigurePlay {
@@ -48,6 +51,25 @@ impl FigurePlay {
     /// 這個人物正在播這個動作。
     pub(crate) fn of(&mut self, figure: &str, motion: &str) -> Option<&mut Playing> {
         self.list.iter_mut().find(|p| p.figure == figure && p.motion.id == motion)
+    }
+
+    /// 找出要畫的骨頭：帶動身體的，以及人形的每一根。人物沒改就不重算。
+    pub(crate) fn find_movers(&mut self, figure: &str, rig: &Rig, skins: Vec<&Skin>) {
+        let known = |(old, list): &(Vec<Skin>, Vec<bool>)| list.len() == rig.bones.len() && old.iter().eq(skins.iter().copied());
+        if self.movers.get(figure).is_some_and(known) {
+            return;
+        }
+        let mut show: Vec<bool> = rig.bones.iter().map(|b| b.role.is_some()).collect();
+        for b in skins.iter().flat_map(|s| s.movers()) {
+            if let Some(s) = show.get_mut(usize::from(b)) {
+                *s = true;
+            }
+        }
+        self.movers.insert(figure.to_owned(), (skins.into_iter().cloned().collect(), show));
+    }
+
+    pub(crate) fn movers(&self, figure: &str) -> Option<&[bool]> {
+        self.movers.get(figure).map(|(_, show)| show.as_slice())
     }
 
     /// 往前走；回傳有沒有人在動。
@@ -81,21 +103,23 @@ impl FigurePlay {
     }
 }
 
-/// 畫出骨架；`placed` 是每根骨頭在世界的位置。
-pub(crate) fn draw_bones(rig: &Rig, placed: &[DMat4], lines: &mut Vec<ThickLineSegment>, marks: &mut Vec<PointMarker>) {
-    draw_sticks(rig, placed, lines);
+/// 畫出骨架；`placed` 是每根骨頭在世界的位置，`show` 是要畫哪些。
+pub(crate) fn draw_bones(rig: &Rig, placed: &[DMat4], show: &[bool], lines: &mut Vec<ThickLineSegment>, marks: &mut Vec<PointMarker>) {
+    draw_sticks(rig, placed, show, lines);
+    let on: Vec<&DMat4> = placed.iter().zip(show).filter(|(_, s)| **s).map(|(m, _)| m).collect();
     // 骨頭多的人物圓點小一點，才看得清楚
-    let size_px = if placed.len() > 30 { 6.0 } else { 10.0 };
-    marks.extend(placed.iter().map(|m| PointMarker { pos: m.w_axis.truncate().as_vec3(), color: JOINT, size_px, depth_test: false }));
+    let size_px = if on.len() > 30 { 6.0 } else { 10.0 };
+    marks.extend(on.iter().map(|m| PointMarker { pos: m.w_axis.truncate().as_vec3(), color: JOINT, size_px, depth_test: false }));
 }
 
-/// 骨頭之間的連線。
-pub(super) fn draw_sticks(rig: &Rig, placed: &[DMat4], lines: &mut Vec<ThickLineSegment>) {
+/// 骨頭之間的連線；不畫的骨頭跳過去，接到更上一層。
+pub(super) fn draw_sticks(rig: &Rig, placed: &[DMat4], show: &[bool], lines: &mut Vec<ThickLineSegment>) {
     let at = |i: usize| placed[i].w_axis.truncate().as_vec3();
     let mut line = |a, b| lines.push(ThickLineSegment { a, b, color: BONE, width_px: 3.0, depth_test: false });
-    for (i, b) in rig.bones.iter().enumerate() {
-        if let Some(p) = b.parent {
-            line(at(usize::from(p)), at(i));
+    let up = |i: usize| rig.bones[i].parent.map(usize::from);
+    for (i, b) in rig.bones.iter().enumerate().filter(|(i, _)| show[*i]) {
+        if let Some(p) = std::iter::successors(up(i), |p| up(*p)).find(|p| show[*p]) {
+            line(at(p), at(i));
         }
         if let Some(tip) = b.tip {
             line(at(i), placed[i].transform_point3(DVec3::from(tip)).as_vec3());

@@ -57,6 +57,15 @@ fn a_moved_and_scaled_object_bends_the_same() {
 }
 
 #[test]
+fn bones_without_weight_do_not_move_anything() {
+    let (_, _, mut skin) = strip();
+    assert_eq!(skin.movers(), [0, 1]);
+    skin.bones.push((7, short(DMat4::IDENTITY)));
+    assert_eq!(skin.movers(), [0, 1]);
+    assert_eq!(Skin { weights: None, ..skin }.movers(), [0]);
+}
+
+#[test]
 fn a_changed_mesh_follows_the_first_bone_as_a_whole() {
     let (mesh, shown, skin) = strip();
     let bent = Worn::new(&skin, DMat4::IDENTITY, &shown, Some((&mesh, "別的"))).bend(&shown, &leaning());

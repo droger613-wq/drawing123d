@@ -63,7 +63,7 @@ fn an_imported_motion_plays_until_the_panel_closes() {
     assert_eq!(count(&h), 0);
     h.get_by_label("看骨架").click();
     steps(&mut h);
-    assert_eq!(count(&h), 3);
+    assert_eq!(count(&h), 2, "「外層」沒有帶動身體，不畫");
 
     h.state_mut().figures.open = false;
     steps(&mut h);

@@ -104,7 +104,9 @@ impl App {
             let Some(place) = doc.world_of(&f.node.id) else { continue };
             let placed = self.figures.play.placed(&f.node.id, f.rig).unwrap_or_else(|| f.rig.placed(&f.rig.rest()));
             let placed: Vec<DMat4> = placed.iter().map(|m| place * *m).collect();
-            draw_bones(f.rig, &placed, lines, marks);
+            if let Some(show) = self.figures.play.movers(&f.node.id) {
+                draw_bones(f.rig, &placed, show, lines, marks);
+            }
         }
     }
 }

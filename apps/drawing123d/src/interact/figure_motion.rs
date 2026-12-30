@@ -215,7 +215,7 @@ impl MotionDraft {
     pub(crate) fn draw(&self, camera: &Camera, h: f32, place: &DMat4, lines: &mut Vec<ThickLineSegment>, marks: &mut Vec<PointMarker>) {
         let placed: Vec<DMat4> = self.placed().iter().map(|m| *place * *m).collect();
         let at = |i: usize| placed[i].w_axis.truncate().as_vec3();
-        draw_sticks(&self.rig, &placed, lines);
+        draw_sticks(&self.rig, &placed, &vec![true; placed.len()], lines);
         for i in 0..placed.len() {
             let on = self.bone == Some(i) || self.hover == Some(i);
             let (color, size_px) = if on { (HOT, 17.0) } else { (JOINT, 12.0) };

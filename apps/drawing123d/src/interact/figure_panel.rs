@@ -3,10 +3,11 @@
 use super::WIDTH;
 use super::camera_panel::NARROW;
 use super::figure_motion::MotionDraft;
+use super::figure_motion_panel::time_slider;
 use super::figure_play::FigurePlay;
 use super::figure_rig::RigDraft;
 use doc::{Doc, Figure};
-use eframe::egui::{self, Align2, Button, Checkbox, RichText, Slider, TextEdit, Ui, vec2};
+use eframe::egui::{self, Align2, Button, Checkbox, RichText, TextEdit, Ui, vec2};
 use geom::figure::{Body, Preset, Rig};
 use i18n::I18n;
 use ui_kit::LIGHT_CAD;
@@ -79,6 +80,7 @@ impl FigureCtx<'_> {
             .open(&mut open)
             .pivot(pivot)
             .default_pos(at)
+            .default_height(height + 40.0)
             .resizable(false)
             .show(ctx, |ui| {
                 ui.set_width(WIDTH.min(stage.width() - 40.0));
@@ -197,7 +199,7 @@ impl FigureCtx<'_> {
                 p.paused = !p.paused;
             }
             let secs = p.secs();
-            if ui.add(Slider::new(&mut p.at, 0.0..=secs).max_decimals(2)).changed() {
+            if time_slider(ui, &mut p.at, secs) {
                 p.paused = true;
             }
         });

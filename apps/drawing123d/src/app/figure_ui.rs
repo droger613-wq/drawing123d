@@ -28,6 +28,12 @@ impl App {
     fn figure_play_tick(&mut self, ctx: &egui::Context) {
         let figures = self.session.doc.figures();
         self.figures.play.check(|id| figures.iter().find(|f| f.node.id == id).map(|f| f.rig));
+        if self.figures.play.bones {
+            for f in &figures {
+                let skins = self.session.doc.figure_solids(&f.node.id).into_iter().filter_map(|(s, _)| s.skin.as_ref()).collect();
+                self.figures.play.find_movers(&f.node.id, f.rig, skins);
+            }
+        }
         let free = self.places_blocked().is_none();
         if free && self.figures.play.tick(ctx.input(|i| f64::from(i.stable_dt)).min(0.1)) {
             ctx.request_repaint();
