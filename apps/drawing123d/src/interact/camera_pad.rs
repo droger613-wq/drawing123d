@@ -1,6 +1,6 @@
 //! 鏡頭控制球：中間是視角方塊，四周是按住就一直動的立體箭頭。
 //!
-//! 上下左右平放成十字，「前」在右上、「後」在右下。轉動直接拖曳方塊；左下角的圓鈕打開輸入角度的欄位。
+//! 上下左右平放成十字，「前」在右上往畫面裡面指、「後」在右下朝自己指。轉動直接拖曳方塊；左下角的圓鈕打開輸入角度的欄位。
 
 use crate::blocks::pad::{Touched, Zone};
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2, pos2, vec2};
@@ -13,11 +13,15 @@ const EYE: f32 = 4.2;
 /// 箭頭是圓錐：底離中心多遠、多長、底的半徑、名稱離底多遠。
 const NEAR: f32 = 0.38;
 const LONG: f32 = 0.35;
+/// 斜著擺的看起來會變短，做長一點。
+const SLANTED: f32 = 0.42;
 const ROUND: f32 = 0.165;
 const LABEL: f32 = 0.13;
-/// 「前」「後」的底離中心往右、往上下多遠。
-const SIDE: f32 = 0.58;
-const CORNER: f32 = 0.62;
+/// 往畫面裡面的方向：斜斜往右上遠去，才看得出前後。
+const AWAY: Vec3 = Vec3::new(0.74, 0.48, -0.471);
+/// 「前」「後」的中間離中心往右、往上下多遠。
+const SIDE: f32 = 0.62;
+const CORNER: f32 = 0.7;
 /// 手指離圓錐多近也算按到。
 const LOOSE: f32 = 0.03;
 /// 中間方塊的框，以及整個控制球（一半）。
@@ -45,14 +49,21 @@ const fn key(base: Vec3, way: Vec3, color: Color32, push: RigPush) -> Key {
     Key { base, way, color, push }
 }
 
+/// 斜著擺的箭頭，中間在這個位置。
+const fn slanted(x: f32, y: f32, k: f32, push: RigPush) -> Key {
+    let half = k * SLANTED / 2.0;
+    let base = Vec3::new(x - AWAY.x * half, y - AWAY.y * half, -AWAY.z * half);
+    key(base, Vec3::new(AWAY.x * k, AWAY.y * k, AWAY.z * k), GREEN, push)
+}
+
 /// 名稱的順序相同。
 static KEYS: [Key; SWITCH] = [
     key(Vec3::new(NEAR, 0.0, 0.0), Vec3::X, RED, RigPush { right: 1.0, ..STILL }),
     key(Vec3::new(-NEAR, 0.0, 0.0), Vec3::NEG_X, RED, RigPush { right: -1.0, ..STILL }),
     key(Vec3::new(0.0, NEAR, 0.0), Vec3::Y, BLUE, RigPush { up: 1.0, ..STILL }),
     key(Vec3::new(0.0, -NEAR, 0.0), Vec3::NEG_Y, BLUE, RigPush { up: -1.0, ..STILL }),
-    key(Vec3::new(SIDE, CORNER, 0.0), Vec3::Y, GREEN, RigPush { ahead: 1.0, ..STILL }),
-    key(Vec3::new(SIDE, -CORNER, 0.0), Vec3::NEG_Y, GREEN, RigPush { ahead: -1.0, ..STILL }),
+    slanted(SIDE, CORNER, 1.0, RigPush { ahead: 1.0, ..STILL }),
+    slanted(SIDE, -CORNER, -1.0, RigPush { ahead: -1.0, ..STILL }),
 ];
 /// 開關角度欄位的圓鈕，編號接在箭頭後面。
 pub(crate) const SWITCH: usize = 6;
@@ -77,7 +88,19 @@ impl Key {
         self.base + self.way * along
     }
 
+    fn long(&self) -> f32 {
+        if self.way.z == 0.0 { LONG } else { SLANTED }
+    }
+
+    /// 名稱放哪裡；斜著擺的，尖端朝裡面時靠近底，朝自己時靠近尖端。
+    fn label(&self) -> Vec3 {
+        self.at(LABEL + 0.06 * self.way.z)
+    }
+
     fn has(&self, p: Vec2) -> bool {
+        if self.way.z != 0.0 {
+            return (p - project(self.at(SLANTED / 2.0))).length() <= ROUND + LOOSE * 2.0;
+        }
         let off = Vec3::new(p.x, -p.y, 0.0) - self.base;
         let along = off.dot(self.way);
         (-LOOSE..=LONG + LOOSE).contains(&along) && (off - self.way * along).length() <= ROUND + LOOSE
@@ -86,15 +109,16 @@ impl Key {
     /// `sink` 是按下去時往中心縮多少。
     fn build(&self, out: &mut Vec<Facet>, color: Color32, sink: f32) {
         const SIDES: usize = 24;
-        let (base, tip) = (self.at(-sink), self.at(LONG - sink));
-        let u = self.way.cross(Vec3::Z);
+        let (base, tip) = (self.at(-sink), self.at(self.long() - sink));
+        let u = self.way.cross(Vec3::Z).normalize();
+        let w = self.way.cross(u);
         let round = |i: f32| {
             let (sin, cos) = (i / SIDES as f32 * TAU).sin_cos();
-            u * cos + Vec3::Z * sin
+            u * cos + w * sin
         };
         let rim = |i: usize| base + round(i as f32) * ROUND;
         for i in 0..SIDES {
-            let normal = (round(i as f32 + 0.5) + self.way * (ROUND / LONG)).normalize();
+            let normal = (round(i as f32 + 0.5) + self.way * (ROUND / self.long())).normalize();
             out.push(Facet { corners: vec![rim(i), rim(i + 1), tip], normal, color });
         }
         out.push(Facet { corners: (0..SIDES).map(rim).collect(), normal: -self.way, color });
@@ -165,7 +189,7 @@ impl CameraPad {
     #[cfg(test)]
     pub(crate) fn key_at(&self, i: usize) -> Pos2 {
         match KEYS.get(i) {
-            Some(key) => self.place(key.at(LABEL)),
+            Some(key) => self.place(key.label()),
             None => self.center + SWITCH_AT * self.size,
         }
     }
@@ -193,7 +217,7 @@ impl CameraPad {
         }
         self.paint_facets(p, facets);
         for (key, name) in KEYS.iter().zip(names) {
-            self.paint_name(p, key.at(LABEL), name);
+            self.paint_name(p, key.label(), name);
         }
         self.paint_switch(p, hover == Some(Zone::Button(SWITCH)), switch);
     }
