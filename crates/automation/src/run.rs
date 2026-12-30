@@ -174,7 +174,11 @@ fn run_one(
     let before = snapshot(&session.doc);
     let message = manage::apply(session, kernel, paths, &op)?;
     let after = snapshot(&session.doc);
-    let (created, removed, modified) = diff(&before, &after);
+    let (mut created, removed, modified) = diff(&before, &after);
+    if matches!(op, Op::SceneAdd { .. }) {
+        // 別名要指向場景本身，複製過來的物件沿用原來的 id，不算新增
+        created = vec![session.doc.scenes().active().to_owned()];
+    }
 
     Ok(Step { op: op_name, message, alias, created, removed, modified })
 }
@@ -264,15 +268,16 @@ fn lookup(name: &str, aliases: &BTreeMap<String, Vec<String>>, last: &[String]) 
 }
 
 /// 文件的快照：節點的文件順序（遞迴，含群組內的物件）與各 id 的內容，
-/// 外加非節點的新增 id（零件庫 part_id、孔規格 id、孔 id、約束 id）。
+/// 外加非節點的新增 id（場景 id、零件庫 part_id、孔規格 id、孔 id、約束 id）。
 ///
 /// 非節點 id 只進 `created`（讓 `as` 別名能綁、後續操作能用 `$別名` 引用），
 /// 不進 `removed`／`modified`，那兩個維持「場景節點」的語義不變。
 /// 內部鍵帶 owner（孔帶所屬 instance、約束帶所屬草圖）：約束 id 是每張草圖
 /// 各自的命名空間，兩張草圖都有 `c_1` 時，新加的那條仍要能被 diff 抓到。
 pub(crate) struct Snapshot {
-    order: Vec<String>,
-    map: HashMap<String, SceneNode>,
+    /// (場景 id, 節點 id)：複製出來的場景物件 id 相同，要分開記。
+    order: Vec<(String, String)>,
+    map: HashMap<(String, String), SceneNode>,
     /// (內部鍵, 對外 id)，依文件順序：零件庫、孔規格、再走節點樹的孔／約束。
     extra_order: Vec<(String, String)>,
     extra: HashSet<String>,
@@ -287,44 +292,45 @@ impl Snapshot {
 }
 
 pub(crate) fn snapshot(doc: &Doc) -> Snapshot {
-    fn walk(n: &SceneNode, snap: &mut Snapshot) {
-        snap.order.push(n.id().to_owned());
-        snap.map.insert(n.id().to_owned(), n.clone());
+    fn walk(scene: &str, n: &SceneNode, snap: &mut Snapshot) {
+        let key = (scene.to_owned(), n.id().to_owned());
+        snap.order.push(key.clone());
+        snap.map.insert(key, n.clone());
         match n {
             SceneNode::Group(g) => {
                 for c in &g.children {
-                    walk(c, snap);
+                    walk(scene, c, snap);
                 }
             }
             SceneNode::Sketch(sk) => {
                 for c in &sk.constraints {
-                    snap.push_extra(format!("constraint\0{}\0{}", sk.id, c.id()), c.id());
+                    snap.push_extra(format!("constraint\0{scene}\0{}\0{}", sk.id, c.id()), c.id());
                 }
             }
             SceneNode::Assembly(a) => {
                 for inst in &a.instances {
                     for h in &inst.holes {
-                        snap.push_extra(format!("hole\0{}\0{}", inst.id, h.id), &h.id);
+                        snap.push_extra(format!("hole\0{scene}\0{}\0{}", inst.id, h.id), &h.id);
                     }
                     for h in &inst.shared_holes {
-                        snap.push_extra(format!("shole\0{}\0{}", inst.id, h.id), &h.id);
+                        snap.push_extra(format!("shole\0{scene}\0{}\0{}", inst.id, h.id), &h.id);
                     }
                 }
             }
             SceneNode::Instance(i) => {
                 for h in &i.holes {
-                    snap.push_extra(format!("hole\0{}\0{}", i.id, h.id), &h.id);
+                    snap.push_extra(format!("hole\0{scene}\0{}\0{}", i.id, h.id), &h.id);
                 }
                 for h in &i.shared_holes {
-                    snap.push_extra(format!("shole\0{}\0{}", i.id, h.id), &h.id);
+                    snap.push_extra(format!("shole\0{scene}\0{}\0{}", i.id, h.id), &h.id);
                 }
             }
             SceneNode::Solid(sol) => {
                 for h in &sol.holes {
-                    snap.push_extra(format!("hole\0{}\0{}", sol.id, h.id), &h.id);
+                    snap.push_extra(format!("hole\0{scene}\0{}\0{}", sol.id, h.id), &h.id);
                 }
                 for h in &sol.shared_holes {
-                    snap.push_extra(format!("shole\0{}\0{}", sol.id, h.id), &h.id);
+                    snap.push_extra(format!("shole\0{scene}\0{}\0{}", sol.id, h.id), &h.id);
                 }
             }
         }
@@ -344,20 +350,24 @@ pub(crate) fn snapshot(doc: &Doc) -> Snapshot {
     for h in &doc.part_library.shared_holes {
         snap.push_extra(format!("shared\0{}", h.id), &h.id);
     }
-    for a in &doc.annotations {
-        snap.push_extra(format!("annotation\0{}", a.id), &a.id);
-    }
-    for n in &doc.interact.nodes {
-        snap.push_extra(format!("node\0{}", n.id), &n.id);
-    }
-    for c in &doc.anim_clips {
-        snap.push_extra(format!("clip\0{}", c.id), &c.id);
-        for a in &c.actions {
-            snap.push_extra(format!("act\0{}\0{}", c.id, a.id), &a.id);
+    for v in doc.scene_views() {
+        let scene = v.id;
+        snap.push_extra(format!("scene\0{scene}"), scene);
+        for a in v.annotations {
+            snap.push_extra(format!("annotation\0{scene}\0{}", a.id), &a.id);
         }
-    }
-    for n in &doc.nodes {
-        walk(n, &mut snap);
+        for n in &v.interact.nodes {
+            snap.push_extra(format!("node\0{scene}\0{}", n.id), &n.id);
+        }
+        for c in v.anim_clips {
+            snap.push_extra(format!("clip\0{scene}\0{}", c.id), &c.id);
+            for a in &c.actions {
+                snap.push_extra(format!("act\0{scene}\0{}\0{}", c.id, a.id), &a.id);
+            }
+        }
+        for n in v.nodes {
+            walk(scene, n, &mut snap);
+        }
     }
     snap
 }
@@ -369,7 +379,8 @@ pub(crate) fn diff(before: &Snapshot, after: &Snapshot) -> (Vec<String>, Vec<Str
     let created: Vec<String> = after
         .order
         .iter()
-        .filter(|id| !before.map.contains_key(*id))
+        .filter(|key| !before.map.contains_key(*key))
+        .map(|key| &key.1)
         .chain(
             after
                 .extra_order
@@ -381,15 +392,15 @@ pub(crate) fn diff(before: &Snapshot, after: &Snapshot) -> (Vec<String>, Vec<Str
         .cloned()
         .collect();
     let removed: Vec<String> =
-        before.order.iter().filter(|id| !after.map.contains_key(*id)).cloned().collect();
+        before.order.iter().filter(|key| !after.map.contains_key(*key)).map(|key| key.1.clone()).collect();
     let modified: Vec<String> = after
         .order
         .iter()
-        .filter(|id| match (before.map.get(*id), after.map.get(*id)) {
+        .filter(|key| match (before.map.get(*key), after.map.get(*key)) {
             (Some(b), Some(a)) => b != a,
             _ => false,
         })
-        .cloned()
+        .map(|key| key.1.clone())
         .collect();
     (created, removed, modified)
 }

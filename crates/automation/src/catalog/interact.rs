@@ -1,0 +1,70 @@
+//! 互動（節點、軌道、程式、鏡頭）操作的說明，由 `catalog::OPS` 引用。
+
+use super::{OpDoc, p};
+
+pub(super) const NODE_SET: OpDoc = OpDoc {
+    name: "interact_node_set",
+    summary: "在物件上放互動節點，設定六個自由度；之後在「互動」預覽可拖動。一個物件一個節點，重送會取代。",
+    params: &[
+        p("target", "object", true, "會被帶動的物件：{\"id\":…} 或 {\"assembly_id\":…,\"instance_id\":…}"),
+        p("pos", "[f64;3]", false, "節點原點（世界座標 mm），省略＝物件原點"),
+        p("rot_deg", "[f64;3]", false, "節點方向，繞世界 X、Y、Z 的角度（度）").default("[0,0,0]"),
+        p("dofs", "object", false, "鍵 tx、ty、tz（mm）與 rx、ry、rz（度），值為 \"fixed\"、\"free\" 或 [最小,最大]；沒列出的固定。範圍要包含目前位置（新節點為 0）").default("{}"),
+        p("attach", "object", false, "接在哪個物件上（格式同 target），會跟著它動；省略＝不接"),
+    ],
+    example: r#"{"op":"interact_node_set","target":{"id":"s_1"},"pos":[0,0,0],"dofs":{"rz":[0,90]},"as":"鉸鏈"}"#,
+};
+
+pub(super) const TRACK_SET: OpDoc = OpDoc {
+    name: "interact_track_set",
+    summary: "讓物件沿著草圖線、實體的邊或面移動，並接在路徑所在的物件上。圓柱面會變成繞軸轉加沿軸滑的一般節點。",
+    params: &[
+        p("target", "object", true, "會被帶動的物件：{\"id\":…} 或 {\"assembly_id\":…,\"instance_id\":…}"),
+        p("source_id", "string", true, "路徑所在的草圖或實體 id"),
+        p("edge", "u32", false, "實體的邊編號（query --edges）；邊與面擇一"),
+        p("face", "u32", false, "實體的面編號（query --faces）"),
+        p("entity_id", "string", false, "草圖裡的線 id，端點相連的線會接成一條；省略＝第一條"),
+        p("contact", "[f64;3]", false, "接觸點取路徑上離這裡最近的位置（世界座標 mm），省略＝物件原點"),
+        p("follow", "bool", false, "跟著路徑或表面轉向；false＝保持原來的方向").default("true"),
+        p("range", "[f64;2]", false, "只能在路徑的這一段移動（離起點的長度 mm），要包含目前位置；只用於線與邊"),
+    ],
+    example: r#"{"op":"interact_track_set","target":{"id":"s_1"},"source_id":"$草圖","as":"軌道"}"#,
+};
+
+pub(super) const NODE_DELETE: OpDoc = OpDoc {
+    name: "interact_node_delete",
+    summary: "刪除互動節點，物件不動。",
+    params: &[p("id", "string", true, "節點 id（info 的 interact_nodes）")],
+    example: r#"{"op":"interact_node_delete","id":"node_1"}"#,
+};
+
+pub(super) const LOGIC_SET: OpDoc = OpDoc {
+    name: "interact_logic_set",
+    summary: "取代整份互動程式（Blockly 積木的 JSON）。積木有問題也會寫入，用 info 的 interact_logic 查 issues。在桌面、網頁版試玩，或匯出的 HTML、Bevy 專案裡執行。",
+    params: &[
+        p("workspace", "object|string", true, "Blockly 工作區；積木接得長時改傳 JSON 文字，也收 Blockly 舊的 XML 文字。欄位 OBJ 填物件 id（組裝零件為 組裝id/零件id）、NODE 填節點 id、CLIP 填段落 id；{} 清空"),
+    ],
+    example: r##"{"op":"interact_logic_set","workspace":{"blocks":{"languageVersion":0,"blocks":[{"type":"d123_on_click","id":"a","fields":{"OBJ":"s_1","AGAIN":"ignore"},"next":{"block":{"type":"d123_set_color","id":"b","fields":{"OBJ":"s_1","COLOR":"#f5c518"}}}}]}}}"##,
+};
+
+pub(super) const CAMERA_SET: OpDoc = OpDoc {
+    name: "interact_camera_set",
+    summary: "取代整份鏡頭設定：存下的視角、開場鏡頭、玩家能不能轉動或縮放。在桌面、網頁版試看，並用於匯出的 HTML 與 Bevy 專案。全部省略就是清空。",
+    params: &[
+        p("shots", "object[]", false, "鏡頭清單，每個有 name、pos 與 target（世界座標 mm），可加 fov（畫面正中央正方形的視角，5～120 度，預設 35）、flat（true＝2D 正交投影，遠近一樣大）、roll（左右傾斜的度數，正的往右歪）、path（錄下的移動：{frames:[[秒, 鏡頭x,y,z, 看著x,y,z, 傾斜],…]}，從 0 秒開始，中間直線內插；省略時位置沒改的鏡頭沿用原來錄的）與 id").default("[]"),
+        p("start", "string", false, "開場鏡頭的名稱或 id；省略＝打開時看全部物件"),
+        p("lock_turn", "bool", false, "true＝玩家不能轉動視角").default("false"),
+        p("lock_zoom", "bool", false, "true＝玩家不能縮放與平移").default("false"),
+    ],
+    example: r#"{"op":"interact_camera_set","shots":[{"name":"門口","pos":[0,-300,80],"target":[0,0,20]}],"start":"門口","lock_turn":true}"#,
+};
+
+pub(super) const POSE_APPLY: OpDoc = OpDoc {
+    name: "interact_pose_apply",
+    summary: "把物件移到節點自由度的指定值並寫回模型；接在它身上的物件一起動。",
+    params: &[
+        p("id", "string", true, "節點 id（info 的 interact_nodes）"),
+        p("values", "object", true, "鍵 tx、ty、tz（mm）與 rx、ry、rz（度）的目標值；超出範圍或固定的自由度會報錯"),
+    ],
+    example: r#"{"op":"interact_pose_apply","id":"node_1","values":{"rz":45}}"#,
+};

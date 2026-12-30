@@ -444,6 +444,7 @@ impl App {
         match action {
             DocumentAction::New => {
                 self.exec(Command::NewDoc);
+                self.scenes_reset();
                 // 新文件套用 App 預設顯示單位（0.26.0）
                 self.apply_default_unit();
                 self.file.current_file = None;

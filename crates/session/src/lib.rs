@@ -85,6 +85,9 @@ impl Session {
         if is_interact_command(&cmd) {
             return self.exec_interact(cmd);
         }
+        if is_scene_command(&cmd) {
+            return self.exec_scenes(cmd);
+        }
         if is_io_command(&cmd) {
             return self.exec_io(cmd);
         }
@@ -159,6 +162,9 @@ impl Session {
                     .into(),
             );
         }
+        if self.part_edit.is_some() && is_scene_command(cmd) {
+            return Err("正在編輯零件，請先完成或取消零件編輯".into());
+        }
         if self.part_edit.is_some()
             && matches!(
                 cmd,
@@ -199,6 +205,9 @@ impl Session {
     fn guard_shared_hole_edit(&self, cmd: &Command) -> Result<(), String> {
         // 共用孔草圖編輯期間：原文件收起來了，零件庫／孔／組裝管理與
         // 開新文件都不能在編輯場景裡做；草圖編輯指令照常可用。
+        if self.shared_hole_edit.is_some() && is_scene_command(cmd) {
+            return Err("正在編輯共用孔草圖，請先完成或取消編輯".into());
+        }
         if self.shared_hole_edit.is_some()
             && matches!(
                 cmd,
@@ -372,6 +381,18 @@ fn is_interact_command(cmd: &Command) -> bool {
     )
 }
 
+fn is_scene_command(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::AddScene { .. } |
+        Command::DeleteScene { .. } |
+        Command::RenameScene { .. } |
+        Command::MoveScene { .. } |
+        Command::SetStartScene { .. } |
+        Command::SwitchScene { .. }
+    )
+}
+
 fn is_library_command(cmd: &Command) -> bool {
     matches!(
         cmd,
@@ -487,6 +508,8 @@ fn is_feature_command(cmd: &Command) -> bool {
 mod interact_tests;
 #[cfg(test)]
 mod erase_tests;
+#[cfg(test)]
+mod scenes_tests;
 #[cfg(test)]
 mod smart_scale_tests;
 #[cfg(test)]

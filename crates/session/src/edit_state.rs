@@ -37,6 +37,13 @@ pub struct SharedHoleEditState {
 
 
 impl Session {
+    /// 檔案的場景清單。編輯零件或共用孔時 `doc` 是暫時的編輯場景，仍回傳原文件的。
+    pub fn scenes(&self) -> &doc::SceneSet {
+        let part = self.part_edit.as_ref().map(|e| &e.saved_doc);
+        let shared = self.shared_hole_edit.as_ref().map(|e| &e.saved_doc);
+        part.or(shared).unwrap_or(&self.doc).scenes()
+    }
+
     /// 零件編輯進行中時回傳 `(part_id, 零件名稱)`，否則 `None`。UI 橫幅用。
     pub fn part_editing(&self) -> Option<(&str, &str)> {
         self.part_edit

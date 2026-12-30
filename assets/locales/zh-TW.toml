@@ -1256,6 +1256,7 @@ assembly = "組裝匯入"
 assembly_sub = "建立組裝節點，實例共用零件原型，可用爆炸圖散開看"
 
 [dialog.export_format]
+scene_only = "這個檔案有多個場景，只會匯出目前的「{name}」。"
 title = "匯出格式"
 note = "匯出所選物件（未選取時全部）；2D SVG／DXF 匯出目前視圖。產生後再選儲存位置與檔名。"
 stl = "STL（網格，給切片軟體）"
@@ -1805,6 +1806,10 @@ body = "• 「檔案」→「匯入…」選 STEP 檔後，在分流對話框�
 title = "檔案與匯出"
 body = "「檔案」選單可開啟／儲存專案；「匯入…」在選檔對話框下拉選格式（或直接選檔），依副檔名自動匯入 STL／STEP／.123dx／2D（SVG、DXF）／GLB／SketchUp SKP，其中 STL 選檔後問假設單位、STEP 選檔後選一般匯入或組裝匯入；「匯出…」在存檔對話框下拉選格式，依副檔名匯出 STL／STEP／3MF／GLB／目前視圖為 2D SVG、DXF（網頁版先選格式再選儲存位置），匯出所選物件、未選取時全部。3MF 每個物件獨立、帶名稱與顏色、單位 mm 宣告，存檔後用切片軟體（Bambu／Prusa 等）開啟即可列印，下方情境列也有「匯出 3MF」直接入口。GLB（glTF 2.0）每個物件獨立、帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），單位公尺、Y 朝上，可直接載入 three.js 等 Web 3D 工具；匯入 GLB 把每個 primitive 變成一個網格物件（公尺 Y 朝上自動換算 mm Z 朝上），PBR 材質、貼圖與 UV 完整保留為自訂材質（材質窗可套用到其他物件），再匯出 GLB 無損往返，動畫與骨骼不匯入。匯入 SketchUp .skp（SketchUp 3 到 2026）時，每個群組／元件擺放各成一個網格物件、名稱沿用 SketchUp，顏色與貼圖保留為自訂材質；隱藏的群組／元件和隱藏標記上的不匯入，面只取正面，線條、文字、尺寸與剖面不匯入；群組／元件超過 2000 個時改依材質合併成少數物件。"
 
+[help.scenes]
+title = "多個場景"
+body = "工具列下方的分頁就是這個檔案裡的場景，例如客廳、廚房、二樓。按「＋ 新場景」加一個空的場景，點分頁切換；按「⋯」（或在分頁上按右鍵）可以改名、複製、設為開場、調整順序和刪除，點兩下也能改名。每個場景各有自己的物件、標註、動畫、物理、互動與鏡頭；零件庫、孔規格、共用孔和自訂材質整個檔案共用，改了會一起變。在一個場景複製物件，切到另一個場景就能貼上。復原會跳回做那一步的場景，切換場景本身不算一步。\n• 匯出只包含目前的場景。\n• 有兩個以上場景，或場景取過名字的檔案，0.51.2 以前的版本不能開啟。"
+
 [help.units]
 title = "單位切換"
 body = "狀態列右側的單位按鈕可切換顯示單位：公制 mm／cm／m／km、英制 in／ft／mi，另有 Web (m)。內部幾何永遠是 mm，切換只改顯示與輸入解讀，不縮放幾何；每個文件記住自己的單位並存進 .d123，舊檔預設 mm。長度欄位可加單位後綴覆寫，例如 2in、5cm、1ft，不管目前顯示單位都正確解讀。匯入匯出：STL 不宣告單位，匯入時選假設單位、匯出時選單位（預設 mm 給切片軟體，給 Web/three.js 用 m）；GLB 固定公尺 Y 朝上（glTF 規格，帶名稱與 PBR 材質）；SVG／DXF 匯出跟隨顯示單位（SVG 只支援 mm/cm/in）；STEP 維持 mm 宣告，讀取端依宣告換算。指令列 ops 數值永遠是 mm，export 可加 --unit。"
@@ -2113,6 +2118,16 @@ builtin = "內建黑體"
 text = "備註"
 
 [msg.core_session]
+scene_name_unchanged = "場景名稱沒有變更"
+scene_moved = "已調整場景順序"
+scene_order_unchanged = "場景順序沒有變更"
+scene_start_unchanged = "開場場景沒有變更"
+scene_added = "已新增場景「{a}」"
+scene_copied = "已複製場景「{a}」"
+scene_deleted = "已刪除場景「{a}」"
+scene_renamed = "場景已改名為「{a}」"
+scene_start_set = "開場場景改為「{a}」"
+scene_switched = "已切換到場景「{a}」"
 interact_unchanged = "節點沒有變更"
 logic_unchanged = "互動程式沒有變更"
 logic_updated = "已更新互動程式"
@@ -2218,6 +2233,11 @@ camera_unchanged = "鏡頭沒有變更"
 camera_updated = "已更新鏡頭"
 
 [err.core_session]
+scene_missing = "找不到這個場景"
+scene_name_blank = "場景名稱不可空白"
+scene_name_taken = "已經有同名的場景"
+scene_keep_one = "至少要留一個場景"
+scene_list_bad = "檔案裡的場景清單不正確"
 interact_missing = "找不到這個節點"
 logic_deep = "積木接得太長或包太多層"
 logic_format = "積木資料的格式不正確"
@@ -2632,6 +2652,30 @@ contact_center = "接觸中心"
 contact_corner = "接觸處端點"
 contact_mid = "接觸邊中點"
 contact_edge = "接觸邊"
+
+[panel.scene]
+first = "場景 1"
+numbered = "場景 {n}"
+add = "＋ 新場景"
+add_tip = "在同一個檔案裡加一個空的場景；零件庫、孔規格和自訂材質共用"
+more = "⋯"
+more_tip = "目前場景的功能：改名、複製、設為開場、調整順序、刪除"
+tab_tip = "點一下切換場景；點兩下改名，按右鍵有更多功能"
+tab_start_tip = "★ 開場場景。點一下切換場景；點兩下改名，按右鍵有更多功能"
+rename = "改名"
+duplicate = "複製場景"
+copy_name = "{name} 複本"
+set_start = "設為開場"
+is_start = "已經是開場場景"
+move_left = "往前移"
+move_right = "往後移"
+at_end = "已經在最前面或最後面"
+delete = "刪除場景"
+keep_one = "至少要留一個場景"
+
+[err.scene]
+recording = "先停止錄製或播放鏡頭"
+calculating = "正在計算，完成後再換場景"
 
 [panel.dock]
 tree_title = "物件樹"

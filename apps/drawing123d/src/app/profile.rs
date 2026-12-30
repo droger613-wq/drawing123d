@@ -133,7 +133,7 @@ impl App {
     }
 
     /// 結束進行中的工具、預覽與草圖編輯；選取與已完成的內容不動。
-    fn cancel_active_tools(&mut self) {
+    pub(super) fn cancel_active_tools(&mut self) {
         self.sketch_session = None;
         self.feature_session = None;
         self.feature_preview = None;

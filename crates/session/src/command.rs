@@ -713,6 +713,33 @@ pub enum Command {
         id: String,
         surface: geom::nurbs::NurbsSurfaceData,
     },
+    /// 新增場景並切過去。`copy_of` 是要複製的場景 id，`None` 是空的場景；
+    /// `name` 省略時自動編號。
+    AddScene {
+        name: Option<String>,
+        copy_of: Option<String>,
+    },
+    /// 刪除場景（至少留一個）；刪的是目前場景時切到隔壁。
+    DeleteScene {
+        id: String,
+    },
+    RenameScene {
+        id: String,
+        name: String,
+    },
+    /// 移到清單的第 `to` 個位置（0 起算）。
+    MoveScene {
+        id: String,
+        to: usize,
+    },
+    /// 設成開場場景。
+    SetStartScene {
+        id: String,
+    },
+    /// 切換正在編輯的場景。只是換地方看，不進復原紀錄。
+    SwitchScene {
+        id: String,
+    },
     Undo,
     Redo,
 }

@@ -480,6 +480,19 @@ pub enum Op {
     },
     /// 把物件移到節點自由度的指定值。
     InteractPoseApply { id: String, values: std::collections::BTreeMap<String, f64> },
+    /// 新增場景並切過去，`created` 帶場景 id；給 `copy_id` 就複製那個場景。
+    SceneAdd {
+        name: Option<String>,
+        copy_id: Option<String>,
+    },
+    SceneDelete { id: String },
+    SceneRename { id: String, name: String },
+    /// `index` 從 0 起算。
+    SceneMove { id: String, index: usize },
+    /// 設成開場場景。
+    SceneStart { id: String },
+    /// 之後的操作都作用在這個場景。
+    SceneSwitch { id: String },
     Undo {},
     Redo {},
 }

@@ -134,7 +134,7 @@ impl Doc {
                 })
                 .sum()
         }
-        walk(&self.nodes, part_id)
+        self.scene_nodes().map(|nodes| walk(nodes, part_id)).sum()
     }
 
     /// 把組裝的一個原型納入零件庫，並把所有組裝（遞迴群組）中同來源雜湊、
@@ -190,6 +190,8 @@ impl Doc {
             }
         }
         link(&mut self.nodes, &source_hash, proto_id, &part_id);
+        let same = |n: &SceneNode| matches!(n, SceneNode::Assembly(a) if a.source_hash == source_hash);
+        self.edit_parked_nodes(&same, |nodes| link(nodes, &source_hash, proto_id, &part_id));
         Ok(part_id)
     }
 
@@ -411,7 +413,7 @@ impl Doc {
         let template = if !entry.shared_holes.is_empty() {
             entry.shared_holes.clone()
         } else {
-            find_shared(&self.nodes, part_id).unwrap_or_default()
+            self.scene_nodes().find_map(|nodes| find_shared(nodes, part_id)).unwrap_or_default()
         };
         let name = self.next_name(&base);
         let id = new_id("i");

@@ -154,18 +154,7 @@ fn old_file_names_keep_numbering_after_auto_names() {
     let mut doc = Doc::default();
     doc.load_data(DocData {
         nodes: vec![solid("s_1")],
-        annotations: Vec::new(),
-        part_library: PartLibrary::default(),
-        hole_specs: Vec::new(),
-        explode_percent: 0.0,
-        explode_ids: Vec::new(),
-        explode_overrides: Default::default(),
-        display_unit: LengthUnit::Mm,
-        custom_materials: Vec::new(),
-        textures: Vec::new(),
-        anim_clips: Vec::new(),
-        physics: Default::default(),
-        interact: Default::default(),
+        ..DocData::default()
     });
     let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
     assert_eq!(doc.get(&id).unwrap().name(), "方塊 2");
@@ -411,19 +400,8 @@ fn load_registers_annotation_ids_from_new_list() {
     // 同編號的第二筆要換號；換號後兩筆不同，之後新增的標註也不能撞到它們
     assert_eq!(
         doc.load_data(DocData {
-            nodes: Vec::new(),
             annotations,
-            part_library: PartLibrary::default(),
-            hole_specs: Vec::new(),
-            explode_percent: 0.0,
-            explode_ids: Vec::new(),
-            explode_overrides: Default::default(),
-            display_unit: LengthUnit::Mm,
-            custom_materials: Vec::new(),
-            textures: Vec::new(),
-            anim_clips: Vec::new(),
-            physics: Default::default(),
-            interact: Default::default(),
+            ..DocData::default()
         }),
         1
     );
@@ -456,18 +434,7 @@ fn new_ids_never_collide_with_loaded_ids() {
     assert_eq!(
         doc.load_data(DocData {
             nodes,
-            annotations: Vec::new(),
-            part_library: PartLibrary::default(),
-            hole_specs: Vec::new(),
-            explode_percent: 0.0,
-            explode_ids: Vec::new(),
-            explode_overrides: Default::default(),
-            display_unit: LengthUnit::Mm,
-            custom_materials: Vec::new(),
-            textures: Vec::new(),
-            anim_clips: Vec::new(),
-            physics: Default::default(),
-            interact: Default::default(),
+            ..DocData::default()
         }),
         0
     );
@@ -510,18 +477,7 @@ fn load_repairs_duplicate_ids() {
     assert_eq!(
         doc.load_data(DocData {
             nodes,
-            annotations: Vec::new(),
-            part_library: PartLibrary::default(),
-            hole_specs: Vec::new(),
-            explode_percent: 0.0,
-            explode_ids: Vec::new(),
-            explode_overrides: Default::default(),
-            display_unit: LengthUnit::Mm,
-            custom_materials: Vec::new(),
-            textures: Vec::new(),
-            anim_clips: Vec::new(),
-            physics: Default::default(),
-            interact: Default::default(),
+            ..DocData::default()
         }),
         3
     );

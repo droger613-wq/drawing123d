@@ -37,7 +37,7 @@ impl InputCtx<'_> {
         let union = self.tr("tool.union.label");
         let cut = self.tr("tool.cut.label");
         let common = self.tr("tool.common.label");
-        let rows: [(&str, Cow<str>); 33] = [
+        let rows: [(&str, Cow<str>); 34] = [
             (
                 self.tr("help.toolbar.title"),
                 Cow::Borrowed(self.body("help.toolbar.body")),
@@ -120,6 +120,10 @@ impl InputCtx<'_> {
             (
                 self.tr("help.file.title"),
                 Cow::Borrowed(self.body("help.file.body")),
+            ),
+            (
+                self.tr("help.scenes.title"),
+                Cow::Borrowed(self.body("help.scenes.body")),
             ),
             (
                 self.tr("help.units.title"),
