@@ -218,6 +218,84 @@ fn first_sample(run: &Run) -> [f64; 3] {
 }
 
 #[test]
+fn trying_it_out_plays_the_opening_recording_and_then_puts_the_view_back() {
+    let mut u = Ui::new(PC);
+    let start = u.cam();
+    u.press("左右傾斜按鈕");
+    u.press("從目前畫面開始錄製");
+    u.hold(AHEAD, 15);
+    u.hold(ROLL_RIGHT, 15);
+    u.press("停止錄製");
+    let end = u.cam();
+    let secs = u.shots()[0].path.as_ref().unwrap().secs();
+    u.press("擺正");
+    u.hold(RIGHT, 10);
+    let before = u.cam();
+    u.press("試看");
+    assert!(gap(u.cam().pos, start.pos) < 1.0 && u.cam().roll == 0.0, "從起點播");
+    let playing = |u: &Ui| u.app().shots.playing.as_ref().is_some_and(|p| p.director.playing());
+    let mut frames = 0;
+    while playing(&u) && frames < 600 {
+        u.steps(1);
+        frames += 1;
+    }
+    assert!(f64::from(frames) / 30.0 > secs * 0.8, "照錄的速度播：{frames} 幀，錄了 {secs} 秒");
+    assert!(gap(u.cam().pos, end.pos) < 0.5 && (u.cam().roll - end.roll).abs() < 0.1, "停在最後的畫面");
+    u.press("結束試看");
+    assert!(gap(u.cam().pos, before.pos) < 0.01 && u.cam().roll == 0.0);
+}
+
+#[test]
+fn a_block_plays_a_recording_seen_from_an_object() {
+    let mut u = Ui::new(PC);
+    let target = rig_subjects(&u.h.state_mut().interact_scene())[0].1.clone();
+    let ctx = u.h.ctx.clone();
+    u.h.state_mut().rig_choose(&ctx, Some((target, true)));
+    u.settle();
+    let eye = u.cam().pos;
+    u.press("從目前畫面開始錄製");
+    u.drag_cube(vec2(60.0, 0.0));
+    u.steps(20);
+    u.press("停止錄製");
+    let end = u.cam();
+    u.h.state_mut().rig_choose(&ctx, None);
+    let mut camera = u.app().session.doc.interact.camera.clone();
+    let id = camera.shots[0].id.clone();
+    camera.start = None;
+    u.h.state_mut().exec(Command::SetInteractCamera { setup: camera });
+    let workspace = format!(
+        r#"{{"blocks":{{"blocks":[{{"type":"d123_on_start","id":"e","fields":{{"AGAIN":"ignore"}},"next":{{"block":
+        {{"type":"d123_camera_play","id":"p","fields":{{"SHOT":"{id}"}},"next":{{"block":
+        {{"type":"d123_show_text","id":"t","inputs":{{"TEXT":{{"block":{{"type":"text","id":"x","fields":{{"TEXT":"播完"}}}}}}}}}}}}}}}}}}]}}}}"#
+    );
+    u.h.state_mut().exec(Command::SetInteractLogic { workspace });
+    u.h.state_mut().run_act(Act::InteractBlocks, egui::Rect::NOTHING, &ctx);
+    u.h.state_mut().play_start();
+    let shown = |u: &Ui| crate::anim_ctrl::display_solids(&u.app().session.doc, &u.app().anim, 0.0).len();
+    let playing = |u: &Ui| u.app().shots.playing.as_ref().is_some_and(|p| p.director.playing());
+    let wait = |u: &mut Ui, on: bool| {
+        for _ in 0..2000 {
+            if playing(u) == on {
+                break;
+            }
+            u.steps(1);
+        }
+        assert_eq!(playing(u), on);
+    };
+    wait(&mut u, true);
+    u.steps(2);
+    assert!(gap(u.cam().pos, eye) < 0.01, "從眼睛看出去");
+    assert_eq!(shown(&u), 0, "自己不畫");
+    wait(&mut u, false);
+    u.steps(3);
+    assert_eq!(u.app().interact.play().unwrap().out.text, "播完", "播完才做下一塊");
+    assert!(gap(u.cam().target, end.target) < 0.5, "停在最後的畫面");
+    u.h.state_mut().interact_stop();
+    u.steps(2);
+    assert_eq!(shown(&u), 1);
+}
+
+#[test]
 fn an_object_can_be_the_subject_in_third_and_first_person() {
     let mut u = Ui::new(PC);
     let target = rig_subjects(&u.h.state_mut().interact_scene())[0].1.clone();

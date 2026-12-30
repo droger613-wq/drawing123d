@@ -35,6 +35,9 @@ pub(crate) struct Shot {
     /// 2D：遠近一樣大。
     #[serde(default)]
     pub(crate) flat: bool,
+    /// 左右傾斜（度），正的是往右歪。
+    #[serde(default)]
+    pub(crate) roll: f32,
 }
 
 impl Setup {

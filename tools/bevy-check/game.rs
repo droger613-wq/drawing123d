@@ -70,8 +70,13 @@ fn steps(
                 let want = match std::env::var("CAMERA").as_deref() {
                     Ok("view") => (true, false, false),
                     Ok("flat") => (true, true, true),
+                    // 開場播完錄下的移動，停在同一個位置
+                    Ok("film") => (true, false, true),
                     _ => (false, false, true),
                 };
+                if (camera.roll == 10.0) != (std::env::var("CAMERA").as_deref() == Ok("film")) {
+                    bad.push(format!("傾斜是 {}", camera.roll));
+                }
                 if got != want || camera.flat != matches!(projection, Projection::Orthographic(_)) {
                     bad.push(format!("鏡頭是 {got:?}，應該是 {want:?}"));
                 }

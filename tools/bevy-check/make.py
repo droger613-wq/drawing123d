@@ -53,9 +53,9 @@ def say(value):
     return ("d123_show_text", {}, {"TEXT": value})
 
 
-def camera(pos, target):
+def camera(pos, target, *more):
     shot = {"name": "A", "pos": pos, "target": target, "fov": 40}
-    return {"op": "interact_camera_set", "shots": [shot], "start": "A"}
+    return {"op": "interact_camera_set", "shots": [shot, *more], "start": "A"}
 
 
 def blocks(name, *stacks):

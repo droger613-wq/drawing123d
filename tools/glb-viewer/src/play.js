@@ -2,7 +2,7 @@
 // 執行程式與桌面版是同一份（crates/logic-run/assets/runtime.js）。
 import { Box3, Matrix4, PropertyBinding, Vector3 } from 'three';
 import { createRuntime } from '../../../crates/logic-run/assets/runtime.js';
-import { EYE } from './camera.js';
+import { eyeOf } from './camera.js';
 import { Copies } from './copies.js';
 import { fromGltf } from './drag.js';
 import { called } from './names.js';
@@ -54,7 +54,7 @@ export class LogicPlayer {
     this.drag.values = this.drag.linkage.home();
     this.copies.clear();
     this.physics?.reset();
-    this.camera.reset();
+    this.camera.reset(true);
     this.pad.show(true);
     this.refresh({ show: [], color: [], drag: [] });
   }
@@ -122,7 +122,7 @@ export class LogicPlayer {
     drag.apply();
     this.copies.sync();
     this.camera.run(out.camera, dt, this.scene());
-    this.pad.aim(!!this.camera.me());
+    this.pad.aim(this.camera.walking());
     this.speaker?.run(out.sounds);
     this.onText(out.text);
     this.onAsk(out.ask);
@@ -137,10 +137,7 @@ export class LogicPlayer {
       /// 眼睛的位置與物件的高度
       box: (object) => {
         const box = this.around(object);
-        if (!box) return null;
-        const [x, y, z] = box.getCenter(new Vector3()).toArray();
-        const height = box.max.y - box.min.y;
-        return { eye: [x, y + height * EYE, z], height };
+        return box && eyeOf(box);
       },
     };
   }

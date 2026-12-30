@@ -38,53 +38,62 @@
         },
         "next": {
          "block": {
-          "type": "d123_camera_look",
-          "id": "s3",
+          "type": "d123_camera_play",
+          "id": "s6",
           "fields": {
-           "OBJ": "s_lamp"
-          },
-          "inputs": {
-           "SECS": {
-            "block": {
-             "type": "math_number",
-             "id": "n2",
-             "fields": {
-              "NUM": 1
-             }
-            }
-           }
+           "SHOT": "cam_door"
           },
           "next": {
            "block": {
-            "type": "d123_camera_zoom",
-            "id": "s4",
+            "type": "d123_camera_look",
+            "id": "s3",
+            "fields": {
+             "OBJ": "s_lamp"
+            },
             "inputs": {
-             "SCALE": {
-              "block": {
-               "type": "math_number",
-               "id": "n3",
-               "fields": {
-                "NUM": 2
-               }
-              }
-             },
              "SECS": {
               "block": {
                "type": "math_number",
-               "id": "n4",
+               "id": "n2",
                "fields": {
-                "NUM": 0.5
+                "NUM": 1
                }
               }
              }
             },
             "next": {
              "block": {
-              "type": "d123_camera_player",
-              "id": "s5",
-              "fields": {
-               "ALLOW": "on",
-               "WHAT": "turn"
+              "type": "d123_camera_zoom",
+              "id": "s4",
+              "inputs": {
+               "SCALE": {
+                "block": {
+                 "type": "math_number",
+                 "id": "n3",
+                 "fields": {
+                  "NUM": 2
+                 }
+                }
+               },
+               "SECS": {
+                "block": {
+                 "type": "math_number",
+                 "id": "n4",
+                 "fields": {
+                  "NUM": 0.5
+                 }
+                }
+               }
+              },
+              "next": {
+               "block": {
+                "type": "d123_camera_player",
+                "id": "s5",
+                "fields": {
+                 "ALLOW": "on",
+                 "WHAT": "turn"
+                }
+               }
               }
              }
             }

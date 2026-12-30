@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(cases.len(), 7);
         for c in cases {
             let mut follow = if c.side == "first" { Follow::first(40.0) } else { Follow::new(FollowSide::parse(&c.side)) };
-            let start = CameraPose { pos: c.pos, target: c.target, fov: 35.0, flat: c.flat };
+            let start = CameraPose { pos: c.pos, target: c.target, fov: 35.0, flat: c.flat, roll: 0.0 };
             let mut now = start;
             for (i, s) in c.steps.iter().enumerate() {
                 if let Some([times, secs]) = s.zoom {

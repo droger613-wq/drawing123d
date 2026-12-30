@@ -4,7 +4,7 @@ use geom::interact::Preset;
 use serde_json::{Value, json};
 
 const STILL: [f64; 2] = [0.0; 2];
-const VIEW: CameraPose = CameraPose { pos: [0.0, -1000.0, 0.0], target: [0.0; 3], fov: 40.0, flat: false };
+const VIEW: CameraPose = CameraPose { pos: [0.0, -1000.0, 0.0], target: [0.0; 3], fov: 40.0, flat: false, roll: 0.0 };
 
 /// 櫃子（群組）裡一扇門，門的節點繞 Z 轉。
 fn door(code: Option<&str>) -> Player {

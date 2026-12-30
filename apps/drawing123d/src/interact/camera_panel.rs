@@ -8,6 +8,7 @@ use geom::anim::AnimTarget;
 use geom::interact::{CameraPath, CameraSetup, CameraShot};
 use i18n::I18n;
 use play::camera::Director;
+use std::collections::HashSet;
 use ui_kit::LIGHT_CAD;
 use viewport::Camera;
 
@@ -37,6 +38,8 @@ pub(crate) struct ShotsState {
     /// 試看開始時的文件版次；沒在試看時是 `None`。
     pub(crate) preview: Option<u64>,
     pub(crate) playing: Option<Playing>,
+    /// 從它的眼睛看出去時，它自己的各個零件。
+    pub(crate) hidden: HashSet<String>,
     /// 面板開著時用 2D 看。
     pub(crate) flat: bool,
     /// 控制球、錄製與播放。

@@ -16,9 +16,13 @@ use glam::{DVec3, Vec3};
 use logic_run::CameraOrder;
 use play::camera::{Director, EYE_FOV, Stage};
 use session::Command;
+use std::collections::HashSet;
 use std::rc::Rc;
 use viewport::{Camera, CameraLock};
 use viewport_egui::NavMode;
+
+/// 一幀最多走多久（秒），停頓後才不會跳一大段。
+const MAX_DT: f64 = 0.1;
 
 fn to_vec(p: [f64; 3]) -> Vec3 {
     Vec3::from_array(p.map(|v| v as f32))
@@ -40,8 +44,8 @@ impl Stage for Shown<'_> {
         &self.scene
     }
 
-    fn shot(&self, id: &str) -> Option<CameraPose> {
-        self.app.session.doc.interact.camera.shot(id).map(CameraShot::pose)
+    fn shot(&self, id: &str) -> Option<&CameraShot> {
+        self.app.session.doc.interact.camera.shot(id)
     }
 
     fn bounds(&self, target: &AnimTarget) -> (Point, Point) {
@@ -50,8 +54,11 @@ impl Stage for Shown<'_> {
     }
 
     fn world(&self, target: &AnimTarget) -> Option<M4> {
-        let pose = self.app.anim.interact_pose.as_ref()?;
-        pose.poses.world(&pose.scene, target)
+        match &self.app.anim.interact_pose {
+            Some(pose) => pose.poses.world(&pose.scene, target),
+            // 試看時物件都在原位
+            None => self.scene.rest_world(target),
+        }
     }
 }
 
@@ -83,7 +90,7 @@ impl App {
     // ---------- 試看 ----------
 
     /// 每幀一次：試看或試玩開始時套用開場鏡頭，結束時換回原來的視角。
-    pub(super) fn shots_tick(&mut self) {
+    pub(super) fn shots_tick(&mut self, ctx: &egui::Context) {
         let stale = self.shots.preview.is_some_and(|rev| rev != self.doc_rev);
         if stale || !self.shots.open || self.interact.busy() || self.interact_blocked().is_some() {
             self.shots.preview = None;
@@ -96,11 +103,22 @@ impl App {
         if wanted && self.shots.playing.is_none() {
             self.shots_begin(blocks);
         }
-        // 傾斜只在編排鏡頭時用
-        if !self.shots.open || self.shots.playing.is_some() {
+        // 傾斜只在編排與播放鏡頭時用
+        if !self.shots.open && self.shots.playing.is_none() {
             self.camera.roll = 0.0;
         }
+        if self.shots.preview.is_some() && self.shots.playing.is_some() {
+            self.shots_run(&[], ctx.input(|i| f64::from(i.stable_dt)).min(MAX_DT));
+        }
+        if self.shots.playing.as_ref().is_some_and(|p| p.director.playing()) {
+            ctx.request_repaint();
+        }
         self.shots_fov();
+    }
+
+    /// 試看時從它的眼睛看出去，自己不畫。
+    pub(super) fn shots_hides(&self, solid: &str) -> bool {
+        self.shots.preview.is_some() && self.shots.hidden.contains(solid)
     }
 
     fn shots_begin(&mut self, blocks: bool) {
@@ -120,6 +138,7 @@ impl App {
             director: Director::new(setup),
         });
         self.camera.anim = None;
+        self.camera.roll = start.map_or(0.0, |s| s.roll as f32);
         if let Some(s) = start {
             (self.camera.pos, self.camera.target) = (to_vec(s.pos), to_vec(s.target));
         }
@@ -133,6 +152,7 @@ impl App {
         } else {
             // 模型換了，原來的視角不一定還看得到東西
             self.camera.lock = CameraLock::default();
+            self.camera.roll = 0.0;
             self.camera.fov_deg = Camera::default().fov_deg;
         }
     }
@@ -167,10 +187,23 @@ impl App {
             self.shots_end();
             self.shots_open(true);
         }
+        self.shots_run(orders, dt);
+        self.shots_fov();
+    }
+
+    /// 走一幀：播放錄下的移動，或照積木說的移動。
+    fn shots_run(&mut self, orders: &[CameraOrder], dt: f64) {
         let from = self.shots_pose();
         let scene = self.interact_scene();
         let Some(mut p) = self.shots.playing.take() else { return };
-        let to = p.director.run(from, orders, dt, &Shown { app: self, scene });
+        let to = p.director.run(from, orders, dt, &Shown { app: self, scene: scene.clone() });
+        self.shots.hidden = match p.director.me() {
+            Some(me) => {
+                let mine = scene.nodes.keys().filter(|t| scene.is_ancestor_or_self(me, t));
+                mine.map(|t| t.leaf_id().to_owned()).collect()
+            }
+            None => HashSet::new(),
+        };
         self.camera.lock = CameraLock { turn: p.director.lock_turn, zoom: p.director.lock_zoom };
         self.shots.playing = Some(p);
         if !orders.is_empty() {
@@ -179,8 +212,8 @@ impl App {
         // 沒動鏡頭時不寫回，玩家轉到一半的角度才不會被四捨五入
         if to != from {
             (self.camera.pos, self.camera.target) = (to_vec(to.pos), to_vec(to.target));
+            self.camera.roll = to.roll as f32;
         }
-        self.shots_fov();
     }
 
     /// 正在用第一人稱。
@@ -207,7 +240,7 @@ impl App {
     fn shots_pose(&self) -> CameraPose {
         let fov = self.shots.playing.as_ref().and_then(|p| p.director.fov);
         let fov = fov.unwrap_or_else(|| square_fov(f64::from(self.camera.fov_deg), f64::from(self.last_vp_aspect)));
-        CameraPose { pos: from_vec(self.camera.pos), target: from_vec(self.camera.target), fov, flat: self.camera.flat }
+        CameraPose { pos: from_vec(self.camera.pos), target: from_vec(self.camera.target), fov, flat: self.camera.flat, roll: self.camera.roll.into() }
     }
 
     /// Esc 結束試看。

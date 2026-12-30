@@ -9,7 +9,7 @@ fn sample() -> Workspace {
 #[test]
 fn camera_blocks_write_the_tested_program() {
     assert_eq!(generate(&sample()), include_str!("samples/camera.js"));
-    assert_eq!(catalog().iter().filter(|d| d.category == Category::Camera).count(), 7);
+    assert_eq!(catalog().iter().filter(|d| d.category == Category::Camera).count(), 8);
 }
 
 #[test]

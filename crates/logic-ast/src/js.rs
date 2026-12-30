@@ -130,6 +130,7 @@ fn call(b: &Block) -> String {
         "d123_delete" => format!("run.remove({})", f("OBJ")),
         "d123_go_home" => "yield* run.goHome()".into(),
         "d123_camera_to" => format!("yield* run.cameraTo({}, {})", f("SHOT"), v("SECS")),
+        "d123_camera_play" => format!("yield* run.cameraPlay({})", f("SHOT")),
         "d123_camera_look" => format!("yield* run.cameraLook({}, {})", f("OBJ"), v("SECS")),
         "d123_camera_zoom" => format!("yield* run.cameraZoom({}, {})", v("SCALE"), v("SECS")),
         "d123_camera_player" => format!("run.cameraPlayer({}, {})", f("WHAT"), !on("ALLOW", "off")),

@@ -100,7 +100,7 @@ fn swing(c: CameraAt, target: Vec3, r: f64, turn: f64, tilt: f64) -> CameraAt {
 }
 
 fn pose(pos: Vec3, target: Vec3) -> CameraPose {
-    CameraPose { pos, target, fov: 0.0, flat: false }
+    CameraPose { pos, target, fov: 0.0, flat: false, roll: 0.0 }
 }
 
 #[cfg(test)]

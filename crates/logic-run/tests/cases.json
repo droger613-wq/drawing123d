@@ -3757,6 +3757,76 @@
   ]
  },
  {
+  "name": "播放錄下的鏡頭，播完才做下一塊",
+  "setup": {
+   "code": [
+    "d123.on(\"click\", {\"block\":\"e\",\"again\":\"ignore\",\"object\":\"s\"}, function* (run) {",
+    "yield* run.cameraPlay(\"cam_door\");",
+    "run.showText(\"播完\");",
+    "yield* run.cameraPlay(\"cam_still\");",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {},
+   "shots": {
+    "cam_door": {
+     "secs": 2
+    },
+    "cam_still": {}
+   }
+  },
+  "steps": [
+   {
+    "input": {
+     "events": [
+      {
+       "type": "click",
+       "objects": [
+        "s"
+       ]
+      }
+     ]
+    },
+    "want": {
+     "camera": [
+      {
+       "do": "play",
+       "shot": "cam_door",
+       "secs": 2,
+       "late": 0
+      }
+     ],
+     "text": ""
+    }
+   },
+   {
+    "input": {
+     "dt": 1.5
+    },
+    "want": {
+     "camera": [],
+     "text": ""
+    }
+   },
+   {
+    "input": {
+     "dt": 0.75
+    },
+    "want": {
+     "camera": [
+      {
+       "do": "play",
+       "shot": "cam_still",
+       "secs": 0,
+       "late": 0.25
+      }
+     ],
+     "text": "播完"
+    }
+   }
+  ]
+ },
+ {
   "name": "搖桿推物件，按鈕與跟隨",
   "setup": {
    "code": [

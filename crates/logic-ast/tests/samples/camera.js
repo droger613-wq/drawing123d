@@ -4,6 +4,8 @@ d123.on("start", { block: "e1", again: "ignore" }, function* (run) {
   run.cameraPlayer("turn", false);
   run.step("s2");
   yield* run.cameraTo("cam_door", 2);
+  run.step("s6");
+  yield* run.cameraPlay("cam_door");
   run.step("s3");
   yield* run.cameraLook("s_lamp", 1);
   run.step("s4");

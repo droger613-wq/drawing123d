@@ -10,7 +10,7 @@ use geom::anim::eval::Poses;
 use geom::anim::math::{self, M4};
 use geom::anim::{AnimClip, AnimScene, AnimTarget};
 use geom::interact::{
-    AXES, CameraPose, Grab, InteractNode, InteractSetup, Locals, PlayData, Ray, Values, clip_pose, drag_to, draggable_node,
+    AXES, CameraPose, CameraShot, Grab, InteractNode, InteractSetup, Locals, PlayData, Ray, Values, clip_pose, drag_to, draggable_node,
     evaluate_with, node_base_with, object_id,
 };
 use glam::{DMat4, DVec3};
@@ -328,8 +328,8 @@ impl Stage for World {
         &self.scene
     }
 
-    fn shot(&self, id: &str) -> Option<CameraPose> {
-        self.setup.camera.shot(id).map(|s| s.pose())
+    fn shot(&self, id: &str) -> Option<&CameraShot> {
+        self.setup.camera.shot(id)
     }
 
     fn bounds(&self, target: &AnimTarget) -> Bounds {
