@@ -15,6 +15,7 @@ const UP: usize = 2;
 const AHEAD: usize = 4;
 const ROLL_RIGHT: usize = 7;
 const TURN_RIGHT: usize = 8;
+const TURNS: usize = 12;
 
 struct Ui {
     h: Harness<'static, App>,
@@ -108,6 +109,15 @@ impl Ui {
         self.steps(60);
     }
 
+    /// 按圓鈕打開彎箭頭。
+    fn show_turns(&mut self) {
+        let at = self.at(TURNS);
+        self.mouse(at, true);
+        self.steps(1);
+        self.mouse(at, false);
+        self.steps(3);
+    }
+
     fn settle(&mut self) {
         for _ in 0..200 {
             if self.app().camera.anim.is_none() {
@@ -148,6 +158,7 @@ fn holding_an_arrow_keeps_moving_and_letting_go_stops() {
     let from = u.cam();
     u.drag_cube(vec2(60.0, 0.0));
     assert!(gap(u.cam().pos, from.pos) > 5.0 && gap(u.cam().target, from.target) < 0.01, "繞著中心轉");
+    u.show_turns();
     u.hold(ROLL_RIGHT, 20);
     assert!(u.cam().roll > 5.0);
     u.press("擺正");
@@ -160,6 +171,7 @@ fn a_recorded_move_is_saved_in_one_step_and_plays_back() {
     let mut u = Ui::new(PC);
     let undo = u.app().history_undo_len();
     let start = u.cam();
+    u.show_turns();
     u.press("從目前畫面開始錄製");
     u.hold(AHEAD, 15);
     u.hold(ROLL_RIGHT, 15);
@@ -220,6 +232,7 @@ fn first_sample(run: &Run) -> [f64; 3] {
 fn trying_it_out_plays_the_opening_recording_and_then_puts_the_view_back() {
     let mut u = Ui::new(PC);
     let start = u.cam();
+    u.show_turns();
     u.press("從目前畫面開始錄製");
     u.hold(AHEAD, 15);
     u.hold(ROLL_RIGHT, 15);
@@ -326,6 +339,7 @@ fn third_person_buttons_push_the_object_and_the_camera_follows() {
     assert!((dist(u.cam()) - dist(from)).abs() < 0.01, "不是拉近拉遠");
     u.drag_cube(vec2(60.0, 0.0));
     let turned = u.cam().pos;
+    u.show_turns();
     u.hold(TURN_RIGHT, 10);
     assert!(gap(u.cam().pos, turned) > 5.0 && gap(u.cam().target, add(center, by)) < 0.01, "彎的箭頭繞著它轉");
     assert_eq!(moved(&u), by, "轉視角不會推到物件");

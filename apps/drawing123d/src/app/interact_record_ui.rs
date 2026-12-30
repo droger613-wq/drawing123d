@@ -449,6 +449,7 @@ impl App {
         let pad = &self.shots.rig.pad;
         let names = ["right", "left", "up", "down", "ahead", "back"].map(|n| format!("panel.interact_camera.pad.{n}"));
         let names = names.each_ref().map(|key| self.i18n.t(key));
+        let switch = self.i18n.t("panel.interact_camera.pad.turns");
         let labels = super::viewport_panel::cube_labels(&self.i18n);
         let tip = self.i18n.t("tool.viewcube.tip");
         let camera = &mut self.camera;
@@ -456,10 +457,10 @@ impl App {
             ui.allocate_exact_size(pad.rect().size(), Sense::click_and_drag());
             let hover = ctx.pointer_hover_pos().filter(|p| ctx.layer_id_at(*p).is_some_and(|l| l.id == pad_id()));
             let painter = ui.painter().clone();
-            pad.paint(&painter, hover, &names, false);
+            pad.paint_back(&painter);
             let now = ui.input(|i| i.time);
             viewport_egui::viewcube(ui, camera, pad.cube_rect(), now, tip, &labels);
-            pad.paint(&painter, hover, &names, true);
+            pad.paint(&painter, hover, &names, switch);
         });
     }
 }
