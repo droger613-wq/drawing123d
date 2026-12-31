@@ -14,6 +14,8 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 
 ![Drawing123D WebAssembly 畫面展示](assets/wasm-preview.png)
 
+教材範例：[`examples/`](examples/README.md) 有 11 個可以直接打開的檔案，依序示範程式、鏡頭、物理、場景、解說和人物。
+
 ## 功能
 
 - 基本形體：方塊、圓柱、球、圓錐、圓環等
