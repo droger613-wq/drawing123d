@@ -40,6 +40,7 @@ impl App {
         }
         self.guide_keep_text();
         self.guide = Default::default();
+        self.act_drop();
         if self.anim.solo {
             self.anim.home();
         }
@@ -145,7 +146,8 @@ impl App {
             scenes,
             blocked: self.guide_blocked(),
             recording,
-            posed: self.anim.solo && self.anim.previewing,
+            posed: self.anim.solo && self.anim.previewing || self.act_showing(),
+            short: self.act_short(),
             target: self.interact_target(),
             draft: doc.guide.clone(),
             state: &mut self.guide,
@@ -184,7 +186,11 @@ impl App {
                 self.rig_record(ctx, Some(id));
             }
             GuideExit::StopRecord => self.rig_stop(ctx),
-            GuideExit::Home => self.anim.home(),
+            GuideExit::Home => {
+                self.act_drop();
+                self.anim.home();
+            }
+            GuideExit::Spot(id, figure) => self.guide_spot(ctx, &id, &figure),
             GuideExit::Voice(act) => self.guide_voice(ctx, act),
             GuideExit::Watch => self.watch_start(),
             GuideExit::ExportFilm => self.film_open(),
@@ -199,6 +205,21 @@ impl App {
         if guide != self.session.doc.guide {
             self.exec(Command::SetGuide { guide });
         }
+    }
+
+    /// 新的定點放在畫面中央的地面，讓這個人物走過去；打開出入口面板，可以直接拖到想要的位置。
+    fn guide_spot(&mut self, ctx: &egui::Context, id: &str, figure: &str) {
+        let Some(entry) = self.places_add_spot() else { return };
+        if !self.places.open {
+            self.places_toggle();
+        }
+        self.places.selected = Some(entry.clone());
+        self.guide_change(id, |s| {
+            if let Some(act) = s.acts.iter_mut().find(|a| a.figure == figure) {
+                act.go = Some(entry);
+            }
+        });
+        self.guide_show(ctx, id);
     }
 
     /// 在目前這一步後面加一步，用目前的場景與畫面。
@@ -264,11 +285,13 @@ impl App {
             Some(watch) => watch.trail.iter().filter_map(|id| doc.guide.step(id)).collect(),
             None => steps.iter().take_while(|s| s.id != step.id).collect(),
         };
+        let shown = before.iter().map(|s| s.id.clone()).collect();
         let before = before.into_iter().rev().take_while(|s| s.scene == step.scene);
         let clip = |s: &GuideStep| Some(doc.anim_clip(s.clip.as_ref()?)?.clone());
         let own = clip(step);
         let playing = own.is_some();
         let clip = own.or_else(|| before.into_iter().find_map(clip));
+        self.act_begin(step, shown, self.guide.watch.is_none());
         if self.anim.solo || clip.is_some() {
             self.anim.home();
         }

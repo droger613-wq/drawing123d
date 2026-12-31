@@ -126,6 +126,17 @@ impl App {
         self.places_set(places, None);
     }
 
+    /// 給解說的人物走過去的定點，放在畫面中央的地面；回傳編號，加不進去時是 `None`。
+    pub(super) fn places_add_spot(&mut self) -> Option<String> {
+        let at = [self.camera.target.x, self.camera.target.y, 0.0].map(round);
+        let entry = Entry { id: doc::new_id("en"), name: self.places_name("panel.interact_places.spot_n"), at, turn: 0.0, object: None };
+        let id = entry.id.clone();
+        let mut places = self.session.doc.interact.places.clone();
+        places.entries.push(entry);
+        self.places_set(places, None);
+        self.session.doc.interact.places.entry(&id).is_some().then_some(id)
+    }
+
     fn places_add_zone(&mut self) {
         let (_, at, size) = self.places_spot();
         // 比選取的物件大一點，走進去才看得出來

@@ -317,7 +317,8 @@ parts library, hole specs and custom materials are shared.
   when it is touched. `grip` (`{"along": 0-1, "turn": [x,y,z]}`) adjusts how the
   tool is held, `"left": true` uses the left hand. Characters need arms:
   `figure_build`, or an imported skeleton with usual bone names. They act in the
-  desktop and web apps; exports do not include them yet.
+  desktop and web apps and in the guide's MP4; exported HTML and Bevy projects
+  do not include them yet.
 
 ## Characters
 

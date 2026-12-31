@@ -852,6 +852,7 @@ impl App {
                 self.gizmo.prompt = None;
                 if ends_preview {
                     self.anim.stop_preview_pub();
+                    self.act_drop();
                 } else if edits_clip {
                     self.anim.physics_preview = None;
                 }

@@ -6,6 +6,7 @@ mod build;
 pub use act::{ActFrame, act_frame};
 pub use build::FigurePlan;
 
+use crate::scenes::SceneView;
 use crate::{Doc, GroupNode, SceneNode, new_id};
 use geom::Transform;
 use geom::figure::Rig;
@@ -46,8 +47,17 @@ impl Doc {
 
     /// 目前場景裡的人物，包含群組裡面的。
     pub fn figures(&self) -> Vec<Figure<'_>> {
+        self.figures_of(&self.nodes)
+    }
+
+    /// 某個場景裡的人物。
+    pub fn figures_in<'a>(&'a self, view: &SceneView<'a>) -> Vec<Figure<'a>> {
+        self.figures_of(view.nodes)
+    }
+
+    fn figures_of<'a>(&'a self, nodes: &'a [SceneNode]) -> Vec<Figure<'a>> {
         let mut out = Vec::new();
-        each_figure(&self.nodes, &mut |node, id| out.extend(self.rig(id).map(|rig| Figure { node, rig })));
+        each_figure(nodes, &mut |node, id| out.extend(self.rig(id).map(|rig| Figure { node, rig })));
         out
     }
 

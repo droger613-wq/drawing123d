@@ -4,6 +4,7 @@
 //! 這裡只收集修改，整份改好後由 `app/guide_ui.rs` 送一筆 Command。
 
 use super::camera_rig::clock;
+use super::guide_act::GripEdit;
 use super::guide_next::Typed;
 use super::guide_film::{Film, FilmDialog};
 use super::guide_voice::{GuideSound, VoiceAct};
@@ -39,6 +40,8 @@ pub(crate) struct GuideState {
     pub(crate) text: Option<Typed>,
     /// 拖動或輸入中的秒數。
     pub(crate) secs: Option<(String, f64)>,
+    /// 拖動中的工具握法。
+    pub(crate) grip: Option<GripEdit>,
     /// 要亮起來的零件。
     pub(crate) lit: HashSet<String>,
     /// 正在觀看；這時面板收起來。
@@ -60,6 +63,7 @@ impl Default for GuideState {
             lang,
             text: None,
             secs: None,
+            grip: None,
             lit: HashSet::new(),
             watch: None,
             sound: Default::default(),
@@ -80,6 +84,8 @@ pub(crate) enum GuideExit {
     UseView(String),
     Record(String),
     StopRecord,
+    /// 在這一步加一個定點，讓人物（id）走過去。
+    Spot(String, String),
     /// 結束動畫預覽，回到模型的樣子。
     Home,
     /// 從第一步開始觀看。
@@ -101,6 +107,8 @@ pub(crate) struct GuideCtx<'a> {
     pub(crate) recording: Option<(String, f64)>,
     /// 模型正停在動畫的樣子。
     pub(crate) posed: bool,
+    /// 目前這一步裡，手碰不到目標的人物。
+    pub(crate) short: Vec<String>,
     /// 3D 畫面選取的物件。
     pub(crate) target: Option<AnimTarget>,
     /// 改到一半的整份步驟。
@@ -237,6 +245,7 @@ impl GuideCtx<'_> {
         let edge = if table { egui::Stroke::NONE } else { egui::Stroke::new(1.0, LIGHT_CAD.panel_stroke) };
         Frame::NONE.fill(fill).stroke(edge).corner_radius(6).inner_margin(EDGE).show(ui, |ui| {
             if table { self.table_ui(ui, row, on) } else { self.card_ui(ui, row, on) }
+            self.acts_ui(ui, row, on);
             self.choices_ui(ui, row);
         });
     }
@@ -331,6 +340,7 @@ impl GuideCtx<'_> {
         self.change(&id, |s| {
             s.view = start.map(|v| geom::interact::CameraShot { id: s.id.clone(), name: String::new(), ..v });
             (s.scene, s.clip, s.mark) = (to, None, None);
+            s.acts.clear();
         });
         self.exits.push(GuideExit::Show(id));
     }
@@ -459,7 +469,7 @@ pub(super) struct Row<'a> {
     pub(super) index: usize,
     pub(super) step: &'a GuideStep,
     pub(super) look: &'a StepLook,
-    view: Option<&'a SceneView<'a>>,
+    pub(super) view: Option<&'a SceneView<'a>>,
 }
 
 /// 下拉選單目前的值與選項。

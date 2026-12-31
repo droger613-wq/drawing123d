@@ -139,6 +139,8 @@ pub(crate) struct AnimState {
     pose: Option<PoseCache>,
     /// 互動節點放置或預覽時的姿態，優先於動畫。
     pub(crate) interact_pose: Option<PoseCache>,
+    /// 解說的人物演出中的姿態，已經疊在動畫上面。
+    pub(crate) act_pose: Option<PoseCache>,
     last_time: Option<f64>,
     /// 改名中的段落：(段落 id, 輸入框文字)。
     pub(crate) rename: Option<(String, String)>,
@@ -209,13 +211,13 @@ pub(crate) struct AnimState {
 impl AnimState {
     /// 預覽中且有算好的姿態時回傳；錄製中一律顯示模型本身。
     pub(crate) fn active_pose(&self) -> Option<&PoseCache> {
-        if self.interact_pose.is_some() {
-            self.interact_pose.as_ref()
-        } else if self.previewing && self.rec.is_none() {
-            self.pose.as_ref()
-        } else {
-            None
-        }
+        let act = self.act_pose.as_ref().filter(|_| self.rec.is_none());
+        self.interact_pose.as_ref().or(act).or_else(|| self.clip_pose())
+    }
+
+    /// 只有動畫的姿態。
+    pub(crate) fn clip_pose(&self) -> Option<&PoseCache> {
+        self.pose.as_ref().filter(|_| self.previewing && self.rec.is_none())
     }
 
     /// 試玩積木時換上的顏色。
@@ -225,7 +227,7 @@ impl AnimState {
 
     /// 錄製或預覽時不顯示爆炸（錄製要比對真實位置，預覽改由動畫控制位置）。
     pub(crate) fn suppresses_explode(&self) -> bool {
-        self.rec.is_some() || self.previewing || self.interact_pose.is_some()
+        self.rec.is_some() || self.previewing || self.interact_pose.is_some() || self.act_pose.is_some()
     }
 
     pub(crate) fn focused(&self, section: AnimSection) -> bool {

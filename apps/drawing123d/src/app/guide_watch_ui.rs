@@ -134,6 +134,7 @@ impl App {
     /// 鏡頭到了：播動畫，錄好的移動也從頭播。
     fn watch_begin(&mut self, ctx: &egui::Context, step: &GuideStep) {
         self.anim.playing = step.clip.as_ref().is_some_and(|id| self.session.doc.anim_clip(id).is_some());
+        self.act_play();
         let fit = std::mem::take(&mut self.pending_fit);
         match &step.view {
             _ if self.guide.watch.as_ref().is_some_and(|w| w.free) => {}
