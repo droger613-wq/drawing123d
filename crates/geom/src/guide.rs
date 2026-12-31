@@ -3,6 +3,7 @@
 //! 步驟跨場景，所以屬於整份文件，不在任何一個場景裡。
 
 use crate::anim::AnimTarget;
+use crate::figure::{FigureAct, check_acts};
 use crate::guide_sound::{GuideMusic, SoundClip};
 use crate::interact::CameraShot;
 use crate::viewer_html::ViewerLang;
@@ -43,6 +44,9 @@ pub struct GuideStep {
     /// 要標示的物件。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mark: Option<AnimTarget>,
+    /// 人物要做的事。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub acts: Vec<FigureAct>,
     /// 說明。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
@@ -213,6 +217,7 @@ impl Guide {
             if s.next.choices().iter().any(|c| longest(&c.text, &c.text_en) > LABEL_MAX) {
                 return Err("解說選項的文字最多 40 字".into());
             }
+            check_acts(&s.acts)?;
             if let Some(view) = &s.view {
                 view.check_view()?;
             }

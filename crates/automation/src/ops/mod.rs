@@ -15,6 +15,7 @@ pub mod feature;
 pub mod freeform;
 pub mod figure;
 pub mod guide;
+pub mod guide_act;
 pub mod guide_sound;
 pub mod holes;
 pub mod import;

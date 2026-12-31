@@ -1,7 +1,9 @@
 //! 人物：掛著骨架的群組。骨架和動作整份檔案共用，同一個人物放幾份、放在哪些場景都是同一套。
 
+mod act;
 mod build;
 
+pub use act::{ActFrame, act_frame};
 pub use build::FigurePlan;
 
 use crate::{Doc, GroupNode, SceneNode, new_id};
