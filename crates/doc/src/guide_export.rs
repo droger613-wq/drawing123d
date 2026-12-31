@@ -3,6 +3,7 @@
 use crate::Doc;
 use crate::anim_export::{AnimExportPlan, Interactive};
 use geom::anim::AnimClip;
+use geom::figure::ScriptStep;
 use geom::guide::{Guide, GuideStep, LEAD, Leave};
 use geom::interact::object_id;
 use serde_json::{Value, json};
@@ -16,21 +17,27 @@ fn sound_at(guide: &Guide, id: &str) -> Option<usize> {
     guide.sounds.iter().position(|s| s.id == id)
 }
 
-/// 這一步怎麼往下走；選項改成去第幾步，`null` 是結束。
-fn leave_viewer(shown: &Guide, index: usize, out: &mut Value) {
+/// 這一步怎麼往下走；選項改成去第幾步，`null` 是結束。回傳接下來可能去第幾步。
+fn leave_viewer(shown: &Guide, index: usize, out: &mut Value) -> Vec<usize> {
     let leave = shown.leave(index, out.get("mark").is_some());
     out["leave"] = json!(match &leave {
-        Leave::Button => return,
+        Leave::Button => return vec![index + 1],
         Leave::Auto => "auto",
         Leave::Mark => "mark",
         Leave::Choices(_) => "choice",
         Leave::End => "end",
     });
+    let at = |id: &String| shown.steps.iter().position(|s| s.id == *id);
+    let next = match &leave {
+        Leave::Choices(list) => list.iter().filter_map(|c| at(c.to.as_ref()?)).collect(),
+        Leave::End => Vec::new(),
+        _ => vec![index + 1],
+    };
     if let Leave::Choices(list) = leave {
-        let at = |id: &String| shown.steps.iter().position(|s| s.id == *id);
         let one = |c: &geom::guide::Choice| json!({ "text": c.text, "text_en": c.text_en, "to": c.to.as_ref().and_then(at) });
         out["choices"] = list.into_iter().map(one).collect();
     }
+    next
 }
 
 impl Doc {
@@ -48,15 +55,17 @@ impl Doc {
 
     /// 給離線 HTML 檢視器的解說；`scenes` 是放進檔案的場景 id 與規劃，照檔案裡的順序。
     /// 場景沒放進檔案的步驟略過，一步都不剩時是 `None`。
-    pub fn guide_viewer(&self, scenes: &[(&str, &AnimExportPlan)]) -> Option<Value> {
+    /// 有人物做事的場景，步驟同時寫進它的 [`AnimExportPlan::acts`]。
+    pub fn guide_viewer(&self, scenes: &mut [(&str, &mut AnimExportPlan)]) -> Option<Value> {
         let place = |s: &GuideStep| scenes.iter().position(|(id, _)| *id == s.scene);
         let mut shown = self.guide.clone();
         shown.steps.retain(|s| place(s).is_some());
         shown.drop_unused_sounds();
+        let mut next: Vec<Vec<usize>> = Vec::new();
         let step = |(index, s): (usize, &GuideStep)| {
             let at = place(s)?;
-            let mut out = self.step_viewer(s, at, scenes[at].1);
-            leave_viewer(&shown, index, &mut out);
+            let mut out = self.step_viewer(s, at, &*scenes[at].1);
+            next.push(leave_viewer(&shown, index, &mut out));
             for (key, id) in [("voice", &s.voice), ("voice_en", &s.voice_en)] {
                 if let Some(at) = id.as_ref().and_then(|id| sound_at(&shown, id)) {
                     out[key] = at.into();
@@ -67,6 +76,16 @@ impl Doc {
         let steps: Vec<Value> = shown.steps.iter().enumerate().filter_map(step).collect();
         if steps.is_empty() {
             return None;
+        }
+        for (id, plan) in scenes.iter_mut() {
+            let Some(script) = &mut plan.acts else { continue };
+            let one = |(s, next): (&GuideStep, &Vec<usize>)| ScriptStep {
+                here: s.scene == *id,
+                acts: s.acts.clone(),
+                clip: s.clip.clone().filter(|c| script.clips.iter().any(|k| k.id == *c)),
+                next: next.clone(),
+            };
+            script.steps = shown.steps.iter().zip(&next).map(one).collect();
         }
         let mut out = json!({ "lead": LEAD, "steps": steps });
         if !shown.sounds.is_empty() {

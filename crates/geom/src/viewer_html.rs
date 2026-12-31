@@ -93,12 +93,14 @@ pub struct ViewerParts<'a> {
     pub camera: Option<&'a Value>,
     /// 解說步驟，由 `Doc::guide_viewer` 產生；有值時打開就從解說開始。
     pub guide: Option<&'a Value>,
+    /// 解說裡人物的各種演法，由 [`crate::figure::Script::bake`] 產生。
+    pub acts: Option<&'a Value>,
 }
 
 /// 組成單檔 HTML。
 pub fn viewer_html(glb: &[u8], title: &str, lang: ViewerLang, style: ViewerStyle, parts: ViewerParts<'_>) -> String {
-    let ViewerParts { clips, interact, camera, guide } = parts;
-    let config = json!({ "clips": clips, "interact": interact, "camera": camera, "guide": guide });
+    let ViewerParts { clips, interact, camera, guide, acts } = parts;
+    let config = json!({ "clips": clips, "interact": interact, "camera": camera, "guide": guide, "acts": acts });
     let model = Embedded { id: "d123-glb", text: &crate::b64::encode(glb) };
     page(title, lang, style, config, model, has_physics(interact))
 }

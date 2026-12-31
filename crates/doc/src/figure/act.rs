@@ -1,23 +1,15 @@
-//! 解說裡的人物：指到的東西還在不在、要做多久，以及某一秒整個場景的位置。
+//! 解說裡的人物：指到的東西還在不在、要做多久，以及這一步怎麼演。
 
 use crate::scenes::SceneView;
 use crate::{Doc, GroupNode, SceneNode, t_to_mat};
-use geom::anim::eval::Poses;
 use geom::anim::{AnimScene, AnimTarget};
 use geom::figure::{Beats, Bounds, FigureAct, Hold, Rig, Stage, World, walk_secs};
 use geom::guide::GuideStep;
-use geom::{Transform, Vec3};
+use geom::Vec3;
 use glam::DMat4;
 use std::sync::Arc;
 
-/// 某一秒：物件的位置，以及每個人物的 id 與骨頭姿勢。
-#[derive(Clone, Debug, Default)]
-pub struct ActFrame {
-    pub poses: Poses,
-    pub figures: Vec<(String, Vec<Transform>)>,
-}
-
-fn group_in<'a>(nodes: &'a [SceneNode], up: DMat4, id: &str) -> Option<(&'a GroupNode, DMat4)> {
+pub(super) fn group_in<'a>(nodes: &'a [SceneNode], up: DMat4, id: &str) -> Option<(&'a GroupNode, DMat4)> {
     nodes.iter().find_map(|n| {
         let SceneNode::Group(g) = n else { return None };
         let world = up * t_to_mat(&g.t);
@@ -58,7 +50,7 @@ impl World for Here<'_> {
 }
 
 impl Doc {
-    fn shared_rig(&self, id: &str) -> Option<&Arc<Rig>> {
+    pub(super) fn shared_rig(&self, id: &str) -> Option<&Arc<Rig>> {
         self.rigs.iter().find(|r| r.id == id)
     }
 
@@ -108,42 +100,25 @@ impl Doc {
         Some((Beats::cue(&beats), end))
     }
 
-    /// 正在編輯的場景裡，這一步的人物怎麼演。`before` 是這一步之前走過的步驟（由前到後），
-    /// `bounds` 是物件在模型裡的外框（世界座標）。這個場景的解說沒有安排人物時是 `None`。
-    pub fn act_stage(&self, step: &GuideStep, before: &[&GuideStep], bounds: &dyn Fn(&AnimTarget) -> Option<Bounds>) -> Option<Stage> {
+    /// 解說在這個場景裡會做事的人物。
+    pub(crate) fn act_cast(&self, scene: &str) -> Vec<String> {
         let mut cast: Vec<String> = Vec::new();
-        for act in self.guide.steps.iter().filter(|s| s.scene == step.scene).flat_map(|s| &s.acts) {
+        for act in self.guide.steps.iter().filter(|s| s.scene == scene).flat_map(|s| &s.acts) {
             if !act.is_idle() && !cast.contains(&act.figure) {
                 cast.push(act.figure.clone());
             }
         }
+        cast
+    }
+
+    /// 正在編輯的場景裡，這一步的人物怎麼演。`before` 是這一步之前走過的步驟（由前到後），
+    /// `bounds` 是物件在模型裡的外框（世界座標）。這個場景的解說沒有安排人物時是 `None`。
+    pub fn act_stage(&self, step: &GuideStep, before: &[&GuideStep], bounds: &dyn Fn(&AnimTarget) -> Option<Bounds>) -> Option<Stage> {
+        let cast = self.act_cast(&step.scene);
         let before: Vec<&[FigureAct]> = before.iter().filter(|s| s.scene == step.scene).map(|s| &*s.acts).collect();
         let world = Here { doc: self, scene: self.anim_scene_nodes(), bounds };
         Some(Stage::new(&world, &cast, &before, &step.acts)).filter(|s| !s.is_empty())
     }
-}
-
-/// 第 `t` 秒的樣子，疊在動畫的姿態 `base` 上。
-pub fn act_frame(stage: &Stage, t: f64, scene: &AnimScene, base: &Poses) -> ActFrame {
-    let mat = |m: [f64; 16]| DMat4::from_cols_array(&m);
-    let moved = |target: &AnimTarget| {
-        let now = base.world(scene, target).zip(scene.rest_world(target));
-        now.map_or(DMat4::IDENTITY, |(now, rest)| mat(now) * mat(rest).inverse())
-    };
-    let shown = stage.at(t, &moved);
-    let mut poses = base.clone();
-    let mut put = |target: AnimTarget, world: DMat4| {
-        let up = scene.nodes.get(&target).and_then(|n| n.parent.as_ref()).and_then(|p| poses.world(scene, p));
-        let up = up.map_or(DMat4::IDENTITY, mat);
-        poses.local.insert(target, (up.inverse() * world).to_cols_array());
-    };
-    let mut figures = Vec::new();
-    for f in shown.figures {
-        put(AnimTarget::node(&f.id), f.world);
-        figures.push((f.id, f.pose));
-    }
-    shown.tools.into_iter().for_each(|(tool, world)| put(tool, world));
-    ActFrame { poses, figures }
 }
 
 #[cfg(test)]

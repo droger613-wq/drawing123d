@@ -1,5 +1,23 @@
 // 一般模式的格線與邊線。
-import { BufferAttribute, BufferGeometry, LineBasicMaterial, LineSegments, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, LineBasicMaterial, LineSegments, SkinnedMesh, Vector3 } from 'three';
+
+/// `mesh` 的邊線，`ends` 是每條線兩端的頂點編號；跟著骨頭動的網格，線也跟著動。
+function lines(mesh, ends, material) {
+  const geo = new BufferGeometry();
+  const names = mesh.isSkinnedMesh ? ['position', 'skinIndex', 'skinWeight'] : ['position'];
+  for (const name of names) {
+    const { array, itemSize, normalized } = mesh.geometry.attributes[name];
+    const to = new array.constructor(ends.length * itemSize);
+    ends.forEach((id, i) => to.set(array.subarray(id * itemSize, (id + 1) * itemSize), i * itemSize));
+    geo.setAttribute(name, new BufferAttribute(to, itemSize, normalized));
+  }
+  if (!mesh.isSkinnedMesh) return new LineSegments(geo, material);
+  // three.js 沒有會彎的線：用會彎的網格，但當成線來畫
+  const out = new SkinnedMesh(geo, material);
+  Object.assign(out, { isMesh: false, isLine: true, isLineSegments: true, frustumCulled: false, raycast: () => {} });
+  out.bind(mesh.skeleton, mesh.bindMatrix);
+  return out;
+}
 
 /// 物件邊線（面夾角 > 30° 的邊）加到物件上，回傳地面格線；沒有東西時是 null。
 export function addNormalOverlay(root, box) {
@@ -30,23 +48,21 @@ export function addNormalOverlay(root, box) {
         const ek = k1 < k2 ? `${k1}|${k2}` : `${k2}|${k1}`;
         const rec = edges.get(ek);
         if (rec) rec.normals.push(n);
-        else edges.set(ek, { p1, p2, normals: [n] });
+        else edges.set(ek, { ends: [ids[e], ids[(e + 1) % 3]], normals: [n] });
       }
     }
     const out = [];
-    for (const { p1, p2, normals } of edges.values()) {
+    for (const { ends, normals } of edges.values()) {
       const sharp =
         normals.length === 1 ||
         normals.some(
           (n) =>
             n[0] * normals[0][0] + n[1] * normals[0][1] + n[2] * normals[0][2] < 0.866,
         );
-      if (sharp) out.push(...p1, ...p2);
+      if (sharp) out.push(...ends);
     }
     if (out.length === 0) return;
-    const geo = new BufferGeometry();
-    geo.setAttribute('position', new BufferAttribute(new Float32Array(out), 3));
-    o.add(new LineSegments(geo, lineMat));
+    o.add(lines(o, out, lineMat));
   });
   if (box.isEmpty()) return null;
   const size = box.getSize(new Vector3());

@@ -1,6 +1,7 @@
 // 畫面上的一個場景：模型、播放、拖動、積木、物理與鏡頭。換場景時整個丟掉，再做一個新的。
 import { Box3, PerspectiveCamera, Vector3 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { Acts, loosen, stiffen } from './acts.js';
 import { arrive } from './arrive.js';
 import { AskBox } from './ask.js';
 import { CameraView, helpText } from './camera.js';
@@ -28,6 +29,9 @@ export class Stage {
     Object.assign(this, { index, quiet: !!quiet });
     /// 正在解說的那一步
     this.tour = null;
+    /// 解說裡人物的演出
+    this.acts = quiet && cfg.acts ? new Acts(gltf, cfg.acts) : null;
+    (quiet ? loosen : stiffen)(gltf);
     this.onGo = onGo;
     this.onRestart = onRestart;
     this.end = new AbortController();
@@ -126,6 +130,7 @@ export class Stage {
     this.scene.remove(root);
     root.traverse((o) => {
       o.geometry?.dispose();
+      o.skeleton?.dispose();
       if (!o.material) return;
       for (const v of Object.values(o.material)) if (v?.isTexture) v.dispose();
       o.material.dispose();
@@ -282,6 +287,7 @@ export class Stage {
   tick(dt, now) {
     this.tour?.tick(dt, now);
     this.bar.tick(dt);
+    this.tour?.pose();
     if (this.logicOn) this.logic.tick(dt);
     else this.tickPlain(dt);
     this.main.show(this.logicOn || !this.view.me);

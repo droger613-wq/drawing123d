@@ -7,10 +7,13 @@ mod act;
 mod bind;
 mod body;
 mod deform;
+mod frame;
 mod gait;
 mod limb;
 mod pack;
 mod preset;
+mod reel;
+mod script;
 mod stage;
 
 use crate::{Transform, Vec3};
@@ -21,8 +24,12 @@ use std::sync::Arc;
 pub use act::{ACT_MAX, Beats, FigureAct, Grip, Hold, check_acts, walk_secs};
 pub use bind::{bind_mesh, bind_to, bind_whole};
 pub use body::{Body, NAMES, POINTS, Role};
-pub use deform::Worn;
+pub(crate) use deform::WHOLE;
+pub use deform::{VertexMap, Worn};
+pub use frame::{ActFrame, act_frame};
 pub use preset::{Key, Preset, motion_from_poses};
+pub use reel::Reel;
+pub use script::{Member, Script, ScriptStep};
 pub use stage::{Bounds, Shown, ShownFigure, Stage, World};
 
 /// 一套骨架最多幾根骨頭。
@@ -267,6 +274,11 @@ impl Skin {
             }
         }
         self.bones.iter().zip(used).filter(|(_, u)| *u).map(|((b, _), _)| *b).collect()
+    }
+
+    /// 每根用到的骨頭，把形狀換到那根骨頭座標的矩陣；`place` 是形狀的座標換到人物座標。
+    pub fn binds(&self, place: DMat4) -> Vec<DMat4> {
+        self.bones.iter().map(|(_, bind)| full(bind) * place).collect()
     }
 
     /// 每根用到的骨頭把畫好的形狀帶到哪裡；`placed` 來自 [`Rig::placed`]。

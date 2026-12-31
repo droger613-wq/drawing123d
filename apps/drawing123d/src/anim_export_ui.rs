@@ -247,7 +247,7 @@ impl<'a> AnimCtrlCtx<'a> {
             (self.doc(), ids)
         };
         let content = d.content();
-        let plan = match doc.scene_export_plan(&ids, &picked, &BakeOpts::default(), content) {
+        let mut plan = match doc.scene_export_plan(&ids, &picked, &BakeOpts::default(), content) {
             Ok(p) => p,
             Err(e) => {
                 self.set_err(core_err(self.core.i18n, &e));
@@ -276,6 +276,7 @@ impl<'a> AnimCtrlCtx<'a> {
                 &self.tr_args("msg.export.anim_shear", &[("count", &sheared.to_string())]),
             );
         }
+        let guide = if content.guide { doc.guide_viewer(&mut [(doc.scenes().active(), &mut plan)]) } else { None };
         // 選存檔路徑與送 worker 是 files 領域的事，排出口給 adapter；
         // 路徑取消時不送出、不顯示訊息，與解耦前相同。
         self.exits.push(AnimCtrlExit::SubmitAnimExport {
@@ -283,7 +284,7 @@ impl<'a> AnimCtrlCtx<'a> {
             html: d.html,
             lang: d.lang,
             style: d.style,
-            guide: if content.guide { doc.guide_viewer(&[(doc.scenes().active(), &plan)]) } else { None },
+            guide,
             bevy: d.bevy.map(|part| (part, self.doc().play_data(content))),
             plan,
             msg,

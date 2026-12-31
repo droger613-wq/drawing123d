@@ -36,13 +36,14 @@ fn html_scene<K: GeometryKernel>(kernel: &mut K, scene: ScenePlan) -> Result<Htm
         interact: plan.interact,
         camera: plan.camera,
         entries,
+        acts: plan.acts,
     })
 }
 
 /// 只有場景的 HTML 設定；其他欄位是單一場景用的。
 pub fn scenes_opts(title: String, lang: ViewerLang, style: ViewerStyle, scenes: HtmlScenes) -> HtmlOpts {
     let scenes = Some(scenes);
-    HtmlOpts { title, lang, style, clips: Vec::new(), interact: None, camera: None, guide: None, faces: Vec::new(), bevy: None, scenes }
+    HtmlOpts { title, lang, style, clips: Vec::new(), interact: None, camera: None, guide: None, acts: None, faces: Vec::new(), bevy: None, scenes }
 }
 
 /// 還沒取名的場景在檔案裡叫什麼。
@@ -128,8 +129,8 @@ pub(crate) fn with_guide(a: &ExportArgs, content: Interactive, bevy: bool) -> Re
 }
 
 /// 目前場景的解說步驟。
-pub(crate) fn current_guide(a: &ExportArgs, content: Interactive, doc: &Doc, plan: &AnimExportPlan) -> Result<Option<Value>, ApiError> {
-    let guide = if content.guide { doc.guide_viewer(&[(doc.scenes().active(), plan)]) } else { None };
+pub(crate) fn current_guide(a: &ExportArgs, content: Interactive, doc: &Doc, plan: &mut AnimExportPlan) -> Result<Option<Value>, ApiError> {
+    let guide = if content.guide { doc.guide_viewer(&mut [(doc.scenes().active(), plan)]) } else { None };
     if guide.is_none() && a.include.as_deref() == Some("guide") {
         return Err(ApiError::new(Code::Usage, "目前的場景沒有解說步驟；不要加 --scenes current 就會放進全部場景"));
     }

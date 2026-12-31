@@ -2,7 +2,8 @@
 //! 階層與關鍵影格，三角化每個不重複的網格後交給 `geom::glb::write_glb_scene`。
 //! 桌面、網頁（背景工作）與 CLI／MCP 共用這一份。
 
-use geom::glb::{GlbAnimation, GlbItem, GlbSceneNode, write_glb_scene};
+use geom::figure::{Bounds, Script};
+use geom::glb::{GlbAnimation, GlbItem, GlbSceneNode, write_glb_figures};
 use geom::bevy_project::{BevyInput, BevyPart, bevy_project, named};
 use crate::scenes_html::{HtmlScenes, scenes_html};
 use geom::viewer_html::{ViewerLang, ViewerParts, ViewerStyle, viewer_html};
@@ -27,11 +28,13 @@ pub struct HtmlOpts {
     pub camera: Option<Value>,
     /// 解說步驟。
     pub guide: Option<Value>,
+    /// 解說裡人物的演出。
+    pub acts: Option<Script>,
     /// 2D 面；`nodes` 的網格編號接在 `meshes` 後面。
     pub faces: Vec<ExportFace>,
     /// 有值時包成 Bevy 專案的 zip，不是 HTML。
     pub bevy: Option<BevyOpts>,
-    /// 有值時放進好幾個場景；上面的 `clips`、`interact`、`camera`、`guide`、`faces` 與另外給的網格都不用。
+    /// 有值時放進好幾個場景；上面的 `clips`、`interact`、`camera`、`guide`、`acts`、`faces` 與另外給的網格都不用。
     pub scenes: Option<HtmlScenes>,
 }
 
@@ -59,7 +62,16 @@ fn face_tris<K: GeometryKernel + ?Sized>(kernel: &mut K, face: &ExportFace) -> R
         .collect())
 }
 
+/// 三角形的外框。
+fn bounds(tris: &[f32]) -> Option<Bounds> {
+    let grow = |(lo, hi): Bounds, p: &[f32]| {
+        (std::array::from_fn(|k| lo[k].min(p[k].into())), std::array::from_fn(|k| hi[k].max(p[k].into())))
+    };
+    (tris.len() >= 3).then(|| tris.chunks_exact(3).fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), grow))
+}
+
 /// 三角化網格（各零件自己的座標系）並寫出含階層與動畫的 GLB。
+/// 有 `acts` 時把人物的演出排進動畫，另外回傳檢視器挑演法用的清單。
 pub fn scene_glb<K: GeometryKernel + ?Sized>(
     kernel: &mut K,
     meshes: &[ExportItem],
@@ -67,7 +79,8 @@ pub fn scene_glb<K: GeometryKernel + ?Sized>(
     animations: &[GlbAnimation],
     linear: f64,
     faces: &[ExportFace],
-) -> Result<Vec<u8>, String> {
+    acts: Option<&Script>,
+) -> Result<(Vec<u8>, Option<Value>), String> {
     let face_list = faces.iter().map(|f| face_tris(kernel, f)).collect::<Result<Vec<_>, _>>()?;
     let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(meshes.len());
     let mut uv_list: Vec<Option<Vec<f32>>> = Vec::with_capacity(meshes.len());
@@ -107,7 +120,13 @@ pub fn scene_glb<K: GeometryKernel + ?Sized>(
             textures: &[],
         }))
         .collect();
-    write_glb_scene(&items, nodes, animations, None)
+    let Some(script) = acts else {
+        return Ok((write_glb_figures(&items, nodes, animations, &[], None)?, None));
+    };
+    let boxes: Vec<Option<Bounds>> = tris_list.iter().chain(&face_list).map(|t| bounds(t)).collect();
+    let (shows, list) = script.bake(nodes, &boxes);
+    let all: Vec<GlbAnimation> = animations.iter().cloned().chain(shows).collect();
+    Ok((write_glb_figures(&items, nodes, &all, &script.skins, None)?, Some(list)))
 }
 
 /// 同 [`scene_glb`]，`html` 有值時包成離線單檔 HTML 或 Bevy 專案。
@@ -124,7 +143,7 @@ pub fn scene_export<K: GeometryKernel + ?Sized>(
     }
     let faces = html.map_or(&[][..], |h| h.faces.as_slice());
     if let Some((h, bevy)) = html.and_then(|h| Some((h, h.bevy.as_ref()?))) {
-        let glb = scene_glb(kernel, meshes, &named(nodes), animations, linear, faces)?;
+        let glb = scene_glb(kernel, meshes, &named(nodes), animations, linear, faces, None)?.0;
         return bevy_project(&BevyInput {
             glb: &glb,
             title: &h.title,
@@ -136,10 +155,16 @@ pub fn scene_export<K: GeometryKernel + ?Sized>(
             source: &bevy.source,
         });
     }
-    let glb = scene_glb(kernel, meshes, nodes, animations, linear, faces)?;
+    let (glb, acts) = scene_glb(kernel, meshes, nodes, animations, linear, faces, html.and_then(|h| h.acts.as_ref()))?;
     Ok(match html {
         Some(h) => {
-            let parts = ViewerParts { clips: &h.clips, interact: h.interact.as_ref(), camera: h.camera.as_ref(), guide: h.guide.as_ref() };
+            let parts = ViewerParts {
+                clips: &h.clips,
+                interact: h.interact.as_ref(),
+                camera: h.camera.as_ref(),
+                guide: h.guide.as_ref(),
+                acts: acts.as_ref(),
+            };
             viewer_html(&glb, &h.title, h.lang, h.style, parts).into_bytes()
         }
         None => glb,

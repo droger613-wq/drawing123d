@@ -16,6 +16,8 @@ pub struct ViewerScene<'a> {
     pub camera: Option<&'a Value>,
     /// 入口：`{ id, at, turn, node }`，`node` 是從這裡出現的物件在 GLB 裡的節點編號。
     pub entries: &'a [Value],
+    /// 同 [`crate::viewer_html::ViewerParts::acts`]。
+    pub acts: Option<&'a Value>,
 }
 
 /// 小於這個大小的不另外切開，省得記一堆零碎的編號。
@@ -84,6 +86,7 @@ pub(crate) fn pack(scenes: &[ViewerScene<'_>]) -> (Value, String) {
                 "interact": s.interact,
                 "camera": s.camera,
                 "entries": s.entries,
+                "acts": s.acts,
                 "parts": parts,
             })
         })

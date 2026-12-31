@@ -18,9 +18,12 @@ use crate::{AlphaMode, CustomMaterial, ExportItem, Geom, MaterialSpec, StoredTex
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
+mod anims;
 mod figure;
 mod import;
+mod skin;
 use import::*;
+pub use skin::GlbSkin;
 pub use import::{GlbImportItem, GlbImport, parse_glb};
 
 /// 匯出 GLB 的一個物件：世界座標三角形 soup（mm，每 9 個 f32 一個三角形，
@@ -399,7 +402,7 @@ struct GlbWriter {
 impl GlbWriter {
     /// 加入一個網格（mm Z-up 的三角形 soup，換成公尺 Y-up），回傳 mesh 索引。
     /// 三角形不足或焊接後為空回 `None`。
-    fn add_mesh(&mut self, item: &GlbItem) -> Option<usize> {
+    fn add_mesh(&mut self, item: &GlbItem, skin: Option<&GlbSkin>) -> Option<usize> {
         if item.tris.len() < 9 {
             return None;
         }
@@ -570,6 +573,9 @@ impl GlbWriter {
         if let Some(acc) = uv_acc {
             attributes.insert("TEXCOORD_0".into(), json!(acc));
         }
+        if let Some(skin) = skin {
+            self.wear(skin, &positions_mm, &mut attributes);
+        }
         let mesh_id = self.meshes.len();
         self.meshes.push(json!({
             "name": item.name,
@@ -675,7 +681,7 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
     let mut w = GlbWriter::default();
     let mut nodes: Vec<Value> = Vec::new();
     for item in items {
-        if let Some(mesh_id) = w.add_mesh(item) {
+        if let Some(mesh_id) = w.add_mesh(item, None) {
             nodes.push(json!({ "name": item.name, "mesh": mesh_id }));
         }
     }
@@ -737,6 +743,8 @@ pub struct GlbAnimation {
     pub channels: Vec<GlbChannel>,
     /// 寫入 `extras`（播放模式、原段長等，檢視器讀取）。
     pub extras: Value,
+    /// 旋轉用 16 位元整數寫，檔案較小；人物的骨頭很多，用這種。
+    pub compact: bool,
 }
 
 /// mm Z-up → 公尺 Y-up：位置 `(x, y, z) → (x, z, -y) / 1000`。
@@ -780,6 +788,40 @@ fn nums(v: &[f64]) -> Vec<f64> {
     v.iter().map(|x| num(*x as f32)).collect()
 }
 
+/// 節點的名稱與位置。受動畫控制的一律寫 TRS。
+fn scene_node(n: &GlbSceneNode, animated: bool) -> Map<String, Value> {
+    let mut node = Map::new();
+    node.insert("name".into(), json!(n.name));
+    if let Some(extras) = &n.extras {
+        node.insert("extras".into(), extras.clone());
+    }
+    let (p, q, s, exact) = crate::anim::math::decompose(&n.local);
+    let exact = exact
+        && crate::anim::math::max_abs_diff(
+            &crate::anim::math::trs(&crate::Transform { p, q, s }),
+            &n.local,
+        ) <= 1e-6 * n.local.iter().fold(1.0f64, |a, v| a.max(v.abs()));
+    if exact || animated {
+        let (t, r, sc) = (
+            to_gltf_translation(p),
+            to_gltf_rotation(q),
+            to_gltf_scale(s),
+        );
+        if t.iter().any(|v| *v != 0.0) {
+            node.insert("translation".into(), json!(nums(&t)));
+        }
+        if r[3] != 1.0 {
+            node.insert("rotation".into(), json!(nums(&r)));
+        }
+        if sc.iter().any(|v| *v != 1.0) {
+            node.insert("scale".into(), json!(nums(&sc)));
+        }
+    } else {
+        node.insert("matrix".into(), json!(nums(&to_gltf_matrix(&n.local))));
+    }
+    node
+}
+
 /// 寫出含父子階層、共用網格與多段動畫的 GLB。`meshes` 的三角形是各零件
 /// 自己座標系（mm、Z 向上）；節點局部矩陣與動畫軌道同樣以 mm、Z 向上給，
 /// 這裡統一換成公尺、Y 向上。受動畫控制的節點一律寫 TRS（glTF 規定），
@@ -790,8 +832,20 @@ pub fn write_glb_scene(
     animations: &[GlbAnimation],
     extras: Option<Value>,
 ) -> Result<Vec<u8>, String> {
+    write_glb_figures(meshes, nodes, animations, &[], extras)
+}
+
+/// 同 [`write_glb_scene`]，`skins` 裡的節點跟著骨頭動。
+pub fn write_glb_figures(
+    meshes: &[GlbItem],
+    nodes: &[GlbSceneNode],
+    animations: &[GlbAnimation],
+    skins: &[GlbSkin],
+    extras: Option<Value>,
+) -> Result<Vec<u8>, String> {
     let mut w = GlbWriter::default();
-    let mesh_ids: Vec<Option<usize>> = meshes.iter().map(|m| w.add_mesh(m)).collect();
+    let skin_of = |i: usize| skins.iter().find(|s| nodes.get(s.node).is_some_and(|n| n.mesh == Some(i)));
+    let mesh_ids: Vec<Option<usize>> = meshes.iter().enumerate().map(|(i, m)| w.add_mesh(m, skin_of(i))).collect();
     if mesh_ids.iter().all(Option::is_none) {
         return Err("沒有可以匯出的實體".into());
     }
@@ -809,88 +863,26 @@ pub fn write_glb_scene(
     }
     let mut out_nodes: Vec<Value> = Vec::with_capacity(nodes.len());
     for (i, n) in nodes.iter().enumerate() {
-        let mut node = Map::new();
-        node.insert("name".into(), json!(n.name));
-        if let Some(extras) = &n.extras {
-            node.insert("extras".into(), extras.clone());
-        }
+        let mut node = scene_node(n, animated.contains(&i));
         if let Some(mesh) = n.mesh.and_then(|m| mesh_ids.get(m).copied().flatten()) {
             node.insert("mesh".into(), json!(mesh));
+            if let Some(skin) = skins.iter().position(|s| s.node == i) {
+                node.insert("skin".into(), json!(skin));
+            }
         }
         if !children[i].is_empty() {
             node.insert("children".into(), json!(children[i]));
         }
-        let (p, q, s, exact) = crate::anim::math::decompose(&n.local);
-        let exact = exact
-            && crate::anim::math::max_abs_diff(
-                &crate::anim::math::trs(&crate::Transform { p, q, s }),
-                &n.local,
-            ) <= 1e-6 * n.local.iter().fold(1.0f64, |a, v| a.max(v.abs()));
-        if exact || animated.contains(&i) {
-            let (t, r, sc) = (
-                to_gltf_translation(p),
-                to_gltf_rotation(q),
-                to_gltf_scale(s),
-            );
-            if t.iter().any(|v| *v != 0.0) {
-                node.insert("translation".into(), json!(nums(&t)));
-            }
-            if r[3] != 1.0 {
-                node.insert("rotation".into(), json!(nums(&r)));
-            }
-            if sc.iter().any(|v| *v != 1.0) {
-                node.insert("scale".into(), json!(nums(&sc)));
-            }
-        } else {
-            node.insert("matrix".into(), json!(nums(&to_gltf_matrix(&n.local))));
-        }
         out_nodes.push(Value::Object(node));
     }
-
-    let mut anims_json: Vec<Value> = Vec::new();
-    for a in animations {
-        let mut samplers: Vec<Value> = Vec::new();
-        let mut channels: Vec<Value> = Vec::new();
-        for c in &a.channels {
-            let width = c.path.width();
-            if c.times.is_empty()
-                || c.values.len() != c.times.len() * width
-                || c.node >= nodes.len()
-            {
-                continue;
-            }
-            let times: Vec<f32> = c.times.iter().map(|t| *t as f32).collect();
-            let mut vals: Vec<f32> = Vec::with_capacity(c.values.len());
-            for k in c.values.chunks_exact(width) {
-                let conv: Vec<f64> = match c.path {
-                    GlbPath::Translation => to_gltf_translation([k[0], k[1], k[2]]).to_vec(),
-                    GlbPath::Rotation => to_gltf_rotation([k[0], k[1], k[2], k[3]]).to_vec(),
-                    GlbPath::Scale => to_gltf_scale([k[0], k[1], k[2]]).to_vec(),
-                };
-                vals.extend(conv.iter().map(|v| *v as f32));
-            }
-            let input = w.push_f32(&times, "SCALAR", times.len(), true);
-            let ty = if width == 4 { "VEC4" } else { "VEC3" };
-            let output = w.push_f32(&vals, ty, times.len(), false);
-            samplers.push(json!({ "input": input, "output": output, "interpolation": "LINEAR" }));
-            channels.push(json!({
-                "sampler": samplers.len() - 1,
-                "target": { "node": c.node, "path": c.path.name() },
-            }));
-        }
-        if channels.is_empty() {
-            continue;
-        }
-        anims_json.push(json!({
-            "name": a.name,
-            "samplers": samplers,
-            "channels": channels,
-            "extras": a.extras,
-        }));
-    }
+    let skins_json: Vec<Value> = skins.iter().map(|s| w.skin(s)).collect();
+    let anims_json: Vec<Value> = animations.iter().filter_map(|a| w.animation(a, nodes.len())).collect();
     let mut extra = Map::new();
     if !anims_json.is_empty() {
         extra.insert("animations".into(), Value::Array(anims_json));
+    }
+    if !skins_json.is_empty() {
+        extra.insert("skins".into(), Value::Array(skins_json));
     }
     if let Some(e) = extras {
         extra.insert("extras".into(), e);

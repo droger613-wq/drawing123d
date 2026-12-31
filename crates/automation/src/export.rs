@@ -405,7 +405,7 @@ impl Api {
                 None => crate::physics::viewer::attach_physics(doc, &mut self.kernel, interact)?,
             }
         }
-        let guide = crate::export_scenes::current_guide(a, content, doc, &plan)?;
+        let guide = crate::export_scenes::current_guide(a, content, doc, &mut plan)?;
         let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Drawing123D").to_owned();
         let html_opts = html.then(|| HtmlOpts {
             title,
@@ -416,6 +416,7 @@ impl Api {
             faces: plan.faces.clone(),
             camera: plan.camera.clone(),
             guide: guide.clone(),
+            acts: plan.acts.clone(),
             bevy: bevy.clone(),
             scenes: None,
         });
