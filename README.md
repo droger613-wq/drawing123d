@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.51.2）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.60.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -228,6 +228,18 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **推拉面（P）**：可直接拉草圖的封閉區域，畫完矩形不必先離開草圖。
 - **快捷鍵**：Space 選取、L 線、R 矩形、C 圓、A 弧、F 偏移、P 推拉、E 橡皮擦、M 移動、Q 旋轉、S 縮放、T 測量、B 顏料桶、O 環繞、H 平移、Z 縮放視角、Shift+Z 全部顯示。
 - **尚未完成**：建築CAD模式的第三階段還沒開始。
+
+## 0.60.0 場景、解說、人物
+
+- **場景**：一個檔案可以放多個場景（客廳、廚房、二樓），共用同一個模型，改一次全部一起變；用入口和觸發區接起來，物件走過去就換場景。
+- **解說**：用一列一步的表格介紹模型，每一步有鏡頭、說明、動畫、要標示的零件，也能放選項、旁白和配樂。可以直接觀看、匯出 HTML，或錄成 MP4 影片。
+- **人物**：匯入帶骨架的 GLB，或替自己組的人物裝上骨架，再做出走路、揮手這類動作；解說裡可以安排人物走過去、伸手、拿工具。
+- **一次匯出**：HTML 和 Bevy 專案都能放進全部場景、解說和人物。
+- **Bevy 專案**：遊戲程式可以換場景、打開解說、讓人物做動作，也讀得到自訂屬性。
+- **自訂屬性**：在「屬性」面板替物件填「名稱＝值」，例如重量、分數。
+- **教材**：`examples/` 附上每個功能的範例檔和說明。
+- **修正**：有聲音積木、沒有解說的檔案，匯出的 HTML 會一片空白。
+- **舊版相容**：用到場景、解說、人物或自訂屬性的檔案，不能用 0.51.2（含）以前的版本開啟；舊檔照常能開。
 
 ## 0.51.2 鏡頭控制球改版
 

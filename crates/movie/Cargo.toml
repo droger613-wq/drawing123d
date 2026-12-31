@@ -1,6 +1,6 @@
 [package]
 name = "movie"
-version = "0.51.2"
+version = "0.60.0"
 edition = "2024"
 
 # 一格一格的畫面加一軌聲音，存成手機、瀏覽器與簡報軟體都能播的 MP4（H.264＋AAC）。
