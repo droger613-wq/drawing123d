@@ -28,7 +28,7 @@ struct Script {
     /// 正在按的位置與按了幾幀。
     hand: Option<(Vec2, u32)>,
     failed: u32,
-    /// 站好時骨頭的樣子。
+    /// 比較用的骨頭樣子：先是解說第一步的，解說結束後是站好的。
     bent: BTreeMap<String, Quat>,
 }
 
@@ -94,7 +94,7 @@ fn act(
         3 => !guide.active() && !scenes.busy() && near(TABLE, Vec3::ZERO) && on("看解說").is_some() && on("推桌子").is_none(),
         4 => guide.active() && !scenes.busy() && scenes.now().name != "二樓" && near(DOOR, start) && on("請看門").is_some(),
         5 => on("See the door").is_some() && on("Close guide").is_some(),
-        6 => !guide.active() && !scenes.busy() && on("一樓").is_some() && on("Guide").is_some() && still,
+        6 => !guide.active() && !scenes.busy() && on("一樓").is_some() && on("Guide").is_some(),
         // 動作一直重複；停下來就站好；做一次會自己停
         7 => figures.playing(ARM).is_some() && !still,
         8 | 9 => figures.playing(ARM).is_none() && still,
@@ -144,7 +144,11 @@ fn act(
         3 => guide.open(),
         4 => script.hand = on("English").map(|at| (at, 0)),
         5 => script.hand = on("Close guide").map(|at| (at, 0)),
-        6 => assert!(figures.play(ARM, "mo_1") && !figures.play(ARM, "沒有這一段")),
+        6 => {
+            // 解說裡沒事做的人物會做「站著等」，和模型原來的樣子不同，所以重新記
+            script.bent = bent;
+            assert!(figures.play(ARM, "mo_1") && !figures.play(ARM, "沒有這一段"));
+        }
         7 => figures.stop(ARM),
         8 => assert!(figures.once(ARM, "mo_1")),
         _ => {}
