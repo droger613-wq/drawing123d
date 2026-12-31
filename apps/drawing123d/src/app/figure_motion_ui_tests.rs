@@ -1,10 +1,11 @@
 //! 做動作的整套操作：真正的按鈕，走每幀流程。
 
+use super::super::figure_show_ui::KEY;
 use super::*;
 use crate::chrome::Act;
 use eframe::egui::vec2;
 use egui_kittest::{Harness, kittest::Queryable};
-use geom::PrimKind;
+use geom::{PrimKind, geom_key};
 
 fn steps(h: &mut Harness<'static, App>) {
     for _ in 0..4 {

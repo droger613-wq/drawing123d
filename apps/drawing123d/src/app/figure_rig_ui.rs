@@ -64,6 +64,7 @@ impl App {
         }
         // 選取著會出現移動把手，擋到關節
         self.session.selection.clear();
+        self.figures.play.stop_all();
         self.figures.rig = Some(draft);
     }
 

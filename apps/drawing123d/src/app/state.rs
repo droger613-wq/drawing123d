@@ -339,7 +339,7 @@ pub(crate) struct App {
     /// 人物與動作的清單（見 app/figure_ui.rs）。
     pub(crate) figures: crate::interact::figure_panel::FigureState,
     /// 人物擺成某個姿勢時的網格。
-    pub(super) figure_shown: super::figure_motion_ui::Shown,
+    pub(super) figure_shown: super::figure_show_ui::Shown,
     /// 解說步驟的表格（見 app/guide_ui.rs）。
     pub(crate) guide: crate::interact::guide_panel::GuideState,
     /// 自動更新（0.33.8，見 update.rs）。

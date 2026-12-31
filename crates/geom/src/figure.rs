@@ -239,6 +239,20 @@ impl Skin {
         Self { bones: vec![(bone, short(bind))], weights: None }
     }
 
+    /// 真正帶動形狀的骨頭。匯入的檔案常把控制點也列進來，那些沒有比重。
+    pub fn movers(&self) -> Vec<u16> {
+        let Some(all) = self.weights.as_ref().and_then(|w| w.vertices().ok()) else {
+            return self.bones.first().map(|(b, _)| *b).into_iter().collect();
+        };
+        let mut used = vec![false; self.bones.len()];
+        for (i, _) in all.iter().flatten().filter(|(_, w)| *w > 0.0) {
+            if let Some(u) = used.get_mut(usize::from(*i)) {
+                *u = true;
+            }
+        }
+        self.bones.iter().zip(used).filter(|(_, u)| *u).map(|((b, _), _)| *b).collect()
+    }
+
     /// 每根用到的骨頭把畫好的形狀帶到哪裡；`placed` 來自 [`Rig::placed`]。
     pub fn carry(&self, placed: &[DMat4]) -> Vec<DMat4> {
         let one = |(b, bind): &(u16, [f32; 12])| placed.get(usize::from(*b)).map_or(DMat4::IDENTITY, |m| *m * full(bind));

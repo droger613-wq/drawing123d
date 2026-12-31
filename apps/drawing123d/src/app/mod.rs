@@ -40,6 +40,7 @@ mod import_export_state;
 mod input_ui;
 mod figure_motion_ui;
 mod figure_rig_ui;
+mod figure_show_ui;
 mod figure_ui;
 mod guide_film_ui;
 mod guide_sound_ui;
