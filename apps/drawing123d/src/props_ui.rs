@@ -69,7 +69,9 @@ mod tests {
     #[test]
     fn unnamed_rows_wait_and_changes_become_one_command() {
         let mut doc = doc::Doc::default();
-        let id = doc.add_prim(geom::PrimKind::Box, Default::default());
+        let kind = geom::PrimKind::Box;
+        let geom = geom::Geom::Prim { kind, params: kind.default_params() };
+        let id = doc.add_solid(geom, Default::default(), "方塊", None);
         let prop = |name: &str, value: &str| Prop { name: name.into(), value: value.into() };
         doc.set_props(&id, vec![prop("重量", "3")]).unwrap();
         let node = doc.get(&id).unwrap();
