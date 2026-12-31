@@ -65,16 +65,22 @@ pub(crate) fn hit_tri(v: &[P3;3], o: P3, d: P3) -> Option<f64> {
     let t = dot(e2,q)*inv;
     (t > 1e-6).then_some(t)
 }
-pub(crate) fn intersect(scene: &Scene, n: &Node, o: P3, d: P3, best: &mut Option<(f64,usize)>) {
-    let tmax = best.map(|(t,_)|t).unwrap_or(f64::INFINITY);
+/// 不透明的面讓玻璃先：玻璃貼著桌面放時，兩個面一樣遠，每次都要先穿出玻璃。
+const GLASS_FIRST: f64 = 2e-4;
+/// 最近的一面 `(排序用的距離, 真正的距離, 三角形)`；`skip` 是剛穿過、不要再打到的那一面。
+pub(crate) type Nearest = Option<(f64,f64,usize)>;
+pub(crate) fn intersect(scene: &Scene, n: &Node, o: P3, d: P3, skip: Option<usize>, best: &mut Nearest) {
+    let tmax = best.map(|(t,_,_)|t).unwrap_or(f64::INFINITY);
     if !ray_box(n,o,d,tmax) { return; }
     for &i in &n.tris {
+        if skip == Some(i) { continue; }
         if let Some(t) = hit_tri(&scene.triangles[i].0,o,d) {
-            if best.is_none_or(|(bt,_)| t < bt) { *best = Some((t,i)); }
+            let order = if scene.triangles[i].2.is_glass() { t } else { t + GLASS_FIRST };
+            if best.is_none_or(|(b,_,_)| order < b) { *best = Some((order,t,i)); }
         }
     }
-    if let Some(l) = &n.left { intersect(scene,l,o,d,best); }
-    if let Some(r) = &n.right { intersect(scene,r,o,d,best); }
+    if let Some(l) = &n.left { intersect(scene,l,o,d,skip,best); }
+    if let Some(r) = &n.right { intersect(scene,r,o,d,skip,best); }
 }
 pub(crate) fn env(d: P3) -> P3 {
     let t = 0.5 + 0.5*d[2].clamp(-1.0,1.0);

@@ -99,8 +99,11 @@ struct Hit {
     ok: bool,
 };
 
-fn intersect(o: vec3<f32>, d: vec3<f32>) -> Hit {
+// 不透明的面讓玻璃先：玻璃貼著桌面放時兩個面一樣遠。skip 是剛穿過、不要再打到的那一面
+fn intersect(o: vec3<f32>, d: vec3<f32>, skip: u32) -> Hit {
     var best = Hit(1e30, 0u, false);
+    var order = 1e30;
+    let behind = P.cam_d.w * 2.0;
     var stack: array<u32, 64>;
     var sp = 1u;
     stack[0] = 0u;
@@ -109,13 +112,19 @@ fn intersect(o: vec3<f32>, d: vec3<f32>) -> Hit {
         sp = sp - 1u;
         let ni = stack[sp];
         let n = nodes[ni];
-        if (!ray_box(n, o, d, best.t)) { continue; }
+        if (!ray_box(n, o, d, order)) { continue; }
         if (n.count > 0u) {
             for (var k = 0u; k < n.count; k = k + 1u) {
                 let ti = n.a + k;
+                if (ti == skip) { continue; }
                 let t = hit_tri(ti, o, d);
-                if (t > 0.0 && t < best.t) {
-                    best = Hit(t, ti, true);
+                if (t > 0.0 && t < order) {
+                    var key = t + behind;
+                    if (is_glass(mats[ti * 3u + 2u].x, mats[ti * 3u].w)) { key = t; }
+                    if (key < order) {
+                        order = key;
+                        best = Hit(t, ti, true);
+                    }
                 }
             }
         } else if (sp + 2u <= 64u) {
@@ -148,6 +157,7 @@ const BOUNCES = 3u;
 const PASSES = 8u;
 const SIDES = 3u;
 const GLASS = 1.5;
+const NONE = 4294967295u;
 
 struct Surface {
     p: vec3<f32>,
@@ -297,10 +307,12 @@ fn walk(o0: vec3<f32>, d0: vec3<f32>, left0: vec3<f32>) -> vec3<f32> {
     var bounces = BOUNCES;
     var passes = PASSES;
     var far = 0.0;
+    var crossed = NONE;
     let eps = P.cam_d.w;
     loop {
         var h = Hit(1e30, 0u, false);
-        if (passes > 0u) { h = intersect(o, d); }
+        if (passes > 0u) { h = intersect(o, d, crossed); }
+        crossed = NONE;
         if (!h.ok) {
             if (first) {
                 first_light = first_light + left * env(d);
@@ -346,7 +358,9 @@ fn walk(o0: vec3<f32>, d0: vec3<f32>, left0: vec3<f32>) -> vec3<f32> {
             left = left * glass_tint(s.base, s.opacity);
             let bent = safe_norm(d * eta + s.n * (eta * facing - sqrt(k)));
             d = scatter(bent, rough);
-            o = s.p - s.n * eps;
+            // 起點退一點點，緊貼在玻璃後面的東西才打得到；這一面自己由 skip 略過
+            o = s.p - d * eps;
+            crossed = h.i;
             // 磨砂玻璃本身就是要降噪的表面，後面的東西本來就是糊的
             if (first && s.front && rough > 0.0) { note(s.n, far, left, -1.0); }
             continue;

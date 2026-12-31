@@ -143,7 +143,13 @@ pub fn render_png_doc<K: GeometryKernel>(
 /// 實體的三角形（與邊線，渲染模式不畫）加進場景，位置套 `f.world`。
 pub(crate) fn push_solid(scene: &mut Scene, m: &DisplayMesh, f: &FlatSolid<'_>, doc: &Doc) {
     let world = f.world.to_cols_array();
-    let color = parse_color(&f.color);
+    // 材質自己的顏色和畫面上一樣：預設材質沒勾「疊加物件顏色」就用材質的
+    let color = match f.mat {
+        Some(m) if doc.resolve_custom(f.mat).is_none() => {
+            parse_color(&geom::material::effective_color(Some(&m.preset), m.overlay, &f.color))
+        }
+        _ => parse_color(&f.color),
+    };
     let mat = tri_mat(f, doc);
     let pos = |i: u32| {
         let i = i as usize * 3;
@@ -292,6 +298,29 @@ mod tests {
             .snapshot(&SnapshotArgs { file: "box.d123".into(), width: Some(10), height: Some(10), ..Default::default() })
             .unwrap_err();
         assert_eq!(err.code, Code::Usage);
+    }
+
+    #[test]
+    fn 套了預設材質就用材質的顏色() {
+        let dir = test_dir("snapshot-preset-color");
+        box_project(&dir);
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let mut loaded = crate::project::load(&api.paths, "box.d123").unwrap();
+        let color_with = |overlay: bool, api: &mut Api, doc: &mut Doc| {
+            let id = doc.flatten_display(false)[0].id.to_owned();
+            let red = geom::MaterialSpec { preset: "painted-red".into(), overlay, custom: None };
+            doc.set_material(&[id], red, None);
+            let flat = doc.flatten_display(false);
+            let mesh = api.kernel.mesh(&flat[0].geom).unwrap().mesh;
+            let mut scene = Scene { triangles: vec![], lines: vec![], render: true };
+            push_solid(&mut scene, &mesh, &flat[0], doc);
+            (scene.triangles[0].1, scene.triangles[0].2.clearcoat, parse_color(&flat[0].color))
+        };
+        let doc = &mut loaded.session.doc;
+        let (color, coat, _) = color_with(false, &mut api, doc);
+        assert_eq!((color, coat), ([0xb7, 0x33, 0x2b], 0.6));
+        let (color, _, own) = color_with(true, &mut api, doc);
+        assert_eq!(color, own, "疊加物件顏色時用物件的");
     }
 
     #[test]

@@ -39,6 +39,7 @@ pub(crate) struct Surface {
     coat_rough: f64,
     emissive: P3,
     opacity: f64,
+    glass: bool,
 }
 
 impl Surface {
@@ -52,15 +53,12 @@ impl Surface {
             coat_rough: unit(mat.coat_roughness),
             emissive: mat.emissive.map(f64::from),
             opacity: unit(mat.opacity),
+            glass: mat.is_glass(),
         }
     }
 
     fn metal(&self) -> bool {
         self.metalness > 0.5
-    }
-
-    fn glass(&self) -> bool {
-        self.opacity < 0.99 && !self.metal()
     }
 
     /// 穿過一面玻璃後剩下的顏色；越不透明染得越深。
@@ -75,7 +73,7 @@ impl Surface {
 
     /// 影子裡穿過這一面後剩下的光。
     fn shade(&self) -> P3 {
-        if self.glass() { mul(self.tint(), 0.96 * (1.0 - self.body())) } else { [0.0; 3] }
+        if self.glass { mul(self.tint(), 0.96 * (1.0 - self.body())) } else { [0.0; 3] }
     }
 }
 
@@ -92,6 +90,7 @@ struct Hit {
     depth: f64,
     /// 從外面打到（不是從玻璃裡面出去）。
     front: bool,
+    tri: usize,
     surface: Surface,
 }
 
@@ -140,8 +139,9 @@ impl Walker<'_> {
     fn walk(&mut self, mut o: P3, mut d: P3, mut left: P3, mut first: Option<(&mut Seen, &mut Vec<Side>)>) -> P3 {
         let mut sum = [0.0; 3];
         let (mut bounces, mut passes, mut far) = (BOUNCES, PASSES, 0.0);
+        let mut crossed = None;
         loop {
-            let hit = if passes == 0 { None } else { self.hit(o, d) };
+            let hit = if passes == 0 { None } else { self.hit(o, d, crossed) };
             let Some(hit) = hit else {
                 let sky = scale(left, env(d));
                 let to = first.as_mut().map_or(&mut sum, |(seen, _)| &mut seen.direct);
@@ -149,9 +149,11 @@ impl Walker<'_> {
                 return sum;
             };
             far += hit.depth;
-            if hit.surface.glass() {
+            crossed = None;
+            if hit.surface.glass {
                 passes -= 1;
-                let (glow, next) = self.through(&hit, d, &mut left, &mut first);
+                let (glow, next, inside) = self.through(&hit, d, &mut left, &mut first);
+                crossed = inside.then_some(hit.tri);
                 let to = first.as_mut().map_or(&mut sum, |(seen, _)| &mut seen.direct);
                 *to = add(*to, glow);
                 // 磨砂玻璃本身就是要降噪的表面，後面的東西本來就是糊的
@@ -197,36 +199,37 @@ impl Walker<'_> {
         }
     }
 
-    fn hit(&self, o: P3, d: P3) -> Option<Hit> {
+    fn hit(&self, o: P3, d: P3, skip: Option<usize>) -> Option<Hit> {
         let mut best = None;
-        intersect(self.scene, self.root, o, d, &mut best);
-        let (depth, i) = best?;
+        intersect(self.scene, self.root, o, d, skip, &mut best);
+        let (_, depth, i) = best?;
         let (v, color, mat) = &self.scene.triangles[i];
         let n = norm(cross(sub(v[1], v[0]), sub(v[2], v[0])));
         let front = dot(n, d) <= 0.0;
         let n = if front { n } else { mul(n, -1.0) };
-        Some(Hit { at: add(o, mul(d, depth)), n, depth, front, surface: Surface::new(*color, mat) })
+        Some(Hit { at: add(o, mul(d, depth)), n, depth, front, tri: i, surface: Surface::new(*color, mat) })
     }
 
-    /// 走進或走出玻璃：回傳玻璃本身的亮度和下一段射線，`left` 換成剩下的光。
+    /// 走進或走出玻璃：回傳玻璃本身的亮度、下一段射線、有沒有穿過去（不是反光），
+    /// `left` 換成剩下的光。
     fn through(
         &mut self,
         hit: &Hit,
         d: P3,
         left: &mut P3,
         first: &mut Option<(&mut Seen, &mut Vec<Side>)>,
-    ) -> (P3, (P3, P3)) {
+    ) -> (P3, (P3, P3), bool) {
         let s = &hit.surface;
         let outside = add(hit.at, mul(hit.n, EPS));
         let Some(bent) = refract(d, hit.n, hit.front) else {
-            return ([0.0; 3], (outside, reflect(d, hit.n)));
+            return ([0.0; 3], (outside, reflect(d, hit.n)), false);
         };
         let mut glow = [0.0; 3];
         if hit.front {
             let shine = fresnel(-dot(d, hit.n));
             let mirror = self.scatter(reflect(d, hit.n), if s.rough < 0.1 { 0.0 } else { s.rough });
             if !self.split(first, left, Side { from: outside, to: mirror, weight: [shine; 3] }, shine) {
-                return (glow, (outside, mirror));
+                return (glow, (outside, mirror), false);
             }
             let around = mul(scale(s.base, env(hit.n)), 0.55);
             glow = scale(*left, mul(add(self.lit(hit), around), s.body()));
@@ -234,7 +237,8 @@ impl Walker<'_> {
         }
         *left = scale(*left, s.tint());
         let bent = if s.rough < 0.1 { bent } else { self.scatter(bent, s.rough) };
-        (glow, (sub(hit.at, mul(hit.n, EPS)), bent))
+        // 起點退一點點，緊貼在玻璃後面的東西才打得到；這一面自己由 `skip` 略過
+        (glow, (sub(hit.at, mul(bent, EPS)), bent), true)
     }
 
     /// 表面一部分反光、一部分繼續往下走。從相機看到的第一層兩邊都算（倒影另外走一條）；

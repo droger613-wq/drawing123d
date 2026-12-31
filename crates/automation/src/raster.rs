@@ -19,6 +19,13 @@ impl Default for TriMat {
     }
 }
 
+impl TriMat {
+    /// 擬真算繪裡是不是玻璃。
+    pub fn is_glass(&self) -> bool {
+        self.opacity < 0.99 && self.metalness <= 0.5
+    }
+}
+
 /// 世界座標的三角形與線段，各自帶顏色。
 /// `render` 為真時走渲染預覽風格：PBR＋ACES、環境漸層背景、不畫線段。
 pub struct Scene {

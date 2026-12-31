@@ -94,6 +94,23 @@ fn 亮光漆多一層倒影() {
     assert!((0..3).any(|k| (coated.direct[k] - plain.direct[k]).abs() > 0.05), "看得到倒影");
 }
 
+/// 玻璃放在桌上：底面和桌面一樣高，看到的一定是桌面，不會鑽到桌子底下。
+#[test]
+fn 玻璃貼著桌面放也看得到桌面() {
+    let mut s = pane(None);
+    cube(&mut s, [-10.0, -10.0, 0.0], [10.0, 10.0, 30.0], BLUE, glass(0.03));
+    let root = build(&s, (0..s.triangles.len()).collect(), 0);
+    let light = [0.0, 0.0, 1.0];
+    let mut eye = Walker { scene: &s, root: &root, light, rng: Rng::new(7) };
+    let first = eye.look([0.3, 0.2, 60.0], DOWN);
+    for i in 0..200 {
+        let x = f64::from(i) * 0.09 - 9.0;
+        let one = eye.look([x, x * 0.7 + 0.1, 60.0], DOWN);
+        assert!((one.depth - 60.0).abs() < 0.01 && one.normal == light, "{x}: {}", one.depth);
+        assert!((one.albedo[0] - first.albedo[0]).abs() < 1e-6, "每次都染一樣多次");
+    }
+}
+
 #[test]
 fn 一疊玻璃也走得完() {
     let mut s = pane(None);
