@@ -336,21 +336,28 @@ fn sun_point(index: u32, turn: u32) -> vec3<f32> {
     return safe_norm(P.light.xyz + sun_side[0] * (cos(phi) * r) + sun_side[1] * (sin(phi) * r));
 }
 
-// 這一點照得到多少太陽。從相機看到的第一個表面多取幾個點，影子邊緣才乾淨
+// 這一點照得到多少太陽。從相機看到的第一個表面多取幾個點，影子邊緣才乾淨。
+// 函式會整份展開，clear_to 只呼叫一處；迴圈只留一個出口：中途 return 的寫法在
+// Mesa 的模擬顯示卡（llvmpipe）會當掉
 fn sun(s: Surface, inside: bool) -> vec3<f32> {
     if (inside || dot(s.n, P.light.xyz) <= 0.0) { return vec3<f32>(0.0); }
-    if (!first) {
+    var rays = 1u;
+    var index = sun_sample;
+    var turn = 0u;
+    if (first) {
+        rays = sun_rays;
+        index = sun_sample * sun_rays;
+    } else {
         sun_turn = sun_turn + 1u;
-        return clear_to(s.open, sun_point(sun_sample, sun_turn));
+        turn = sun_turn;
     }
-    // 迴圈只留一個出口：中途 return 的寫法在 Mesa 的模擬顯示卡（llvmpipe）會當掉
     var start = vec3<f32>(0.0);
     var sum = vec3<f32>(0.0);
     var same = true;
     var k = 0u;
     loop {
-        if (k >= sun_rays || (k == PROBE && same)) { break; }
-        let one = clear_to(s.open, sun_point(sun_sample * sun_rays + k, 0u));
+        if (k >= rays || (k == PROBE && same)) { break; }
+        let one = clear_to(s.open, sun_point(index + k, turn));
         if (k == 0u) { start = one; }
         same = same && all(one == start);
         sum = sum + one;
@@ -475,7 +482,7 @@ fn walk(o0: vec3<f32>, d0: vec3<f32>, left0: vec3<f32>, haze0: f32) -> vec3<f32>
             } else {
                 sum = sum + left * env(d);
             }
-            return sum;
+            break;
         }
         far = far + h.t;
         let s = surface_at(h, o, d);
@@ -535,7 +542,7 @@ fn walk(o0: vec3<f32>, d0: vec3<f32>, left0: vec3<f32>, haze0: f32) -> vec3<f32>
         if (s.coat > 0.0) {
             let mirror = outward(scatter(reflect(d, s.n), s.coat_rough), s.face);
             if (!split(outside, mirror, s.coat * fresnel(facing), haze + s.coat_rough, &left)) {
-                if (bounces == 0u) { return sum; }
+                if (bounces == 0u) { break; }
                 bounces = bounces - 1u;
                 haze = haze + s.coat_rough;
                 o = outside;
@@ -557,7 +564,7 @@ fn walk(o0: vec3<f32>, d0: vec3<f32>, left0: vec3<f32>, haze0: f32) -> vec3<f32>
         } else {
             sum = sum + direct;
         }
-        if (bounces == 0u) { return sum; }
+        if (bounces == 0u) { break; }
         bounces = bounces - 1u;
         let next = bounce(s, d);
         left = left * albedo * weight;
@@ -580,11 +587,21 @@ fn trace(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     first_depth = 0.0;
     side_count = 0u;
     first = true;
-    let col = walk(o, d, vec3<f32>(1.0), 0.0);
-    first = false;
-    for (var i = 0u; i < side_count; i = i + 1u) {
-        let s = sides[i];
-        first_light = first_light + walk(s.o, s.d, s.weight, s.haze);
+    // 先走主要的一條，再走倒影；walk 很大又會整份展開，只呼叫一處
+    var next = Side(o, d, vec3<f32>(1.0), 0.0);
+    var col = vec3<f32>(0.0);
+    var i = 0u;
+    loop {
+        let light = walk(next.o, next.d, next.weight, next.haze);
+        if (i == 0u) {
+            col = light;
+            first = false;
+        } else {
+            first_light = first_light + light;
+        }
+        if (i >= side_count) { break; }
+        next = sides[i];
+        i = i + 1u;
     }
     return col;
 }
