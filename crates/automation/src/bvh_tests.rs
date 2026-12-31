@@ -56,7 +56,7 @@ fn 和一個一個檢查找到的完全一樣() {
     let scene = mess(1500);
     let tree = Bvh::new(&scene);
     let mut found = 0;
-    for (o, d) in rays(1500) {
+    for (o, d) in rays(3000) {
         let want = slow(&scene, o, d, None);
         assert_eq!(tree.nearest(o, d, None), want, "{o:?} {d:?}");
         if let Some((_, i)) = want {
