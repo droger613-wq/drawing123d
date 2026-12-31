@@ -860,6 +860,7 @@ pub const OPS: &[OpDoc] = &[
     anim::FROM_EXPLODE,
     anim::PATH_ADD,
     anim::APPLY_ANIM_POSE,
+    interact::PROPS_SET,
     interact::NODE_SET,
     interact::TRACK_SET,
     interact::NODE_DELETE,

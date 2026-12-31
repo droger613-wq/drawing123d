@@ -528,6 +528,11 @@ pub enum Command {
         id: String,
         name: String,
     },
+    /// 換掉物件的全部自訂屬性。
+    SetProps {
+        id: String,
+        props: Vec<doc::Prop>,
+    },
     Delete {
         ids: Vec<String>,
     },

@@ -2,6 +2,16 @@
 
 use super::{OpDoc, p};
 
+pub(super) const PROPS_SET: OpDoc = OpDoc {
+    name: "set_props",
+    summary: "在物件上填自訂屬性（名稱＝值），匯出的 Bevy 專案讀得到，例如重量、分數、能不能拿。會取代這個物件原來的全部屬性；空的清單＝清除。群組裡的物件也可以，草圖不行。用 info 的 props 查。",
+    params: &[
+        p("id", "string", true, "物件"),
+        p("props", "object[]", false, "[{name, value}]，最多 32 個；name 最多 40 字、不能重複，value 是文字、數字或 true／false，存成文字，最多 200 字").default("[]"),
+    ],
+    example: r#"{"op":"set_props","id":"$底座","props":[{"name":"重量","value":12.5},{"name":"可拾取","value":true}]}"#,
+};
+
 pub(super) const NODE_SET: OpDoc = OpDoc {
     name: "interact_node_set",
     summary: "在物件上放互動節點，設定六個自由度；之後在「互動」預覽可拖動。一個物件一個節點，重送會取代。",

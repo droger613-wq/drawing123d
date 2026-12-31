@@ -145,7 +145,7 @@ impl Doc {
                             } else {
                                 info.name.clone()
                             },
-                            extras: Some(json!({ "d123": { "id": geom::interact::object_id(&a), "name": info.name } })),
+                            extras: Some(json!({ "d123": self.object_extras(&a, &info.name) })),
                             parent,
                             local: info.rest_local,
                             mesh: None,

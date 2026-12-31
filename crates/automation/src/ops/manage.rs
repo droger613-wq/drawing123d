@@ -54,7 +54,7 @@ fn is_basic_a_op(op: &Op) -> bool {
 fn is_basic_b_op(op: &Op) -> bool {
     matches!(
         op,
-        Op::SetColor { .. } | Op::SetHidden { .. } | Op::Rename { .. } | Op::Delete { .. } |
+        Op::SetColor { .. } | Op::SetHidden { .. } | Op::Rename { .. } | Op::SetProps { .. } | Op::Delete { .. } |
         Op::Group { .. } | Op::Ungroup { .. } | Op::Duplicate { .. }
     )
 }
@@ -262,6 +262,10 @@ fn apply_basic_b(session: &mut Session, kernel: &mut Kernel, _paths: &Paths, op:
                 return Err(ApiError::new(Code::Schema, "名稱不能是空的"));
             }
             run_checked(session, kernel, Command::Rename { id: id.clone(), name: name.to_owned() })
+        }
+        Op::SetProps { id, props } => {
+            require_any(&session.doc, id)?;
+            run_checked(session, kernel, super::props::command(id, props)?)
         }
         Op::Delete { ids } => {
             require_top(&session.doc, ids)?;

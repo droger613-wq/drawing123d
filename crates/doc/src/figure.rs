@@ -101,7 +101,7 @@ impl Doc {
         }
         let (id, name) = (new_id("g"), self.free_name(name));
         let t = Transform::default();
-        self.nodes.push(SceneNode::Group(GroupNode { id: id.clone(), name, auto: None, t, children, hidden: false, rig: None }));
+        self.nodes.push(SceneNode::Group(GroupNode { id: id.clone(), name, auto: None, t, children, hidden: false, rig: None, props: Vec::new() }));
         Ok(id)
     }
 

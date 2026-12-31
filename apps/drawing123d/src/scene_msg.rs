@@ -2,6 +2,10 @@
 
 /// 整句固定的訊息：(中文原文, 翻譯 key)。
 pub(crate) const EXACT: &[(&str, &str)] = &[
+    ("已更新自訂屬性", "msg.core_session.props_updated"),
+    ("自訂屬性的名稱不能空白，也不能重複", "err.core_session.props_name"),
+    ("自訂屬性最多 32 個，名稱最多 40 字，值最多 200 字", "err.core_session.props_max"),
+    ("草圖不能加自訂屬性", "err.core_session.props_sketch"),
     ("人物沒有變更", "msg.core_session.figure_unchanged"),
     ("已更新人物的骨架與動作", "msg.core_session.figure_updated"),
     ("已裝上骨架", "msg.core_session.figure_built"),

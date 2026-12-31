@@ -86,6 +86,10 @@ fn steps(
             // 沒有動畫的物件由遊戲移動，播放不能把它放回去
             for (part, mut transform, _) in &mut parts {
                 if part.id == free {
+                    let read = (part.number("重量"), part.get("說明"), part.number("說明"), part.get("沒有"));
+                    if read != (Some(12.5), Some("木頭"), None, None) {
+                        bad.push(format!("自訂屬性是 {:?}", part.props));
+                    }
                     transform.translation.x += 0.7;
                 }
             }

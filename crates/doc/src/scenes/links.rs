@@ -1,7 +1,7 @@
 //! 不同場景共用同一個模型。
 //!
 //! 每個場景記「物件 id → 共用編號」，編號相同就是同一個模型。形狀、名稱、顏色、
-//! 材質與孔改了，其他場景跟著變；位置、旋轉、縮放與顯示各場景自己決定。
+//! 材質、孔與自訂屬性改了，其他場景跟著變；位置、旋轉、縮放與顯示各場景自己決定。
 //! 只連單一物件，群組是各場景自己的整理方式。
 
 use super::{SceneContent, SceneSlot};
@@ -81,7 +81,7 @@ fn link_all(nodes: &[SceneNode], links: &mut Links) {
 
 fn same_assembly(a: &AssemblyNode, b: &AssemblyNode) -> bool {
     // 列出全部欄位：以後新增欄位時，編譯會提醒要決定是共用還是各場景自己的
-    let AssemblyNode { id: _, name, auto, t: _, source_name, source_hash, source_path, data, protos, instances, hidden: _ } = a;
+    let AssemblyNode { id: _, name, auto, t: _, source_name, source_hash, source_path, data, protos, instances, hidden: _, props } = a;
     (name, auto, source_name, source_hash, source_path) == (&b.name, &b.auto, &b.source_name, &b.source_hash, &b.source_path)
         && protos == &b.protos
         && instances.len() == b.instances.len()
@@ -90,17 +90,18 @@ fn same_assembly(a: &AssemblyNode, b: &AssemblyNode) -> bool {
                 == (y.proto_id, &y.name, &y.color, &y.part_id, &y.holes, &y.shared_holes)
         })
         && data == &b.data
+        && props == &b.props
 }
 
 /// 共用的部分一不一樣；位置、顯示與爆炸方向不算。
 fn same_model(a: &SceneNode, b: &SceneNode) -> bool {
     match (a, b) {
         (SceneNode::Solid(a), SceneNode::Solid(b)) => {
-            let SolidNode { id: _, name, auto, t: _, geom, color, mat, hidden: _, holes, shared_holes, skin } = a;
+            let SolidNode { id: _, name, auto, t: _, geom, color, mat, hidden: _, holes, shared_holes, skin, props } = a;
             (name, auto, color, mat) == (&b.name, &b.auto, &b.color, &b.mat)
                 && (holes, shared_holes) == (&b.holes, &b.shared_holes)
                 && geom == &b.geom
-                && skin == &b.skin
+                && (skin, props) == (&b.skin, &b.props)
         }
         (SceneNode::Sketch(a), SceneNode::Sketch(b)) => {
             let SketchNode { id: _, name, auto, t: _, entities, constraints, face_contours, host_id: _, hidden: _ } = a;
@@ -110,9 +111,10 @@ fn same_model(a: &SceneNode, b: &SceneNode) -> bool {
         (SceneNode::Instance(a), SceneNode::Instance(b)) => {
             let InstanceNode {
                 id: _, name, auto, t: _, part_id, color, hidden: _, holes, shared_holes, explode_dir: _, explode_dist: _,
+                props,
             } = a;
-            (name, auto, part_id, color, holes, shared_holes)
-                == (&b.name, &b.auto, &b.part_id, &b.color, &b.holes, &b.shared_holes)
+            (name, auto, part_id, color, holes, shared_holes, props)
+                == (&b.name, &b.auto, &b.part_id, &b.color, &b.holes, &b.shared_holes, &b.props)
         }
         (SceneNode::Assembly(a), SceneNode::Assembly(b)) => same_assembly(a, b),
         _ => false,

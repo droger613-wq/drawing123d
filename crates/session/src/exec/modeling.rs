@@ -67,6 +67,7 @@ impl Session {
         if matches!(
             cmd,
             Command::Rename { .. } |
+            Command::SetProps { .. } |
             Command::Delete { .. } |
             Command::Copy { .. } |
             Command::Paste |
@@ -440,6 +441,13 @@ impl Session {
                 }
                 self.dirty = true;
                 Ok("已重新命名".into())
+            }
+            Command::SetProps { id, props } => {
+                let before = self.doc.to_data();
+                self.doc.set_props(&id, props)?;
+                self.history.push(&before);
+                self.dirty = true;
+                Ok("已更新自訂屬性".into())
             }
             Command::Delete { ids } => {
                 if ids.is_empty() {
