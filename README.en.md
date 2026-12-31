@@ -14,6 +14,8 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 
 ![Drawing123D WebAssembly Showcase](assets/wasm-preview.png)
 
+Tutorial examples: [`examples/`](examples/README.en.md) has 11 files you can open right away, covering programs, cameras, physics, scenes, guides and characters.
+
 ## Features
 
 - Primitives: box, cylinder, sphere, cone, torus, etc.

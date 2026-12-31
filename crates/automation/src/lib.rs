@@ -7,6 +7,8 @@ pub mod catalog;
 mod deviation;
 pub mod collision;
 pub mod error;
+#[cfg(test)]
+mod examples_tests;
 pub mod export;
 pub mod export_scenes;
 pub mod frames;
