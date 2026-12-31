@@ -7,7 +7,6 @@ use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::ui::UiGlobalTransform;
-
 use drawing123d::{Figures, Guide, ModelReady, Part, Scenes};
 use std::collections::BTreeMap;
 
