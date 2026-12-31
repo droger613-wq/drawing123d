@@ -48,29 +48,32 @@ fn rnd() -> f32 {
     return f32(rng_state >> 8u) / 16777216.0;
 }
 
-fn slab(o: f32, d: f32, lo: f32, hi: f32, t: ptr<function, vec2<f32>>) -> bool {
-    if (abs(d) < 1e-12) {
-        return o >= lo && o <= hi;
-    }
-    let inv = 1.0 / d;
-    var a = (lo - o) * inv;
-    var b = (hi - o) * inv;
-    if (a > b) {
-        let tmp = a;
-        a = b;
-        b = tmp;
-    }
-    (*t).x = max((*t).x, a);
-    (*t).y = min((*t).y, b);
-    return (*t).x <= (*t).y;
+// 方向的倒數；方向是 0 的軸換成很大的數
+fn inverse(d: vec3<f32>) -> vec3<f32> {
+    let big = select(vec3<f32>(1e12), vec3<f32>(-1e12), d < vec3<f32>(0.0));
+    let zero = abs(d) < vec3<f32>(1e-12);
+    return select(vec3<f32>(1.0) / select(d, vec3<f32>(1.0), zero), big, zero);
 }
 
-fn ray_box(n: Node, o: vec3<f32>, d: vec3<f32>, tmax: f32) -> bool {
-    var t = vec2<f32>(0.0, tmax);
-    if (!slab(o.x, d.x, n.lo.x, n.hi.x, &t)) { return false; }
-    if (!slab(o.y, d.y, n.lo.y, n.hi.y, &t)) { return false; }
-    if (!slab(o.z, d.z, n.lo.z, n.hi.z, &t)) { return false; }
-    return true;
+fn ray_box(n: Node, o: vec3<f32>, inv: vec3<f32>, tmax: f32) -> bool {
+    let a = (n.lo - o) * inv;
+    let b = (n.hi - o) * inv;
+    let lo = min(a, b);
+    let hi = max(a, b);
+    let t0 = max(max(lo.x, lo.y), max(lo.z, 0.0));
+    let t1 = min(min(hi.x, hi.y), min(hi.z, tmax));
+    // 留一點誤差，剛好在盒子邊上的才不會漏掉
+    return t0 <= t1 * 1.000001;
+}
+
+// 內部節點的右子樹；最高兩個位元是切的方向
+fn right_of(n: Node) -> u32 {
+    return n.a & 0x3fffffffu;
+}
+
+// 射線從大的那一側過來，右子樹比較近
+fn from_right(n: Node, d: vec3<f32>) -> bool {
+    return d[n.a >> 30u] < 0.0;
 }
 
 // Möller–Trumbore；沒打到回 -1
@@ -104,6 +107,7 @@ fn intersect(o: vec3<f32>, d: vec3<f32>, skip: u32) -> Hit {
     var best = Hit(1e30, 0u, false);
     var order = 1e30;
     let behind = P.cam_d.w * 2.0;
+    let inv = inverse(d);
     var stack: array<u32, 64>;
     var sp = 1u;
     stack[0] = 0u;
@@ -112,7 +116,7 @@ fn intersect(o: vec3<f32>, d: vec3<f32>, skip: u32) -> Hit {
         sp = sp - 1u;
         let ni = stack[sp];
         let n = nodes[ni];
-        if (!ray_box(n, o, d, order)) { continue; }
+        if (!ray_box(n, o, inv, order)) { continue; }
         if (n.count > 0u) {
             for (var k = 0u; k < n.count; k = k + 1u) {
                 let ti = n.a + k;
@@ -128,8 +132,10 @@ fn intersect(o: vec3<f32>, d: vec3<f32>, skip: u32) -> Hit {
                 }
             }
         } else if (sp + 2u <= 64u) {
-            stack[sp] = n.a;          // 右子樹後做
-            stack[sp + 1u] = ni + 1u; // 左子樹先做
+            // 近的先走，找到以後遠的就能略過
+            let swap = from_right(n, d);
+            stack[sp] = select(right_of(n), ni + 1u, swap);
+            stack[sp + 1u] = select(ni + 1u, right_of(n), swap);
             sp = sp + 2u;
         }
     }
@@ -281,6 +287,7 @@ fn glass_body(opacity: f32) -> f32 {
 
 // 往 d 看太陽，剩下多少光：被擋住是 0，隔著玻璃會變暗、染色
 fn clear_to(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
+    let inv = inverse(d);
     var light = vec3<f32>(1.0);
     var stack: array<u32, 64>;
     var sp = 1u;
@@ -290,7 +297,7 @@ fn clear_to(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
         sp = sp - 1u;
         let ni = stack[sp];
         let n = nodes[ni];
-        if (!ray_box(n, o, d, 1e30)) { continue; }
+        if (!ray_box(n, o, inv, 1e30)) { continue; }
         if (n.count > 0u) {
             for (var k = 0u; k < n.count; k = k + 1u) {
                 let ti = n.a + k;
@@ -303,7 +310,7 @@ fn clear_to(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
             }
             if (vmax(light) <= 0.0) { return light; }
         } else if (sp + 2u <= 64u) {
-            stack[sp] = n.a;
+            stack[sp] = right_of(n);
             stack[sp + 1u] = ni + 1u;
             sp = sp + 2u;
         }

@@ -1,7 +1,8 @@
-//! CPU 路徑追蹤算繪（0.36.0，R1）：BVH 加速、取景、分執行緒、ACES 色調映射；
-//! 光怎麼走在 `light_path.rs`。與 raster 共用 Scene 與正交取景，固定種子可重現。
+//! CPU 路徑追蹤算繪（0.36.0，R1）：取景、分執行緒、ACES 色調映射；
+//! 光怎麼走在 `light_path.rs`，找交點在 `bvh.rs`。與 raster 共用 Scene 與正交取景，固定種子可重現。
 //! 0.39.x：依核心數按列分執行緒，每個樣本種子只看像素與樣本，結果與單執行緒相同。
 
+use crate::bvh::Bvh;
 use crate::denoise::{Layers, Pixel};
 use crate::light_path::{Seen, Walker};
 use crate::raster::Scene;
@@ -24,64 +25,6 @@ impl Rng {
     }
 }
 
-pub(crate) struct Node { pub lo: P3, pub hi: P3, pub left: Option<Box<Node>>, pub right: Option<Box<Node>>, pub tris: Vec<usize> }
-pub(crate) fn build(scene: &Scene, mut idx: Vec<usize>, depth: usize) -> Node {
-    let mut lo = [f64::INFINITY;3]; let mut hi = [f64::NEG_INFINITY;3];
-    for &i in &idx { for v in &scene.triangles[i].0 { for k in 0..3 { lo[k]=lo[k].min(v[k]); hi[k]=hi[k].max(v[k]); } } }
-    if idx.len() <= 8 || depth > 24 { return Node{lo,hi,left:None,right:None,tris:idx}; }
-    let ext = sub(hi,lo);
-    let axis = (0..3).max_by(|&a,&b| ext[a].partial_cmp(&ext[b]).unwrap()).unwrap();
-    idx.sort_by(|&a,&b| {
-        let ca = scene.triangles[a].0.iter().map(|v|v[axis]).sum::<f64>();
-        let cb = scene.triangles[b].0.iter().map(|v|v[axis]).sum::<f64>();
-        ca.partial_cmp(&cb).unwrap()
-    });
-    let mid = idx.len()/2;
-    let right = idx.split_off(mid);
-    Node{lo,hi,left:Some(Box::new(build(scene,idx,depth+1))),right:Some(Box::new(build(scene,right,depth+1))),tris:Vec::new()}
-}
-pub(crate) fn ray_box(n: &Node, o: P3, d: P3, tmax: f64) -> bool {
-    let (mut t0, mut t1) = (0.0f64, tmax);
-    for k in 0..3 {
-        if d[k].abs() < 1e-12 { if o[k] < n.lo[k] || o[k] > n.hi[k] { return false; } }
-        else {
-            let inv = 1.0/d[k];
-            let (mut a, mut b) = ((n.lo[k]-o[k])*inv, (n.hi[k]-o[k])*inv);
-            if a > b { std::mem::swap(&mut a,&mut b); }
-            t0 = t0.max(a); t1 = t1.min(b);
-            if t0 > t1 { return false; }
-        }
-    }
-    true
-}
-pub(crate) fn hit_tri(v: &[P3;3], o: P3, d: P3) -> Option<f64> {
-    let e1 = sub(v[1],v[0]); let e2 = sub(v[2],v[0]);
-    let p = cross(d,e2); let det = dot(e1,p);
-    if det.abs() < 1e-12 { return None; }
-    let inv = 1.0/det; let tv = sub(o,v[0]);
-    let u = dot(tv,p)*inv; if !(0.0..=1.0).contains(&u) { return None; }
-    let q = cross(tv,e1); let w = dot(d,q)*inv;
-    if w < 0.0 || u+w > 1.0 { return None; }
-    let t = dot(e2,q)*inv;
-    (t > 1e-6).then_some(t)
-}
-/// 不透明的面讓玻璃先：玻璃貼著桌面放時，兩個面一樣遠，每次都要先穿出玻璃。
-const GLASS_FIRST: f64 = 2e-4;
-/// 最近的一面 `(排序用的距離, 真正的距離, 三角形)`；`skip` 是剛穿過、不要再打到的那一面。
-pub(crate) type Nearest = Option<(f64,f64,usize)>;
-pub(crate) fn intersect(scene: &Scene, n: &Node, o: P3, d: P3, skip: Option<usize>, best: &mut Nearest) {
-    let tmax = best.map(|(t,_,_)|t).unwrap_or(f64::INFINITY);
-    if !ray_box(n,o,d,tmax) { return; }
-    for &i in &n.tris {
-        if skip == Some(i) { continue; }
-        if let Some(t) = hit_tri(&scene.triangles[i].0,o,d) {
-            let order = if scene.triangles[i].2.is_glass() { t } else { t + GLASS_FIRST };
-            if best.is_none_or(|(b,_,_)| order < b) { *best = Some((order,t,i)); }
-        }
-    }
-    if let Some(l) = &n.left { intersect(scene,l,o,d,skip,best); }
-    if let Some(r) = &n.right { intersect(scene,r,o,d,skip,best); }
-}
 pub(crate) fn env(d: P3) -> P3 {
     let t = 0.5 + 0.5*d[2].clamp(-1.0,1.0);
     [0.35+0.45*t, 0.38+0.45*t, 0.42+0.46*t]
@@ -176,11 +119,11 @@ impl Seen {
 }
 
 /// 算一張圖要用的東西。
-struct Shot<'a> { scene: &'a Scene, root: Node, cam: Cam, w: usize, h: usize, spp: u32 }
+struct Shot<'a> { scene: &'a Scene, tree: Bvh, cam: Cam, w: usize, h: usize, spp: u32 }
 
 impl<'a> Shot<'a> {
     fn new(scene:&'a Scene, cam:Cam, w:usize, h:usize, spp:u32) -> Self {
-        Self { scene, root: build(scene,(0..scene.triangles.len()).collect(),0), cam, w, h, spp: spp.clamp(1,256) }
+        Self { scene, tree: Bvh::new(scene), cam, w, h, spp: spp.clamp(1,256) }
     }
 
     /// 一個樣本；亂數種子只看 (像素, 樣本)，分執行緒不影響結果。
@@ -193,7 +136,7 @@ impl<'a> Shot<'a> {
         let sy = center[1] + (self.h as f64/2.0 - (py as f64+0.5+jy))/scale;
         let origin = add(add(mul(*r,sx),mul(*u,sy)),mul(*f,-(dmax+1000.0)));
         let sun = Sun::new(*light, (py*self.w+px) as u64, s, self.spp);
-        Walker { scene: self.scene, root: &self.root, sun, rng }.look(origin,*f)
+        Walker { scene: self.scene, tree: &self.tree, sun, rng }.look(origin,*f)
     }
 }
 

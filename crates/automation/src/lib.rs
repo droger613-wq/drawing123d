@@ -14,6 +14,7 @@ pub mod export;
 pub mod export_scenes;
 pub mod frames;
 pub mod info;
+mod bvh;
 mod light_path;
 pub mod lint;
 pub mod matlib;

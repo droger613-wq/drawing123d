@@ -36,7 +36,7 @@ fn 每個三角形只出現在一個葉節點且範圍連續() {
                 covered[t as usize] += 1;
             }
         } else {
-            assert!((n.a as usize) < p.nodes.len(), "右子節點索引越界");
+            assert!((n.right() as usize) < p.nodes.len(), "右子節點索引越界");
         }
     }
     assert!(covered.iter().all(|&c| c == 1), "{covered:?}");
@@ -74,8 +74,9 @@ fn flat_hit(p: &TracePrep, o: [f32; 3], d: [f32; 3]) -> Option<(f32, u32)> {
                 }
             }
         } else {
-            stack.push(n.a);
-            stack.push(ni + 1);
+            let (near, later) = if d[n.axis()] < 0.0 { (n.right(), ni + 1) } else { (ni + 1, n.right()) };
+            stack.push(later);
+            stack.push(near);
         }
     }
     best
