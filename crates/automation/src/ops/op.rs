@@ -36,6 +36,7 @@ pub enum Op {
     SetColor { ids: Vec<String>, color: String },
     SetHidden { ids: Vec<String>, hidden: bool },
     Rename { id: String, name: String },
+    SetProps { id: String, #[serde(default)] props: Vec<super::props::PropSpec> },
     Delete { ids: Vec<String> },
     Group { ids: Vec<String> },
     Ungroup { id: String },

@@ -14,6 +14,8 @@ text = sys.stdin.read()
 print(*sorted(set(re.findall(r"\"(s_\d+)\"", text)), key=lambda s: int(s[2:])))')
 read -r -a id <<< "$ids"
 echo "物件：${id[*]}"
+echo "[{\"op\":\"set_props\",\"id\":\"${id[3]}\",\"props\":[{\"name\":\"重量\",\"value\":12.5},{\"name\":\"說明\",\"value\":\"木頭\"}]}]" > props.json
+"$cli" run a.d123 --ops props.json --in-place
 
 shot='{"name":"A","pos":[900,-1500,1100],"target":[0,0,400]'
 echo "[{\"op\":\"interact_camera_set\",\"shots\":[$shot}],\"start\":\"A\",\"lock_turn\":true}]" > view.json

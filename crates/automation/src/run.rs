@@ -635,6 +635,7 @@ mod tests {
                 shared_holes: Vec::new(),
                 explode_dir: None,
                 explode_dist: None,
+                props: Vec::new(),
             }),
             SceneNode::Assembly(AssemblyNode {
                 id: "asm_1".into(),
@@ -661,6 +662,7 @@ mod tests {
                     explode_dist: None,
                 }],
                 hidden: false,
+                props: Vec::new(),
             }),
             SceneNode::Sketch(SketchNode {
                 id: "sketch_1".into(),

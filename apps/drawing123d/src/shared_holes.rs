@@ -854,6 +854,7 @@ mod tests {
                     hole("h2", "other", [2.0, 0.0, 0.0], None),
                 ],
                 skin: None,
+                props: Vec::new(),
             }),
             SceneNode::Instance(InstanceNode {
                 id: "i1".into(),
@@ -867,6 +868,7 @@ mod tests {
                 shared_holes: vec![hole("h3", "sh1", [0.0, 0.0, 2.0], Some(3.0))],
                 explode_dir: None,
                 explode_dist: None,
+                props: Vec::new(),
             }),
             SceneNode::Assembly(AssemblyNode {
                 id: "a1".into(),
@@ -896,6 +898,7 @@ mod tests {
                     explode_dist: None,
                 }],
                 hidden: false,
+                props: Vec::new(),
             }),
         ];
         let templates = vec![PartLibraryEntry {

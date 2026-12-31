@@ -29,6 +29,7 @@ mod new_ops_tests;
 mod section_tests;
 pub mod op;
 pub mod places;
+pub mod props;
 pub mod scenes;
 pub mod section;
 pub mod shared_holes;

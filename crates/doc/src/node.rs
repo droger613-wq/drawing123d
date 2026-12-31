@@ -96,6 +96,9 @@ pub struct SolidNode {
     /// 在人物裡怎麼跟著骨架動（骨架在群組的 `rig`）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin: Option<geom::figure::Skin>,
+    /// 自訂屬性（見 props.rs）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<crate::props::Prop>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -111,6 +114,9 @@ pub struct GroupNode {
     /// 有值的群組是人物，指向 `Doc::rigs`。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rig: Option<String>,
+    /// 自訂屬性（見 props.rs）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<crate::props::Prop>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -210,6 +216,9 @@ pub struct AssemblyNode {
     pub instances: Vec<AssemblyInstance>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// 自訂屬性（見 props.rs）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<crate::props::Prop>,
 }
 
 
@@ -510,6 +519,7 @@ impl Doc {
             holes: Vec::new(),
             shared_holes: Vec::new(),
             skin: None,
+            props: Vec::new(),
         }));
         id
     }
@@ -604,6 +614,7 @@ impl Doc {
             protos,
             instances,
             hidden: false,
+            props: Vec::new(),
         }));
         id
     }

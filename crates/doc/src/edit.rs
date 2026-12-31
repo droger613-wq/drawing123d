@@ -458,6 +458,7 @@ impl Doc {
             children: members,
             hidden: false,
             rig: None,
+            props: Vec::new(),
         });
         let pos = first_idx.min(self.nodes.len());
         self.nodes.insert(pos, g);
@@ -655,6 +656,7 @@ impl Doc {
             .position(|n| ids.iter().any(|id| id == n.id()))
             .unwrap_or(self.nodes.len());
         let shared = self.absorb_models(ids);
+        let props = ids.first().and_then(|id| self.get(id)).map(|n| n.props().to_vec()).unwrap_or_default();
         self.remove(ids);
         let sid = new_id("s");
         self.links.extend(shared.map(|key| (sid.clone(), key)));
@@ -674,6 +676,7 @@ impl Doc {
                 holes: Vec::new(),
                 shared_holes: Vec::new(),
                 skin: None,
+                props,
             }),
         );
         sid

@@ -43,6 +43,7 @@ mod parts_library;
 mod pattern_ctrl;
 mod platform;
 mod project_files;
+mod props_ui;
 mod recorder;
 mod resize_ctrl;
 mod scene_msg;

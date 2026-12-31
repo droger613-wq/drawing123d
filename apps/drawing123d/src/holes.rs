@@ -753,6 +753,7 @@ mod tests {
             holes,
             shared_holes: Vec::new(),
             skin: None,
+            props: Vec::new(),
         })
     }
 
@@ -796,6 +797,7 @@ mod tests {
                 children: vec![solid("s_2", 0.0, vec![hole("hole_2", "spec_1", None)])],
                 hidden: false,
                 rig: None,
+                props: Vec::new(),
             }),
             // Instance 節點（盲孔覆寫 4）
             SceneNode::Instance(InstanceNode {
@@ -810,6 +812,7 @@ mod tests {
                 shared_holes: Vec::new(),
                 explode_dir: None,
                 explode_dist: None,
+                props: Vec::new(),
             }),
             // 組裝實例（盲孔覆寫 3）
             SceneNode::Assembly(AssemblyNode {
@@ -837,6 +840,7 @@ mod tests {
                     explode_dist: None,
                 }],
                 hidden: false,
+                props: Vec::new(),
             }),
         ];
         let templates = vec![PartLibraryEntry {

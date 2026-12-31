@@ -1,6 +1,6 @@
 use super::*;
 use crate::{BatchOptions, Paths, test_dir};
-use session::Session;
+use session::{Command, Session};
 
 /// 「場景 1」有方塊和去「森林」的路；「空的」沒有實體；「森林」有同一個方塊與入口。
 fn saved(dir: &Path) {
@@ -132,6 +132,10 @@ fn packed(dir: &Path, zip: &str, name: &str) -> Vec<u8> {
 fn a_bevy_project_holds_every_scene() {
     let dir = test_dir("export-scenes-bevy");
     saved(&dir);
+    let mut s = project::load(&Paths::rooted(&dir).unwrap(), "p.d123").unwrap().session;
+    let id = s.doc.nodes[0].id().to_owned();
+    s.execute(Command::SetProps { id: id.clone(), props: vec![doc::Prop { name: "分數".into(), value: "3".into() }] }).unwrap();
+    project::save(&s, &dir.join("p.d123")).unwrap();
     let out = export(&dir, "all.zip", ExportArgs::default()).unwrap();
     assert_eq!((&out["format"], &out["empty_scenes"], out["scenes"].as_array().unwrap().len()), (&json!("bevy"), &json!(["空的"]), 2));
     let setup: Value = serde_json::from_slice(&packed(&dir, "all.zip", "drawing123d/src/scene.json")).unwrap();
@@ -143,6 +147,9 @@ fn a_bevy_project_holds_every_scene() {
     let gltf: Value = serde_json::from_slice(&glb[20..20 + len]).unwrap();
     assert_eq!(gltf["scenes"], json!([{ "nodes": [0] }, { "nodes": [1] }]));
     assert_eq!(gltf["meshes"].as_array().unwrap().len(), 1, "一樣的球只放一份");
+    // 兩個場景的球沒有共用，自訂屬性各填各的
+    let part = |i: usize| &gltf["nodes"][i]["extras"]["d123"];
+    assert_eq!((&part(0)["id"], &part(0)["props"], &part(1)["props"]), (&json!(id), &json!({ "分數": "3" }), &Value::Null));
     let land = &forest["entries"][0]["land"];
     assert_eq!(land["object"], gltf["nodes"][1]["extras"]["d123"]["id"]);
     assert!((land["place"][12].as_f64().unwrap() - 0.005).abs() < 1e-6, "{land}");

@@ -95,6 +95,9 @@ pub struct InstanceNode {
     /// 爆炸最大距離覆寫（mm）；`None` 用預設距離。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explode_dist: Option<f64>,
+    /// 自訂屬性（見 props.rs）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<crate::props::Prop>,
 }
 
 
@@ -218,7 +221,7 @@ impl Doc {
         if data.trim().is_empty() || hash.trim().is_empty() {
             return Err("實體幾何轉換失敗，無法納入零件庫".into());
         }
-        let (node_name, auto, t, color, hidden, holes, shared_holes) = match self.find(solid_id) {
+        let (node_name, auto, t, color, hidden, holes, shared_holes, props) = match self.find(solid_id) {
             Some(SceneNode::Solid(s)) => (
                 s.name.clone(),
                 s.auto.clone(),
@@ -229,6 +232,7 @@ impl Doc {
                 s.holes.clone(),
                 // 共用孔已挖洞跟著轉到 Instance（座標同為局部，孔保留連結）
                 s.shared_holes.clone(),
+                s.props.clone(),
             ),
             Some(SceneNode::Group(_)) => {
                 return Err("只能把單一實體納入零件庫，群組請先解除群組或選取群組內的實體".into());
@@ -297,6 +301,7 @@ impl Doc {
                 shared_holes,
                 explode_dir: None,
                 explode_dist: None,
+                props,
             });
         }
         Ok((part_id, created))
@@ -429,6 +434,7 @@ impl Doc {
             shared_holes: clone_shared_holes_fresh(&template),
             explode_dir: None,
             explode_dist: None,
+            props: Vec::new(),
         }));
         Some(id)
     }

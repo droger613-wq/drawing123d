@@ -127,6 +127,9 @@ pub fn node_json(n: &SceneNode) -> Value {
         "scale": t.s,
         "children": children,
     });
+    if let Some(props) = crate::ops::props::props_json(n) {
+        v["props"] = props;
+    }
     // 草圖另外揭露圖元與約束（既有欄位不變、只加欄位），欄位名與 add_sketch／
     // add_constraint 的輸入一致，查到的 id 與值可直接拿去下操作。
     if let SceneNode::Sketch(sk) = n {
@@ -505,9 +508,11 @@ mod tests {
                 holes: Vec::new(),
                 shared_holes: Vec::new(),
                 skin: None,
+                props: Vec::new(),
             })],
             hidden: false,
             rig: None,
+            props: Vec::new(),
         })];
         project::save(&session, &dir.join("tree.d123")).unwrap();
 
@@ -680,6 +685,7 @@ mod tests {
                     explode_dist: Some(20.0),
                 }],
                 hidden: false,
+                props: Vec::new(),
             }),
             SceneNode::Instance(InstanceNode {
                 id: "inst_1".into(),
@@ -693,6 +699,7 @@ mod tests {
                 shared_holes: Vec::new(),
                 explode_dir: None,
                 explode_dist: None,
+                props: Vec::new(),
             }),
         ];
         project::save(&session, &dir.join("a.d123")).unwrap();

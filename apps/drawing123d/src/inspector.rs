@@ -59,6 +59,7 @@ pub struct InspectorState {
     pub scale_bufs: [String; 3],
     pub prim_bufs: BTreeMap<String, String>,
     pub hex_buf: String,
+    props: crate::props_ui::PropsEdit,
     names: MaterialNames,
     names_lang: String,
 }
@@ -77,6 +78,7 @@ impl Default for InspectorState {
             scale_bufs: [String::new(), String::new(), String::new()],
             prim_bufs: BTreeMap::new(),
             hex_buf: "#8aa4c2".into(),
+            props: Default::default(),
             names: MaterialNames::default(),
             names_lang: String::new(),
         }
@@ -109,6 +111,7 @@ impl InspectorState {
         self.synced_sel = selection.to_vec();
         self.synced_rev = doc_rev;
         self.synced_bbox_sig = sig;
+        self.props.sync(if let [id] = selection { doc.get(id) } else { None });
 
         let unit = doc.display_unit;
         if let Some(b) = bbox {
@@ -189,6 +192,9 @@ impl InspectorState {
         self.inspector_prim_params(ui, i18n, doc, single, &mut out_cmd);
         self.inspector_transform(ui, i18n, doc, single, &mut out_cmd);
         self.inspector_color_material(ui, i18n, doc, selection, mat_window_open, &mut out_cmd);
+        if let Some(cmd) = single.and_then(|node| self.props.ui(ui, i18n, node)) {
+            out_cmd = Some(cmd);
+        }
         (out_cmd, quick)
     }
 

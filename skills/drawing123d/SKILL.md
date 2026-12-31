@@ -284,6 +284,10 @@ parts library, hole specs and custom materials are shared.
   it leads; `to: null` = no destination) and `scenes[].reachable`. Changing
   scene works when played in the desktop and web apps and in exported HTML that
   includes all scenes.
+- `set_props` fills in an object's custom properties, for example
+  `{"op":"set_props","id":"$box","props":[{"name":"weight","value":12.5}]}`. It replaces
+  the whole list (empty clears it); `info` lists them as `props`. Code in an exported
+  Bevy project reads them from `Part`: `get("weight")` or `number("weight")`.
 - `guide_set` replaces the guide: ordered `steps` that explain the model across
   scenes. Each step may have `scene` (id or name; default current), `view`
   (`pos`, `target`, `fov`, `flat`, `roll`, `path`) or `shot` (a saved camera of

@@ -5,6 +5,7 @@ use bevy::gltf::{GltfAssetLabel, GltfExtras};
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAsset, WorldInstanceReady};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 pub(crate) const SCENE: &str = "embedded://drawing123d/scene.glb";
 
@@ -19,6 +20,21 @@ pub struct Model;
 pub struct Part {
     pub id: String,
     pub name: String,
+    /// 在 Drawing123D 填的自訂屬性，值都是文字；用 [`Part::get`]、[`Part::number`] 讀。
+    #[serde(default)]
+    pub props: BTreeMap<String, String>,
+}
+
+impl Part {
+    /// 自訂屬性的值；沒有這個屬性時是 `None`。
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.props.get(name).map(String::as_str)
+    }
+
+    /// 自訂屬性當成數字；沒有這個屬性或不是數字時是 `None`。
+    pub fn number(&self, name: &str) -> Option<f64> {
+        self.get(name)?.trim().parse().ok()
+    }
 }
 
 /// 模型放好了，物件都找得到了；每次換場景都會再發一次。

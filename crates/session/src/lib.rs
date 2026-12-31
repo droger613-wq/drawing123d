@@ -485,6 +485,7 @@ fn is_modeling_command(cmd: &Command) -> bool {
         Command::SetHidden { .. } |
         Command::ShowAll |
         Command::Rename { .. } |
+        Command::SetProps { .. } |
         Command::Delete { .. } |
         Command::Copy { .. } |
         Command::Paste |

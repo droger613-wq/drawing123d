@@ -701,6 +701,7 @@ mod tests {
             shared_holes: vec![],
             explode_dir: None,
             explode_dist: None,
+            props: Vec::new(),
         })
     }
 
@@ -740,6 +741,7 @@ mod tests {
                 children: vec![instance_node("i1", "p1", [1.0, 2.0, 3.0])],
                 hidden: false,
                 rig: None,
+                props: Vec::new(),
             }),
             SceneNode::Assembly(AssemblyNode {
                 id: "a1".into(),
@@ -758,6 +760,7 @@ mod tests {
                     assembly_instance("inst3", Some("other"), [7.0, 0.0, 0.0]),
                 ],
                 hidden: false,
+                props: Vec::new(),
             }),
             instance_node("i2", "other", [0.0, 0.0, 0.0]),
         ];

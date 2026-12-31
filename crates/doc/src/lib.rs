@@ -18,6 +18,7 @@ mod library;
 mod logic;
 mod node;
 mod places;
+mod props;
 mod scenes;
 pub mod scenes_export;
 mod guide;
@@ -37,6 +38,7 @@ pub use node::{AssemblyInstance, AssemblyNode, AssemblyProto, AutoName,
                FlatSketch, FlatSolid, GroupNode, SceneNode, SketchNode,
                SolidNode};
 pub use places::{Route, RouteBy, entry_key};
+pub use props::Prop;
 pub use scenes::{DEFAULT_SCENE_NAME, MAIN_SCENE, ModelFrames, SceneContent, SceneSet, SceneSlot, SceneView};
 pub use serde_io::{DocData, History, ProjectFile};
 pub use thread::{FALLBACK_THREAD_TURNS, HoleSpec, ThreadCut, ThreadPreset,
