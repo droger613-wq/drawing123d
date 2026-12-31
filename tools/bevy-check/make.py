@@ -58,8 +58,9 @@ def camera(pos, target, *more):
     return {"op": "interact_camera_set", "shots": [shot, *more], "start": "A"}
 
 
-def blocks(name, *stacks):
-    ops(name, [{"op": "interact_logic_set", "workspace": {"blocks": {"blocks": list(stacks)}}}])
+def blocks(name, *stacks, variables=()):
+    workspace = {"blocks": {"blocks": list(stacks)}, "variables": list(variables)}
+    ops(name, [{"op": "interact_logic_set", "workspace": workspace}])
     issues = run("info", out)["interact_logic"]["issues"]
     if issues:
         sys.exit(f"積木有問題：{issues}")

@@ -621,7 +621,7 @@ impl GlbWriter {
     fn finish(
         mut self,
         nodes: Vec<Value>,
-        roots: Vec<usize>,
+        roots: Vec<Vec<usize>>,
         extra: Map<String, Value>,
     ) -> Result<Vec<u8>, String> {
         let mut root = Map::new();
@@ -630,7 +630,8 @@ impl GlbWriter {
             json!({ "version": "2.0", "generator": concat!("Drawing123D ", env!("CARGO_PKG_VERSION")) }),
         );
         root.insert("scene".into(), json!(0));
-        root.insert("scenes".into(), json!([{ "nodes": roots }]));
+        let scenes: Vec<Value> = roots.iter().map(|nodes| json!({ "nodes": nodes })).collect();
+        root.insert("scenes".into(), scenes.into());
         root.insert("nodes".into(), Value::Array(nodes));
         root.insert("meshes".into(), Value::Array(self.meshes));
         root.insert("materials".into(), Value::Array(self.materials));
@@ -689,7 +690,7 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
         return Err("沒有可以匯出的實體".into());
     }
     let roots: Vec<usize> = (0..nodes.len()).collect();
-    w.finish(nodes, roots, Map::new())
+    w.finish(nodes, vec![roots], Map::new())
 }
 
 /// 含階層與動畫的 GLB 場景的一個節點（規劃 6.1）。`local` 是父層座標中的
@@ -763,7 +764,7 @@ pub fn to_gltf_scale(s: [f64; 3]) -> [f64; 3] {
 }
 
 /// 局部矩陣換座標：`C·L·C⁻¹`，C = 繞 X -90° 再縮成公尺。
-fn to_gltf_matrix(m: &[f64; 16]) -> [f64; 16] {
+pub(crate) fn to_gltf_matrix(m: &[f64; 16]) -> [f64; 16] {
     // 欄優先；R 把 e_y → -e_z、e_z → e_y
     let map = |v: [f64; 3]| [v[0], v[2], -v[1]];
     let mut out = [0.0; 16];
@@ -832,15 +833,17 @@ pub fn write_glb_scene(
     animations: &[GlbAnimation],
     extras: Option<Value>,
 ) -> Result<Vec<u8>, String> {
-    write_glb_figures(meshes, nodes, animations, &[], extras)
+    write_glb_figures(meshes, nodes, animations, &[], &[0], extras)
 }
 
 /// 同 [`write_glb_scene`]，`skins` 裡的節點跟著骨頭動。
+/// `scenes` 是每個場景從第幾個節點開始；網格可以共用，節點各場景自己一份。
 pub fn write_glb_figures(
     meshes: &[GlbItem],
     nodes: &[GlbSceneNode],
     animations: &[GlbAnimation],
     skins: &[GlbSkin],
+    scenes: &[usize],
     extras: Option<Value>,
 ) -> Result<Vec<u8>, String> {
     let mut w = GlbWriter::default();
@@ -854,11 +857,11 @@ pub fn write_glb_figures(
         .flat_map(|a| a.channels.iter().map(|c| c.node))
         .collect();
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
-    let mut roots: Vec<usize> = Vec::new();
+    let mut roots: Vec<Vec<usize>> = vec![Vec::new(); scenes.len().max(1)];
     for (i, n) in nodes.iter().enumerate() {
         match n.parent {
             Some(p) if p < nodes.len() && p != i => children[p].push(i),
-            _ => roots.push(i),
+            _ => roots[scenes.partition_point(|first| *first <= i).saturating_sub(1)].push(i),
         }
     }
     let mut out_nodes: Vec<Value> = Vec::with_capacity(nodes.len());

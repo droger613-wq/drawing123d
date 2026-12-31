@@ -41,6 +41,8 @@ pub struct ScenesPlan {
     pub empty: Vec<String>,
     /// 解說步驟；沒要求或沒有步驟時為 `None`。
     pub guide: Option<Value>,
+    /// 要放進的內容。
+    pub content: Interactive,
 }
 
 fn entry(e: &Entry, plan: &AnimExportPlan) -> Value {
@@ -64,7 +66,7 @@ impl Doc {
 
     /// 全部場景的匯出規劃；一個有實體的場景都沒有時回錯誤。
     pub fn scenes_export_plan(&self, choice: ScenesChoice<'_>, opts: &BakeOpts) -> Result<ScenesPlan, String> {
-        let mut out = ScenesPlan { scenes: Vec::new(), start: 0, empty: Vec::new(), guide: None };
+        let mut out = ScenesPlan { scenes: Vec::new(), start: 0, empty: Vec::new(), guide: None, content: choice.content };
         for (slot, doc) in self.scenes().list().iter().zip(self.scene_docs()) {
             if choice.content.guide && self.guide_skips(&slot.id, choice.clips, choice.content) {
                 continue;
@@ -93,6 +95,20 @@ impl Doc {
             out.guide = self.guide_viewer(&mut list);
         }
         Ok(out)
+    }
+
+    /// 只有目前場景的規劃；`unnamed` 是場景還沒取名時叫什麼。
+    pub fn one_scene_plan(&self, plan: AnimExportPlan, content: Interactive, unnamed: &str) -> ScenesPlan {
+        let id = self.scenes().active();
+        let name = self.scenes().list().iter().find(|s| s.id == id).map_or("", |s| &s.name);
+        let scene = ScenePlan {
+            id: id.to_owned(),
+            name: if name.is_empty() { unnamed } else { name }.to_owned(),
+            entries: self.interact.places.entries.iter().map(|e| entry(e, &plan)).collect(),
+            plan,
+            doc: self.clone(),
+        };
+        ScenesPlan { scenes: vec![scene], start: 0, empty: Vec::new(), guide: None, content }
     }
 
     /// 這個場景照選擇放進全部段落的規劃。

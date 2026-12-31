@@ -412,7 +412,6 @@ pub(crate) enum AnimCtrlExit {
         html: bool,
         lang: ViewerLang,
         style: ViewerStyle,
-        bevy: Option<(geom::bevy_project::BevyPart, Option<geom::interact::PlayData>)>,
         plan: doc::anim_export::AnimExportPlan,
         guide: Option<serde_json::Value>,
         msg: String,
@@ -421,6 +420,8 @@ pub(crate) enum AnimCtrlExit {
         path: Option<PathBuf>,
         lang: ViewerLang,
         style: ViewerStyle,
+        /// Bevy 專案要哪些部分；HTML 是 `None`。
+        bevy: Option<geom::bevy_project::BevyPart>,
         plan: doc::scenes_export::ScenesPlan,
         msg: String,
     },

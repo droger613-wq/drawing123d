@@ -17,6 +17,9 @@ pub(super) struct Objects {
     owner: HashMap<Entity, String>,
     /// 上一次寫的位置；和現在不同就是遊戲自己移動了它。
     written: HashMap<String, Transform>,
+    /// 現在藏起來的與換過顏色的。
+    hidden: HashSet<String>,
+    colors: HashMap<String, String>,
 }
 
 struct Object {
@@ -176,29 +179,28 @@ pub(super) fn pose(
 
 pub(super) fn show(
     game: NonSend<Game>,
-    objects: Res<Objects>,
-    mut before: Local<HashSet<String>>,
+    mut objects: ResMut<Objects>,
     mut shapes: Query<&mut Visibility>,
 ) {
     let now = game.player.hidden();
-    for id in now.symmetric_difference(&before) {
+    for id in now.symmetric_difference(&objects.hidden) {
         for shape in objects.list.get(id).into_iter().flat_map(|o| &o.shapes) {
             if let Ok(mut visible) = shapes.get_mut(shape.entity) {
                 *visible = if now.contains(id) { Visibility::Hidden } else { Visibility::Inherited };
             }
         }
     }
-    *before = now;
+    objects.hidden = now;
 }
 
 pub(super) fn paint(
     game: NonSend<Game>,
-    objects: Res<Objects>,
-    mut before: Local<HashMap<String, String>>,
+    mut objects: ResMut<Objects>,
     mut shapes: Query<&mut MeshMaterial3d<StandardMaterial>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let now = game.player.colors();
+    let before = &objects.colors;
     let changed: HashSet<&String> = now.keys().chain(before.keys()).filter(|id| now.get(*id) != before.get(*id)).collect();
     for id in changed {
         for shape in objects.list.get(id).into_iter().flat_map(|o| &o.shapes) {
@@ -213,5 +215,5 @@ pub(super) fn paint(
             }
         }
     }
-    *before = now;
+    objects.colors = now;
 }

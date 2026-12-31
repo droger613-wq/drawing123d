@@ -9,6 +9,18 @@ A [Bevy](https://bevy.org) 0.20 project exported from Drawing123D.
 
 Drag to orbit, use the wheel or pinch to zoom, right-drag or drag with two fingers to pan (except for what you locked in Drawing123D). Space pauses the animation.
 
+## Scenes
+
+A project with several scenes starts at the opening one, and the go-to-scene blocks still work. Your code changes scenes with `Scenes`:
+
+```rust
+fn upstairs(mut scenes: ResMut<drawing123d::Scenes>) {
+    scenes.go("Second floor");
+}
+```
+
+Use a name or an id. Each change removes the old `Model` with everything in it and sends `ModelReady` again once the new one is in place. `Clips` holds only the animations of that scene.
+
 ## What to edit
 
 | Where | What |
@@ -26,4 +38,4 @@ Code in `src/` that uses object ids keeps working, because an object keeps its i
 
 ## What is exported so far
 
-The model, materials, object names and hierarchy, animations, the opening camera (with its recorded move) and its locks, plus draggable nodes, physics and blocks (with their sounds, text, copied objects, camera moves, on-screen stick and buttons).
+Every scene, the model, materials, object names and hierarchy, animations, the opening camera (with its recorded move) and its locks, plus draggable nodes, physics and blocks (with their sounds, text, copied objects, scene changes, camera moves, on-screen stick and buttons).

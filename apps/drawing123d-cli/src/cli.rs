@@ -146,7 +146,7 @@ fn export_command() -> Command {
         .arg(Arg::new("sequence").long("sequence").action(ArgAction::SetTrue).help("全部段落接續匯出：選取段落依清單順序合併成一段（跳過 0 秒空段落），HTML／GLB 只含一條接續動畫"))
         .arg(Arg::new("lang").long("lang").value_name("語言").help("HTML 介面與 Bevy 專案（說明、範例程式、執行訊息）的語言 zh-TW 或 en，預設 zh-TW"))
         .arg(Arg::new("style").long("style").value_name("樣式").help("HTML 匯出樣式 normal 一般模式（格線＋邊線）或 render 渲染樣式（預設）"))
-        .arg(Arg::new("scenes").long("scenes").value_name("場景").value_parser(["all", "current"]).help("HTML 要放哪些場景：all 全部（檔案有多個場景時的預設，從開場場景開始）、current 只放目前的（指定 --id 或 --clip 時的預設）"))
+        .arg(Arg::new("scenes").long("scenes").value_name("場景").value_parser(["all", "current"]).help("HTML 與 Bevy 專案要放哪些場景：all 全部（檔案有多個場景時的預設，從開場場景開始）、current 只放目前的（指定 --id 或 --clip 時的預設）"))
         .arg(Arg::new("model_only").long("model-only").action(ArgAction::SetTrue).help("Bevy 專案（.zip）只要 drawing123d 資料夾，換進已經有的專案，不動自己寫的程式"))
         .arg(Arg::new("include").long("include").value_name("內容").value_parser(["all", "animation", "interact", "logic", "physics", "camera", "guide"]).help("HTML 與 Bevy 專案要放的內容：all 動畫、互動節點、積木、物理、鏡頭與解說（預設；Bevy 專案沒有解說）、animation 只放動畫、interact 只放可拖動的節點、logic 只放積木與它用到的節點、動畫和物理、physics 只放即時物理（物件在瀏覽器掉落、碰撞）、camera 只放開場鏡頭與轉動、縮放的限制、guide 只放解說步驟與它用到的場景和動畫（只用於 HTML）"))
         .arg(force_arg())

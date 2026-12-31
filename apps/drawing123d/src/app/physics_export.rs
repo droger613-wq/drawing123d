@@ -1,14 +1,13 @@
-//! 匯出含物理的 HTML 或 Bevy 專案，以及全部場景的 HTML：先在背景備好碰撞形狀
+//! 匯出含物理的 HTML、全部場景的 HTML 與 Bevy 專案：先在背景備好碰撞形狀
 //! （凹的物件要拆解，可能要幾秒），好了再交給匯出工作。
 
 use super::state::App;
 use automation::ApiError;
 use automation::export_scenes::{html_scenes, scenes_opts};
-use automation::physics::viewer::{attach_physics, attach_play};
+use automation::physics::viewer::attach_physics;
 use doc::scenes_export::ScenesPlan;
-use drawing123d_engine::anim_export::HtmlOpts;
+use drawing123d_engine::anim_export::{BevyOpts, HtmlOpts};
 use drawing123d_engine::direct::WorkerTask;
-use geom::interact::PlayData;
 use geom::viewer_html::{ViewerLang, ViewerStyle};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -24,7 +23,6 @@ pub(crate) struct PendingExport {
 /// 補上物理的資料。
 enum Made {
     Html(Value),
-    Bevy(PlayData),
     Scenes(Box<HtmlOpts>),
 }
 
@@ -33,12 +31,7 @@ impl Made {
         match (self, html) {
             (Made::Scenes(made), html) => *html = Some(*made),
             (Made::Html(interact), Some(html)) => html.interact = Some(interact),
-            (Made::Bevy(play), Some(html)) => {
-                if let Some(bevy) = &mut html.bevy {
-                    bevy.play = Some(play);
-                }
-            }
-            (_, None) => {}
+            (Made::Html(_), None) => {}
         }
     }
 }
@@ -47,16 +40,21 @@ impl App {
     pub(super) fn export_with_physics(&mut self, task: WorkerTask) {
         let WorkerTask::ExportAnim { html: Some(html), .. } = &task else { return };
         let Some(mut interact) = html.interact.clone() else { return };
-        let play = html.bevy.as_ref().and_then(|b| b.play.clone());
         let doc = self.session.doc.clone();
-        self.export_after(task, move |api| match play {
-            Some(mut play) => attach_play(&doc, &mut api.kernel, &interact, &mut play).map(|()| Made::Bevy(play)),
-            None => attach_physics(&doc, &mut api.kernel, &mut interact).map(|()| Made::Html(interact)),
+        self.export_after(task, move |api| {
+            attach_physics(&doc, &mut api.kernel, &mut interact).map(|()| Made::Html(interact))
         });
     }
 
-    /// 全部場景放進一份 HTML。
-    pub(super) fn export_all_scenes(&mut self, path: PathBuf, lang: ViewerLang, style: ViewerStyle, plan: ScenesPlan) {
+    /// 規劃好的場景放進一份 HTML；`bevy` 有值時是 Bevy 專案。
+    pub(super) fn export_all_scenes(
+        &mut self,
+        path: PathBuf,
+        lang: ViewerLang,
+        style: ViewerStyle,
+        bevy: Option<BevyOpts>,
+        plan: ScenesPlan,
+    ) {
         let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Drawing123D").to_owned();
         let task = WorkerTask::ExportAnim {
             path,
@@ -67,8 +65,8 @@ impl App {
             html: None,
         };
         self.export_after(task, move |api| {
-            let scenes = html_scenes(&mut api.kernel, plan)?;
-            Ok(Made::Scenes(Box::new(scenes_opts(title, lang, style, scenes))))
+            let scenes = html_scenes(&mut api.kernel, plan, bevy.is_some())?;
+            Ok(Made::Scenes(Box::new(scenes_opts(title, lang, style, scenes, bevy))))
         });
     }
 

@@ -1,17 +1,20 @@
 //! 由 Drawing123D 產生：模型、動畫、鏡頭，以及節點與積木。
 //!
 //! 重新匯出時整個 `drawing123d` 資料夾會換掉，自己的程式請寫在外面的 `src`。
+#![cfg_attr(not(feature = "play"), allow(dead_code))]
 
 mod camera;
 mod clips;
 mod parts;
 #[cfg(feature = "play")]
 mod play;
+mod scenes;
 mod setup;
 
 pub use camera::ModelCamera;
 pub use clips::{Clip, Clips};
 pub use parts::{Model, ModelReady, Part};
+pub use scenes::{Scene, Scenes};
 
 use bevy::asset::embedded_asset;
 use bevy::prelude::*;
@@ -40,13 +43,15 @@ impl Default for Drawing123dPlugin {
 impl Plugin for Drawing123dPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "scene.glb");
-        let setup = setup::Setup::read();
+        let setup::Setup { start, scenes } = setup::Setup::read();
+        let play = self.play && cfg!(feature = "play");
+        clips::add(app, &scenes[start], clips::Auto { on: self.autoplay, play });
+        camera::add(app, scenes[start].camera.clone(), self.camera, self.light);
+        scenes::add(app, scenes, start);
         parts::add(app);
         #[cfg(feature = "play")]
-        let led = self.play && play::add(app);
-        #[cfg(not(feature = "play"))]
-        let led = false;
-        clips::add(app, setup.clips, self.autoplay && !led);
-        camera::add(app, setup.camera, self.camera, self.light);
+        if play {
+            play::add(app, start);
+        }
     }
 }

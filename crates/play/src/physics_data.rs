@@ -1,6 +1,7 @@
 //! 開始物理要的資料。桌面試玩直接用，匯出的 Bevy 專案存成 JSON 再讀回來。
 
-use geom::anim::AnimTarget;
+use geom::anim::math::{self, M4};
+use geom::anim::{AnimScene, AnimTarget};
 use geom::{b64, hash_bytes};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -68,6 +69,18 @@ impl PhysicsData {
         serde_json::to_value(Saved { meshes, bodies, joints, settings, auto, speeds, touching }).map_err(|e| e.to_string())
     }
 
+    /// 物件連同裡面的從入口出現；接頭跟著它的第一個物件。和 `Doc::arrive` 一致。
+    pub fn land(&mut self, scene: &AnimScene, target: &AnimTarget, by: &M4) {
+        let mine: Vec<bool> = self.targets.iter().map(|t| scene.is_ancestor_or_self(target, t)).collect();
+        for (body, _) in self.bodies.iter_mut().zip(&mine).filter(|(_, mine)| **mine) {
+            body.world = math::mul(by, &body.world);
+        }
+        for joint in self.joints.iter_mut().filter(|j| mine.get(j.a) == Some(&true)) {
+            joint.anchor_mm = math::transform_point(by, joint.anchor_mm);
+            joint.axis = math::transform_vector(by, joint.axis);
+        }
+    }
+
     pub fn read(saved: &Value) -> Result<Self, String> {
         let Saved { meshes, bodies, joints, settings, auto, speeds, touching } =
             Saved::deserialize(saved).map_err(|e| e.to_string())?;
@@ -120,12 +133,14 @@ mod tests {
         };
         let saved = data.save().unwrap();
         assert_eq!(saved["meshes"].as_array().unwrap().len(), 1);
-        let back = PhysicsData::read(&serde_json::from_str(&saved.to_string()).unwrap()).unwrap();
+        let mut back = PhysicsData::read(&serde_json::from_str(&saved.to_string()).unwrap()).unwrap();
         assert_eq!((back.bodies.len(), &back.moves[..], back.auto), (2, &[true, false][..], true));
         assert_eq!(back.targets[1], AnimTarget::instance("a_1", "i_1"));
         let b = &back.bodies[1];
         assert_eq!((b.world, b.kind, b.density), (at, PhysBodyKind::Dynamic, Some(700.0)));
         assert_eq!((&b.shape.positions, &b.shape.indices), (&shape.positions, &shape.indices));
         assert_eq!(back.settings.ground_height_mm, Some(0.0));
+        back.land(&AnimScene::default(), &AnimTarget::node("s_1"), &math::translation([0.0, 7.0, 0.0]));
+        assert_eq!((back.bodies[0].world[13], back.bodies[1].world[13]), (7.0, 0.0), "只有那個物件搬過去");
     }
 }

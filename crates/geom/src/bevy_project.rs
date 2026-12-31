@@ -7,6 +7,9 @@
 
 mod bundle;
 mod english;
+mod landing;
+
+pub use landing::landing;
 
 use crate::anim::frames::crc32;
 use crate::glb::{GlbAnimation, GlbSceneNode};
@@ -24,18 +27,29 @@ pub enum BevyPart {
     Model,
 }
 
+/// 一個場景。
+pub struct BevyScene<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    /// GLB 裡這個場景的動畫；照場景的順序接在一起。
+    pub clips: &'a [GlbAnimation],
+    /// `CameraSetup::viewer` 的結果。
+    pub camera: Option<&'a Value>,
+    /// 入口，見 [`landing`]。
+    pub entries: Vec<Value>,
+    /// 節點與積木；每個場景都沒有時不附執行互動的程式。
+    pub play: Option<&'a PlayData>,
+}
+
 pub struct BevyInput<'a> {
-    /// 節點帶有編號、名稱不重複的模型，見 [`named`]。
+    /// 每個場景各是 glTF 的一個 scene；節點帶有編號、同一個場景裡名稱不重複，見 [`named`]。
     pub glb: &'a [u8],
     pub title: &'a str,
     pub lang: ViewerLang,
     pub part: BevyPart,
-    /// GLB 裡的動畫。
-    pub clips: &'a [GlbAnimation],
-    /// `CameraSetup::viewer` 的結果。
-    pub camera: Option<&'a Value>,
-    /// 節點與積木；沒有時不附執行互動的程式。
-    pub play: Option<&'a PlayData>,
+    pub scenes: &'a [BevyScene<'a>],
+    /// 從第幾個場景開始。
+    pub start: usize,
     /// 原來的專案檔。
     pub source: &'a str,
 }
@@ -47,10 +61,11 @@ macro_rules! asset {
 }
 
 /// 每次都換掉的程式。
-const PLUGIN: [(&str, &str); 5] = [
+const PLUGIN: [(&str, &str); 6] = [
     ("drawing123d/src/lib.rs", asset!("plugin/lib.rs")),
     ("drawing123d/src/setup.rs", asset!("plugin/setup.rs")),
     ("drawing123d/src/parts.rs", asset!("plugin/parts.rs")),
+    ("drawing123d/src/scenes.rs", asset!("plugin/scenes.rs")),
     ("drawing123d/src/clips.rs", asset!("plugin/clips.rs")),
     ("drawing123d/src/camera.rs", asset!("plugin/camera.rs")),
 ];
@@ -68,8 +83,8 @@ const PLAY: [(&str, &str); 6] = [
 pub fn bevy_project(input: &BevyInput) -> Result<Vec<u8>, String> {
     let scene = json!({
         "generator": concat!("Drawing123D ", env!("CARGO_PKG_VERSION")),
-        "clips": input.clips.iter().filter(|a| !a.channels.is_empty()).map(clip).collect::<Vec<_>>(),
-        "camera": input.camera.cloned().unwrap_or(json!({})),
+        "start": input.start,
+        "scenes": scenes(input.scenes),
     });
     let own_words = |text: &str| in_lang(text, input.lang);
     let code = |(name, text): &(&str, &str)| text_file(name, &own_words(text));
@@ -77,13 +92,14 @@ pub fn bevy_project(input: &BevyInput) -> Result<Vec<u8>, String> {
     files.push(text_file("drawing123d/src/scene.json", &format!("{scene:#}\n")));
     files.push(("drawing123d/src/scene.glb".into(), input.glb.to_vec()));
     files.push(text_file("drawing123d/source.d123", input.source));
-    if let Some(play) = input.play {
-        let data = serde_json::to_string(play).map_err(|e| e.to_string())?;
+    let plays: Vec<Option<&PlayData>> = input.scenes.iter().map(|s| s.play).collect();
+    let on = plays.iter().any(Option::is_some);
+    if on {
+        let data = serde_json::to_string(&plays).map_err(|e| e.to_string())?;
         files.push(text_file("drawing123d/src/play.json", &data));
         files.extend(PLAY.iter().map(code));
         files.extend(bundle::files(input.lang).iter().map(|(name, text)| text_file(name, text)));
     }
-    let on = input.play.is_some();
     let manifest = own_words(asset!("plugin/plugin.toml"))
         .replace("{{features}}", if on { "\"play\"" } else { "" })
         .replace("{{bevy}}", if on { ", \"system_font_discovery\"" } else { "" })
@@ -153,10 +169,26 @@ fn package_name(title: &str) -> String {
     format!("{before}{name}{after}")
 }
 
-/// 沒有東西會動的段落不在 GLB 裡，所以也不列。
-fn clip(a: &GlbAnimation) -> Value {
+/// 沒有東西會動的段落不在 GLB 裡，所以也不列；`file` 是在 GLB 裡的第幾段。
+fn scenes(list: &[BevyScene]) -> Vec<Value> {
+    let mut file = 0..;
+    let one = |s: &BevyScene| {
+        let clips = s.clips.iter().filter(|a| !a.channels.is_empty()).zip(&mut file);
+        json!({
+            "id": s.id,
+            "name": s.name,
+            "clips": clips.map(|(a, file)| clip(a, file)).collect::<Vec<_>>(),
+            "camera": s.camera.cloned().unwrap_or(json!({})),
+            "entries": s.entries,
+            "logic": s.play.is_some_and(|p| p.logic.is_some()),
+        })
+    };
+    list.iter().map(one).collect()
+}
+
+fn clip(a: &GlbAnimation, file: usize) -> Value {
     let repeat = matches!(a.extras["d123_loop_mode"].as_str(), Some("loop" | "ping_pong"));
-    json!({ "id": a.extras["d123_clip_id"], "name": a.name, "repeat": repeat })
+    json!({ "id": a.extras["d123_clip_id"], "name": a.name, "repeat": repeat, "file": file })
 }
 
 /// Bevy 用一路的名稱認動畫要動哪個物件，同名的會一起動；重複的加上編號。

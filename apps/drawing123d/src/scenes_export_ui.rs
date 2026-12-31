@@ -1,4 +1,4 @@
-//! 匯出對話框裡「放進哪些內容」與「哪些場景」的部分，以及全部場景一次匯出成 HTML。
+//! 匯出對話框裡「放進哪些內容」與「哪些場景」的部分，以及全部場景一次匯出成 HTML 或 Bevy 專案。
 //!
 //! 同 anim_export_ui.rs，這裡只組匯出規劃與訊息；補物理資料、選存檔路徑與送背景工作在 adapter。
 
@@ -61,7 +61,7 @@ impl AnimCtrlCtx<'_> {
         d.only_selected = (!every && !self.selection.is_empty()).then_some(d.bevy.is_none() && still);
     }
 
-    /// 全部場景放進一份 HTML。
+    /// 全部場景放進一份 HTML 或一個 Bevy 專案。
     pub(crate) fn run_scenes_export(&mut self, d: AnimExportDialog) {
         let i18n = self.core.i18n;
         let choice = ScenesChoice {
@@ -77,12 +77,13 @@ impl AnimCtrlCtx<'_> {
                 return;
             }
         };
-        let mut msg = i18n.t("msg.export.html_running").to_owned();
+        let running = if d.bevy.is_some() { "msg.export.bevy_running" } else { "msg.export.html_running" };
+        let mut msg = i18n.t(running).to_owned();
         if !plan.empty.is_empty() {
             let names = plan.empty.join(i18n.t("msg.export.name_sep"));
             msg = format!("{msg} {}", i18n.t_args("msg.export.scene_empty", &[("names", &names)]));
         }
-        self.exits.push(AnimCtrlExit::SubmitScenesExport { path: d.path, lang: d.lang, style: d.style, plan, msg });
+        self.exits.push(AnimCtrlExit::SubmitScenesExport { path: d.path, lang: d.lang, style: d.style, bevy: d.bevy, plan, msg });
     }
 }
 

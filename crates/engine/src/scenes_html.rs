@@ -2,6 +2,7 @@
 
 use crate::anim_export::{HtmlOpts, scene_glb};
 use geom::figure::Script;
+use geom::interact::PlayData;
 use geom::glb::{GlbAnimation, GlbSceneNode};
 use geom::viewer_html::viewer_html_scenes;
 use geom::viewer_scenes::ViewerScene;
@@ -23,6 +24,8 @@ pub struct HtmlScene {
     pub entries: Vec<Value>,
     /// 解說裡人物的演出。
     pub acts: Option<Script>,
+    /// Bevy 專案用的節點與積木，由 `Doc::play_data` 產生；HTML 用 `interact`。
+    pub play: Option<PlayData>,
 }
 
 #[derive(Clone, Debug)]

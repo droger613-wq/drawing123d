@@ -65,4 +65,9 @@ parts=$(python3 "$here/fall.py" "$cli" fall.d123); read -r -a id <<< "$parts"
 sed -e "s/ME)/\"${id[0]}\")/; s/TARGET)/\"${id[1]}\")/; s/CRATE)/\"${id[2]}\")/" "$here/fall.rs" > game/src/game.rs
 update fall.d123; play fall
 
+# 場景：積木和遊戲都能換
+parts=$(python3 "$here/scenes.py" "$cli" scenes.d123); read -r -a id <<< "$parts"
+sed -e "s/HERO/\"${id[0]}\"/g; s/VISITOR/\"${id[1]}\"/g; s/TABLE/\"${id[2]}\"/g" "$here/scenes.rs" > game/src/game.rs
+update scenes.d123; play scenes
+
 [ -z "$failed" ]

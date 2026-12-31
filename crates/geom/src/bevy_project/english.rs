@@ -11,6 +11,7 @@ pub(super) const ENGLISH: &[(&str, &str)] = &[
     ("物理無法開始", "Physics could not start"),
     ("積木停下來了：{e}", "The blocks stopped: {e}"),
     ("積木 {} 出錯：{}", "Block {} failed: {}"),
+    ("匯出的內容沒有積木要去的場景：{}", "The scene the blocks go to was not exported: {}"),
     ("少了一份網格", "a mesh is missing"),
     ("沒有物理物件", "there are no physics objects"),
     ("模擬時長必須大於 0", "the simulation time must be greater than 0"),

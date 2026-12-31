@@ -35,6 +35,13 @@ fn lock(mixer: &Mutex<Mixer>) -> MutexGuard<'_, Mixer> {
 }
 
 impl Speaker {
+    /// 換場景時全部停下來，音量也回到原來的。
+    pub(super) fn reset(&mut self) {
+        let mut mixer = lock(&self.mixer);
+        mixer.stop(true, true);
+        mixer.volume(Some(1.0), Some(1.0));
+    }
+
     pub(super) fn run(&mut self, orders: &[Sound]) {
         // 指的是（音效, 音樂）
         let heard = |what: &str| (what != "music", what != "sound");
