@@ -80,7 +80,9 @@ fn act(
         }
         // 手碰到門，門往上滑，手跟著；彎的人物也換了姿勢
         1 => {
-            let follows = place(HAND).zip(place(DOOR)).is_some_and(|(hand, door)| hand.distance(door) < 0.4);
+            // 帶骨架的物件本身留在原地，要看骨頭；站好時最近的也有 0.5 公尺
+            let bones = skins.iter().flat_map(|s| &s.joints).filter_map(|j| joints.get(*j).ok());
+            let follows = place(DOOR).is_some_and(|door| bones.map(|b| b.translation()).any(|at| at.distance(door) < 0.4));
             guide.step() == 1 && near(DOOR, start + Vec3::Y * 0.1) && follows && bent != script.bent
                 && seen_from(Vec3::new(-1.8, 1.6, 2.8)) && on("點亮起來的零件").is_some()
         }
