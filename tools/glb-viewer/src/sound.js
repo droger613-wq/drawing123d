@@ -8,9 +8,9 @@ const MAX_VOICES = 24;
 const TOUCHES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
 
 export class Speaker {
-  /// `own(name)` 是檔案自己帶的聲音；不是就回 null，改找內建的。
-  constructor(own = () => null) {
-    this.own = own;
+  /// `own(name)` 是檔案自己帶的聲音，不是就回 null，改找內建的；檔案沒有帶聲音時不用給。
+  constructor(own) {
+    this.own = own ?? (() => null);
     this.buffers = new Map();
     this.touched = false;
     for (const type of TOUCHES) window.addEventListener(type, () => this.wake(), { capture: true, passive: true });

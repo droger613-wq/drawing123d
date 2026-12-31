@@ -4,10 +4,13 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { build } from 'esbuild';
 
-const { outputFiles } = await build({
-  entryPoints: [new URL('../src/synth.js', import.meta.url).pathname], bundle: true, format: 'esm', write: false,
-});
-const { NAMES, render } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
+async function load(file) {
+  const { outputFiles } = await build({
+    entryPoints: [new URL(`../src/${file}`, import.meta.url).pathname], bundle: true, format: 'esm', write: false,
+  });
+  return import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
+}
+const { NAMES, render } = await load('synth.js');
 const FILE = new URL('../../../crates/sound/tests/expected.json', import.meta.url);
 if (process.argv.includes('--write')) {
   const out = {};
@@ -30,3 +33,13 @@ for (const name of NAMES) {
   console.log(name, `${(wave.length / 22050).toFixed(2)}s`, `peak ${peak.toFixed(2)}`, `頭尾差 ${jump.toFixed(3)}`, clipped ? `破音 ${clipped}` : '');
 }
 console.log('內建聲音：通過');
+
+// 沒有解說的檔案不帶自己的聲音，仍要播得出內建的
+globalThis.window = globalThis.document = { addEventListener() {} };
+const { Speaker } = await load('sound.js');
+for (const own of [undefined, null, () => null]) {
+  const speaker = new Speaker(own);
+  speaker.context = { createBuffer: (_, length) => ({ length, copyToChannel() {} }) };
+  assert.equal(speaker.buffer('coin').length, render('coin').length);
+}
+console.log('播放內建聲音：通過');
