@@ -101,6 +101,7 @@ impl eframe::App for App {
         self.anim_tick(&ctx);
         self.interact_tick(&ctx);
         self.watch_tick(&ctx);
+        self.act_tick(&ctx);
         self.shots_tick(&ctx);
         self.rig_tick(&ctx);
         self.shots_show();

@@ -1,5 +1,6 @@
 //! 人物擺成某個姿勢時的畫面：做動作與播放共用。網格換成彎過的，也能畫出骨架。
 
+use super::guide_act_ui::ActShow;
 use super::state::App;
 use crate::interact::figure_play::draw_bones;
 use geom::figure::Worn;
@@ -27,6 +28,8 @@ pub(crate) struct Shown {
     /// 人物 → 目前的姿勢。
     placed: HashMap<String, Vec<DMat4>>,
     count: u64,
+    /// 解說正在演的一步。
+    pub(super) act: Option<ActShow>,
 }
 
 impl App {
@@ -36,12 +39,12 @@ impl App {
 
     /// 現在不是靜止姿勢的人物，以及每根骨頭的位置（人物座標）。
     fn figure_poses(&self) -> HashMap<String, Vec<DMat4>> {
+        let mut out = self.figure_shown.act.as_ref().map(|a| a.placed.clone()).unwrap_or_default();
         if !self.figures.open || self.places_blocked().is_some() {
-            return HashMap::new();
+            return out;
         }
         let figures = self.session.doc.figures();
-        let playing = figures.iter().filter_map(|f| Some((f.node.id.clone(), self.figures.play.placed(&f.node.id, f.rig)?)));
-        let mut out: HashMap<_, _> = playing.collect();
+        out.extend(figures.iter().filter_map(|f| Some((f.node.id.clone(), self.figures.play.placed(&f.node.id, f.rig)?))));
         out.extend(self.figure_motion_live().map(|(d, _)| (d.figure.clone(), d.placed())));
         out
     }

@@ -14,6 +14,7 @@ mod figure_rig_panel;
 pub(crate) mod figure_motion;
 pub(crate) mod figure_motion_panel;
 pub(crate) mod figure_play;
+pub(crate) mod guide_act;
 pub(crate) mod guide_caption;
 pub(crate) mod guide_film;
 pub(crate) mod guide_next;

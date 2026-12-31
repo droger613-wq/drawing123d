@@ -183,6 +183,7 @@ impl App {
     fn film_end(&mut self) -> Option<Film> {
         let mut film = self.guide.film.take()?;
         self.watch_end();
+        self.act_drop();
         self.anim.home();
         if let Some(before) = film.before.take() {
             if before.scene != self.session.doc.scenes().active() {
