@@ -55,7 +55,7 @@ fn inside(l: &Layers) -> Vec<bool> {
     l.pixels.iter().enumerate().map(|(i, p)| whole(p) && near(i, p)).collect()
 }
 
-/// 表面內部的線性亮度和標準答案差多少（方均根）。
+/// 表面內部的反彈光和標準答案差多少（方均根）。
 fn error(light: &[[f32; 4]], spp: u32, truth: &[[f32; 4]], picked: &[bool]) -> f32 {
     let off = |(a, b): (&[f32; 4], &[f32; 4])| (lum(*a) / spp as f32 - lum(*b) / 256.0).powi(2);
     let all: Vec<f32> = light.iter().zip(truth).zip(picked).filter(|(_, p)| **p).map(|(ab, _)| off(ab)).collect();
@@ -65,15 +65,17 @@ fn error(light: &[[f32; 4]], spp: u32, truth: &[[f32; 4]], picked: &[bool]) -> f
 #[test]
 fn 表面內部的雜點少一半以上() {
     let s = wall(TriMat::default());
-    let sum = |l: &Layers| -> Vec<[f32; 4]> {
-        l.pixels.iter().map(|p| std::array::from_fn(|k| p.direct[k] + p.indirect[k])).collect()
-    };
+    // 只比反彈光：直接的光和陰影不歸降噪管
+    let bounced = |l: &Layers| -> Vec<[f32; 4]> { l.pixels.iter().map(|p| p.indirect).collect() };
     let best = layers(&s, 256);
-    let (truth, picked) = (sum(&best), inside(&best));
+    let (truth, picked) = (bounced(&best), inside(&best));
     for spp in [4, 16, 64] {
         let l = layers(&s, spp);
-        let before = error(&sum(&l), spp, &truth, &picked);
-        let after = error(&denoise(l, 4), spp, &truth, &picked);
+        let before = error(&bounced(&l), spp, &truth, &picked);
+        let direct: Vec<[f32; 4]> = l.pixels.iter().map(|p| p.direct).collect();
+        let mut clean = denoise(l, 4);
+        clean.iter_mut().zip(&direct).for_each(|(c, d)| (0..3).for_each(|k| c[k] -= d[k]));
+        let after = error(&clean, spp, &truth, &picked);
         // 直接寫 stderr，自動檢查的記錄裡看得到數字
         let _ = std::io::Write::write_fmt(
             &mut std::io::stderr(),
