@@ -1,6 +1,6 @@
 //! 站著等和走路用的動作，以及兩個姿勢之間慢慢變過去。
 
-use super::{Preset, Rig, Track};
+use super::{Preset, Rig, Role, Track};
 use crate::Transform;
 use glam::{DQuat, DVec3};
 
@@ -28,6 +28,10 @@ impl Stature {
         let tips = rig.bones.iter().zip(&placed).filter_map(|(b, m)| Some(m.transform_point3(b.tip?.into())));
         let points = placed.iter().map(|m| m.w_axis.truncate()).chain(tips);
         let (lo, hi) = points.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(lo, hi), p| (lo.min(p), hi.max(p)));
+        // 自己裝的骨架：關節在腳裡面，腳底還要再低一點，比例和 `Body` 擺的一樣
+        let sole = rig.bones.iter().zip(&placed).filter(|(b, _)| matches!(b.role, Some(Role::LeftFoot | Role::RightFoot)));
+        let sole = sole.filter_map(|(b, m)| Some(m.transform_point3(b.tip?.into()).z * 5.0 / 3.0 - m.w_axis.z * 2.0 / 3.0));
+        let lo = lo.with_z(sole.reduce(f64::min).unwrap_or(lo.z));
         // 腳尖伸在前面，站的位置看身體不看腳尖
         let body = rig.bones.iter().position(|b| b.role.is_some()).map(|i| placed[i].w_axis);
         let y = body.map_or((lo.y + hi.y) * 0.5, |p| p.y);

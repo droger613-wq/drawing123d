@@ -7,9 +7,9 @@ use crate::Transform;
 use glam::{DMat4, DQuat, DVec3};
 
 /// 彎腰最多幾度。
-const LEAN: f64 = 55.0;
+const LEAN: f64 = 65.0;
 /// 蹲下時身體最多降低腿長的幾成。
-const CROUCH: f64 = 0.6;
+const CROUCH: f64 = 0.7;
 
 /// 一節一節連起來的三根骨頭：上臂、前臂、手，或大腿、小腿、腳。
 #[derive(Clone, Copy, Debug, PartialEq)]

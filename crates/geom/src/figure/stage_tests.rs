@@ -115,7 +115,7 @@ fn feet_do_not_slide_much_while_walking() {
         }
     }
     let per = 1500.0 / (stop - start) * (at(1) - at(0));
-    assert!(slid / f64::from(n) < per * 0.6, "踩地的腳平均滑 {} mm，身體走 {per} mm", slid / f64::from(n));
+    assert!(slid / f64::from(n) < per * 0.35, "踩地的腳平均滑 {} mm，身體走 {per} mm", slid / f64::from(n));
 }
 
 #[test]
