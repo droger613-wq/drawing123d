@@ -2437,6 +2437,11 @@ guide_voice = "找不到解說步驟的旁白"
 guide_volume = "配樂的音量要在 0～100"
 guide_clip = "找不到解說步驟的動畫"
 guide_mark = "找不到要標示的物件"
+guide_act = "找不到解說步驟的人物，或要去的定點、要碰的物件、要做的動作"
+guide_act_self = "人物不能拿自己身上的物件"
+guide_act_max = "一個解說步驟最多 8 個人物做事"
+guide_act_twice = "同一個解說步驟裡，每個人物只能安排一次"
+guide_act_grip = "工具的握法不正確"
 
 [msg.core_feature]
 label_diameter = "直徑標註"

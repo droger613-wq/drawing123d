@@ -2437,6 +2437,11 @@ guide_voice = "The narration of this guide step is missing"
 guide_volume = "Music volume must be 0-100"
 guide_clip = "The guide step’s animation was not found"
 guide_mark = "The object to highlight was not found"
+guide_act = "A character in this guide step, or the place, object or motion chosen for it, was not found"
+guide_act_self = "A character cannot hold a part of itself"
+guide_act_max = "A guide step can have up to 8 characters"
+guide_act_twice = "Each character can only be used once in a guide step"
+guide_act_grip = "The way the tool is held is not valid"
 
 [msg.core_feature]
 label_diameter = "Diameter dimension"

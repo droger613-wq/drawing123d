@@ -301,13 +301,23 @@ parts library, hole specs and custom materials are shared.
   guide; omit to keep it. Branches rejoin with a one-choice step or finish with `"end"`. Pass `id` to
   keep an existing step. `info` lists `guide` with `plays_secs` per step, `total_secs`, `music`,
   `sounds` (`id`, `name`, `secs`) and `missing` (`scene`,
-  `clip`, `mark`, `choice` that were deleted since). The desktop and web apps edit and
+  `clip`, `mark`, `acts`, `choice` that were deleted since). The desktop and web apps edit and
   play the steps. `export --out a.html` includes them and opens with the first
   one; `--include guide` exports only the steps with the scenes, clips and
   recorded moves they use, and `guide_steps` in the result is how many went in.
   The guide's MP4 video (captions, narration, music) is made in the app only:
   Guide → Export MP4….
   Bevy projects do not include them.
+  `acts` lets characters of that scene demonstrate the step, one entry per
+  character: `{"figure": id, "go": entry, "take": {"id": …}, "reach": {"id": …},
+  "motion": …}`. They run in that order: walk to an entry of
+  `interact_places_set`, pick up an object (it stays in the hand in later steps
+  until `"put_back": true`), touch an object, play a motion. The step's `clip`
+  waits for the hand of `reach` and the hand follows the object, so a door opens
+  when it is touched. `grip` (`{"along": 0-1, "turn": [x,y,z]}`) adjusts how the
+  tool is held, `"left": true` uses the left hand. Characters need arms:
+  `figure_build`, or an imported skeleton with usual bone names. They act in the
+  desktop and web apps; exports do not include them yet.
 
 ## Characters
 

@@ -3,21 +3,27 @@
 //! 人物是一個群組，它的實體用 [`Skin`] 說明怎麼跟著骨頭動；骨架和動作放在文件的
 //! 骨架清單，同一個人物放幾份都共用同一套。座標是群組裡的座標（mm、Z 朝上）。
 
+mod act;
 mod bind;
 mod body;
 mod deform;
+mod gait;
+mod limb;
 mod pack;
 mod preset;
+mod stage;
 
 use crate::{Transform, Vec3};
 use glam::{DMat4, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+pub use act::{ACT_MAX, Beats, FigureAct, Grip, Hold, check_acts, walk_secs};
 pub use bind::{bind_mesh, bind_to, bind_whole};
 pub use body::{Body, NAMES, POINTS, Role};
 pub use deform::Worn;
 pub use preset::{Key, Preset, motion_from_poses};
+pub use stage::{Bounds, Shown, ShownFigure, Stage, World};
 
 /// 一套骨架最多幾根骨頭。
 pub const MAX_BONES: usize = 1024;
@@ -210,6 +216,16 @@ impl Rig {
             }
         }
         out
+    }
+
+    /// 站著的高度（群組座標）。
+    pub fn tall(&self) -> f64 {
+        gait::Stature::of(self).height
+    }
+
+    /// 站的位置：兩腳中間的地面（群組座標）。
+    pub fn foot(&self) -> Vec3 {
+        gait::Stature::of(self).foot.to_array()
     }
 
     /// 每根骨頭在群組裡的矩陣。

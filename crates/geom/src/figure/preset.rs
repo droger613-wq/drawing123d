@@ -87,27 +87,33 @@ fn stand() -> Vec<Key> {
 /// 左右腳輪流往前的一圈：大腿往前與往後、膝蓋前腳與後腳、抬起的腳彎多少、手臂擺動與手肘、身體前傾。
 fn stride(secs: f64, thigh: [f64; 2], shin: [f64; 2], lift: f64, arm: [f64; 2], lean: f64) -> Vec<Key> {
     use Role::*;
-    let one = |i: usize| {
-        // 偶數：一腳在前一腳在後；奇數：前腳踩穩、後腳抬起來經過
-        let left_first = i % 4 < 2;
-        let sides = |front: bool| if front { [LeftThigh, LeftShin, LeftFoot] } else { [RightThigh, RightShin, RightFoot] };
-        let ([t1, s1, f1], [t2, s2, f2]) = (sides(left_first), sides(!left_first));
+    let mix = |a: [f64; 2], b: [f64; 2], f: f64| [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+    // 踩著地的腳：前、正下方、後；另一隻腳：後、抬起來經過、往前跨時膝蓋還彎著、前
+    let (front, under, back) = ([thigh[0], shin[0]], [0.0, shin[0]], [thigh[1], shin[1]]);
+    let (lifted, over) = ([thigh[0] * 0.5, lift], [thigh[0] - 10.0, shin[0] + lift * 0.5]);
+    let late = 0.52;
+    let half = [
+        (0.0, front, back, arm[0]),
+        (0.25, under, lifted, 0.0),
+        (0.25 * (1.0 + late), mix(under, back, late), over, -arm[0] * late),
+    ];
+    let one = |(at, stand, swing, arms): (f64, [f64; 2], [f64; 2], f64), left: bool| {
+        let sides = |l: bool| if l { [LeftThigh, LeftShin, LeftFoot] } else { [RightThigh, RightShin, RightFoot] };
+        let ([t1, s1, f1], [t2, s2, f2]) = (sides(left), sides(!left));
         let x = |r: Role, v: f64| (r, [v, 0.0, 0.0]);
-        let (front, back, swing) = if i % 2 == 0 {
-            ([thigh[0], shin[0]], [thigh[1], shin[1]], if left_first { arm[0] } else { -arm[0] })
-        } else {
-            ([0.0, shin[0]], [thigh[0] * 0.5, lift], 0.0)
-        };
+        let arms = if left { arms } else { -arms };
         let toe = |leg: [f64; 2]| -(leg[0] + leg[1]) * 0.7;
-        key(secs * i as f64 / 4.0, &[
-            x(t1, front[0]), x(s1, front[1]), x(f1, toe(front)),
-            x(t2, back[0]), x(s2, back[1]), x(f2, toe(back)),
-            (LeftUpperArm, [swing, -OUT, 0.0]), x(LeftForearm, arm[1]),
-            (RightUpperArm, [-swing, OUT, 0.0]), x(RightForearm, arm[1]),
+        key(secs * at, &[
+            x(t1, stand[0]), x(s1, stand[1]), x(f1, toe(stand)),
+            x(t2, swing[0]), x(s2, swing[1]), x(f2, toe(swing)),
+            (LeftUpperArm, [arms, -OUT, 0.0]), x(LeftForearm, arm[1]),
+            (RightUpperArm, [-arms, OUT, 0.0]), x(RightForearm, arm[1]),
             x(Chest, lean), x(Head, -lean),
         ])
     };
-    (0..=4).map(one).collect()
+    let left = half.map(|k| one(k, true));
+    let right = half.map(|k| one((k.0 + 0.5, k.1, k.2, k.3), false));
+    left.into_iter().chain(right).chain([one((1.0, front, back, arm[0]), true)]).collect()
 }
 
 fn wave() -> Vec<Key> {

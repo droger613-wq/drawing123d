@@ -2,6 +2,7 @@
 
 use super::anim::TargetSpec;
 use super::camera::{condense, find_shot};
+use super::guide_act::{ActSpec, act_of};
 use super::guide_sound::{MusicSpec, set_music, voice_of};
 use super::scenes;
 use crate::{ApiError, Code, Paths};
@@ -38,6 +39,9 @@ pub struct StepSpec {
     pub shot: Option<String>,
     pub clip: Option<String>,
     pub mark: Option<TargetSpec>,
+    /// 人物要做的事。
+    #[serde(default)]
+    pub acts: Vec<ActSpec>,
     #[serde(default)]
     pub text: String,
     #[serde(default)]
@@ -135,12 +139,16 @@ pub fn guide_set(doc: &Doc, paths: &Paths, steps: &[StepSpec], music: Option<&Mu
         };
         let view = view_of(doc, s, &scene, id)?;
         let mark = s.mark.as_ref().map(TargetSpec::target);
+        let acts = match doc.scene_view(&scene) {
+            Some(view) => s.acts.iter().map(|a| act_of(doc, &view, a)).collect::<Result<_, ApiError>>()?,
+            None => Vec::new(),
+        };
         let was = doc.guide.step(id).cloned().unwrap_or_default();
         let voice = voice_of(&mut guide, paths, s.voice.as_deref(), was.voice)?;
         let voice_en = voice_of(&mut guide, paths, s.voice_en.as_deref(), was.voice_en)?;
         let (id, clip, next) = (id.clone(), s.clip.clone(), next_of(&s.next, &ids)?);
         let (text, text_en) = (s.text.clone(), s.text_en.clone());
-        Ok(GuideStep { id, scene, view, clip, mark, text, text_en, voice, voice_en, secs: s.secs, next })
+        Ok(GuideStep { id, scene, view, clip, mark, acts, text, text_en, voice, voice_en, secs: s.secs, next })
     };
     let steps = steps.iter().zip(&ids).map(step).collect::<Result<_, ApiError>>()?;
     guide.steps = steps;
@@ -151,7 +159,7 @@ pub fn guide_set(doc: &Doc, paths: &Paths, steps: &[StepSpec], music: Option<&Mu
 pub fn guide_json(doc: &Doc) -> Value {
     let step = |s: &GuideStep| {
         let look = doc.step_look(s);
-        let lost: Vec<&str> = [(look.scene_lost, "scene"), (look.clip_lost, "clip"), (look.mark_lost, "mark"), (look.choice_lost, "choice")]
+        let lost: Vec<&str> = [(look.scene_lost, "scene"), (look.clip_lost, "clip"), (look.mark_lost, "mark"), (look.act_lost, "acts"), (look.choice_lost, "choice")]
             .into_iter()
             .filter_map(|(lost, what)| lost.then_some(what))
             .collect();

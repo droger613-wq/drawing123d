@@ -17,13 +17,15 @@ pub struct StepLook {
     pub scene_lost: bool,
     pub clip_lost: bool,
     pub mark_lost: bool,
+    /// 有人物安排的東西已經刪掉。
+    pub act_lost: bool,
     /// 有選項要去的步驟已經刪掉。
     pub choice_lost: bool,
 }
 
 impl StepLook {
     pub fn lost(&self) -> bool {
-        self.scene_lost || self.clip_lost || self.mark_lost || self.choice_lost
+        self.scene_lost || self.clip_lost || self.mark_lost || self.act_lost || self.choice_lost
     }
 }
 
@@ -76,7 +78,7 @@ impl Doc {
         if look.mark_lost && was.is_none_or(|w| w.mark != step.mark) {
             return Err("找不到要標示的物件".into());
         }
-        Ok(())
+        self.check_acts(step, was)
     }
 
     /// 選項要去的步驟要找得到；原來就指著、後來被刪掉的先留著。
@@ -96,12 +98,19 @@ impl Doc {
         let clip = step.clip.as_ref().map(|id| view.as_ref().and_then(|v| v.anim_clips.iter().find(|c| c.id == *id)));
         let mark = step.mark.as_ref().map(|t| view.as_ref().and_then(|v| v.object_name(t)));
         let path = step.view.as_ref().and_then(|v| v.path.as_ref()).map(|p| p.secs());
-        let auto = auto_secs([&step.text, &step.text_en], self.guide.voice_secs(step), clip.flatten().map(clip_duration), path);
+        let clip_secs = clip.flatten().map(clip_duration);
+        // 動畫等人物的手碰到了才開始
+        let moving = match self.act_secs(step) {
+            Some((cue, end)) => Some(end.max(clip_secs.map_or(0.0, |c| cue + c))),
+            None => clip_secs,
+        };
+        let auto = auto_secs([&step.text, &step.text_en], self.guide.voice_secs(step), moving, path);
         StepLook {
             auto,
             secs: step.secs.unwrap_or(auto),
             scene_lost: view.is_none(),
             clip_lost: clip.is_some_and(|c| c.is_none()),
+            act_lost: view.as_ref().is_some_and(|v| step.acts.iter().any(|a| self.act_lost(v, a))),
             mark_lost: mark.is_some_and(|m| m.is_none()),
             choice_lost: step.next.choices().iter().any(|c| self.guide.choice_lost(c)),
         }
@@ -114,7 +123,7 @@ impl Doc {
 
     /// 照順序播完時會播的步驟與它是第幾個。
     pub fn guide_shown(&self) -> impl Iterator<Item = (usize, &GuideStep)> {
-        let moves = |s: &GuideStep| s.clip.is_some() || self.guide.voice_secs(s).is_some() || s.view.as_ref().is_some_and(|v| v.path.is_some());
+        let moves = |s: &GuideStep| s.clip.is_some() || !s.acts.is_empty() || self.guide.voice_secs(s).is_some() || s.view.as_ref().is_some_and(|v| v.path.is_some());
         let plays = move |s: &GuideStep| !self.step_look(s).scene_lost && (!matches!(s.next, Next::Choice(_)) || moves(s));
         self.guide.steps.iter().enumerate().filter(move |(_, s)| plays(s))
     }
