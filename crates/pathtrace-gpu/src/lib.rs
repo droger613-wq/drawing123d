@@ -1,7 +1,7 @@
 //! GPU 擬真算繪（原型 G0）：把 automation 的 CPU 路徑追蹤搬到 wgpu compute shader。
 //!
 //! - 場景由 automation 攤平（[`automation::pathtrace_prep`]，CPU 建 BVH），這裡只上傳與執行。
-//! - 每次送出一批樣本就等 GPU 做完，單批控制在約 200 萬條相機射線，避免 Windows
+//! - 每次送出一批樣本就等 GPU 做完，單批控制在約 100 萬條相機射線，避免 Windows
 //!   顯示卡逾時重置（TDR，預設 2 秒）。
 //! - 降噪與色調映射在 CPU 端做，與 CPU 版共用同一個函式。
 //! - 啟動時 [`install`] 掛進 automation；第一次算圖才建立裝置。失敗時 automation 的
@@ -16,8 +16,8 @@ use automation::render_engine::{GpuTracer, Quality};
 use std::sync::{Mutex, OnceLock};
 use wgpu::util::DeviceExt;
 
-/// 每批最多幾條相機射線（像素 × 樣本）。
-const RAYS_PER_BATCH: u64 = 2_000_000;
+/// 每批最多幾條相機射線（像素 × 樣本）。影子邊緣每條要多查幾次，所以不能太多。
+const RAYS_PER_BATCH: u64 = 1_000_000;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]

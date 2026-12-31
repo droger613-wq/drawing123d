@@ -12,10 +12,12 @@ pub struct TriMat {
     /// 亮光漆的強度與粗糙度，0 是沒有漆。
     pub clearcoat: f32,
     pub coat_roughness: f32,
+    /// 曲面上的三角形：三個頂點圓滑的法線（世界座標、朝外）；平的為 None。
+    pub normals: Option<crate::smooth::Normals>,
 }
 impl Default for TriMat {
     fn default() -> Self {
-        Self { metalness: 0.0, roughness: 0.5, emissive: [0.0; 3], opacity: 1.0, clearcoat: 0.0, coat_roughness: 0.0 }
+        Self { metalness: 0.0, roughness: 0.5, emissive: [0.0; 3], opacity: 1.0, clearcoat: 0.0, coat_roughness: 0.0, normals: None }
     }
 }
 

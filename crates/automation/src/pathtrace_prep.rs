@@ -37,7 +37,7 @@ pub struct TracePrep {
     /// 陰影與反彈射線的起點偏移（mm，依場景大小）。
     pub eps: f32,
     pub nodes: Vec<FlatNode>,
-    /// 每個三角形 3 個 `[x, y, z, 0]`，依 BVH 葉節點順序。
+    /// 每個三角形 3 個 `[x, y, z, 法線]`，依 BVH 葉節點順序；法線見 [`pack`]。
     pub tris: Vec<[f32; 4]>,
     /// 每個三角形 3 個：`[線性 r, g, b, 金屬度]`、`[自發光 r, g, b, 粗糙度]`、
     /// `[不透明度, 漆的強度, 漆的粗糙度, 0]`。
@@ -122,9 +122,9 @@ fn flatten(scene: &Scene, n: &Node, c: P3, out: &mut TracePrep) {
             out.nodes[at].count = n.tris.len() as u32;
             for &i in &n.tris {
                 let (v, color, mat) = &scene.triangles[i];
-                for p in v {
+                for (k, p) in v.iter().enumerate() {
                     let q = rel(*p, c);
-                    out.tris.push([q[0], q[1], q[2], 0.0]);
+                    out.tris.push([q[0], q[1], q[2], mat.normals.map_or(0.0, |n| pack(n[k]))]);
                 }
                 let base = color.map(srgb);
                 out.mats.push([
@@ -144,6 +144,22 @@ fn flatten(scene: &Scene, n: &Node, c: P3, out: &mut TracePrep) {
             }
         }
     }
+}
+
+/// 每個方向分成幾格；兩個相乘放得進 f32 能準確記的整數。
+const GRID: f32 = 4095.0;
+
+/// 單位向量壓成一個數（八面體展開），0 留給「沒有法線」。準到約 0.03 度。
+fn pack(n: [f32; 3]) -> f32 {
+    let size = n[0].abs() + n[1].abs() + n[2].abs();
+    let (x, y) = (n[0] / size, n[1] / size);
+    let (x, y) = if n[2] < 0.0 {
+        ((1.0 - y.abs()).copysign(x), (1.0 - x.abs()).copysign(y))
+    } else {
+        (x, y)
+    };
+    let step = |v: f32| ((v * 0.5 + 0.5) * (GRID - 1.0)).round();
+    1.0 + step(x) + step(y) * GRID
 }
 
 /// GPU 讀回的線性亮度總和（每像素 `[r, g, b, _]`，`spp` 個樣本相加）轉成 RGBA8，

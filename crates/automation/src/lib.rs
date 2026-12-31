@@ -31,7 +31,9 @@ pub mod raster;
 pub mod render_engine;
 pub mod run;
 pub mod selector;
+pub mod smooth;
 pub mod snapshot;
+mod sunlight;
 pub mod topology;
 pub mod views;
 

@@ -200,3 +200,53 @@ fn 玻璃和亮光漆兩邊一致() {
         Err(e) => log(&format!("SKIP 沒有可用的 GPU：{e}")),
     }
 }
+
+/// 一顆球（頂點法線朝外），半徑 `r`。
+fn ball(at: [f64; 3], r: f64, color: [u8; 3], mat: TriMat) -> Vec<([[f64; 3]; 3], [u8; 3], TriMat)> {
+    let dir = |i: usize, j: usize| -> [f64; 3] {
+        let (a, b) = (std::f64::consts::PI * i as f64 / 12.0, std::f64::consts::TAU * j as f64 / 24.0);
+        [a.sin() * b.cos(), a.sin() * b.sin(), a.cos()]
+    };
+    let mut out = Vec::new();
+    for i in 0..12 {
+        for j in 0..24 {
+            let (p, q, s, t) = (dir(i, j), dir(i + 1, j), dir(i + 1, j + 1), dir(i, j + 1));
+            let mut push = |n: [[f64; 3]; 3]| {
+                let v = n.map(|n| std::array::from_fn(|k| at[k] + r * n[k]));
+                out.push((v, color, TriMat { normals: Some(n.map(|n| n.map(|c| c as f32))), ..mat }));
+            };
+            if i < 11 {
+                push([p, q, s]);
+            }
+            if i > 0 {
+                push([p, s, t]);
+            }
+        }
+    }
+    out
+}
+
+/// 曲面、亮點和柔和的影子：GPU 與 CPU 要一樣。
+#[test]
+fn 曲面和亮點兩邊一致() {
+    let mut scene = test_scene();
+    let looks = [
+        ([-20.0, -25.0, 45.0], TriMat { metalness: 1.0, roughness: 0.05, ..Default::default() }),
+        ([15.0, 0.0, 50.0], TriMat { clearcoat: 1.0, ..Default::default() }),
+        ([0.0, 25.0, 55.0], TriMat { roughness: 0.03, opacity: 0.3, ..Default::default() }),
+    ];
+    for (at, mat) in looks {
+        scene.triangles.extend(ball(at, 11.0, [210, 200, 180], mat));
+    }
+    let (w, h, spp) = (100u32, 75u32, 64u32);
+    let cpu = render_pathtraced_threads(&scene, ISO, ISO_UP, w, h, None, spp, 8);
+    let prep = prepare(&scene, ISO, ISO_UP, w, h, None).unwrap();
+    match WgpuTracer::default().render(&prep, raw(spp), true) {
+        Ok(gpu) => {
+            let (mean, bad) = image_diff(&gpu, &cpu, 40);
+            log(&format!("曲面與亮點：GPU 與 CPU 平均差 {mean:.2}/255，差>40 像素={:.2}%", bad * 100.0));
+            assert!(mean < 2.0 && bad < 0.02, "平均差 {mean:.2}，差很多的像素 {bad:.3}");
+        }
+        Err(e) => log(&format!("SKIP 沒有可用的 GPU：{e}")),
+    }
+}

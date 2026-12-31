@@ -151,17 +151,31 @@ fn vmax(v: vec3<f32>) -> f32 {
     return max(v.x, max(v.y, v.z));
 }
 
-// ---- 以下與 automation/src/light_path.rs 同一套規則，改一邊要一起改另一邊 ----
+// ---- 以下與 automation 的 light_path.rs、sunlight.rs、smooth.rs 同一套規則，改一邊要一起改另一邊 ----
 
 const BOUNCES = 3u;
 const PASSES = 8u;
 const SIDES = 3u;
 const GLASS = 1.5;
 const NONE = 4294967295u;
+const TAU = 6.283185307179586;
+const SUN_RADIUS = 0.05;
+const POWER = 1.6;
+const POINTS = 64u;
+const PROBE = 4u;
+
+// 這個像素在太陽圓盤上的起點、這是第幾個樣本、每個樣本取幾個點、換過幾個表面
+var<private> sun_start: vec2<f32>;
+var<private> sun_side: array<vec3<f32>, 2>;
+var<private> sun_sample: u32;
+var<private> sun_rays: u32;
+var<private> sun_turn: u32;
 
 struct Surface {
     p: vec3<f32>,
-    n: vec3<f32>,       // 朝向射線來的那一側
+    n: vec3<f32>,       // 圓滑過的方向，朝向射線來的那一側；照光、反射、折射用
+    face: vec3<f32>,    // 小平面真正的方向；分裡外、移開起點用
+    open: vec3<f32>,    // 影子從這裡開始算
     front: bool,        // 從外面打到（不是從玻璃裡面出去）
     base: vec3<f32>,
     metalness: f32,
@@ -176,6 +190,7 @@ struct Side {
     o: vec3<f32>,
     d: vec3<f32>,
     weight: vec3<f32>,
+    haze: f32,
 };
 
 // 玻璃和漆面上的倒影另外走的射線
@@ -184,6 +199,44 @@ var<private> side_count: u32;
 // 還沒走到從相機看過去的第一個表面
 var<private> first: bool;
 
+// 八面體展開的法線，見 pathtrace_prep.rs 的 pack
+fn unpack(v: f32) -> vec3<f32> {
+    let i = u32(v) - 1u;
+    let x = f32(i % 4095u) / 4094.0 * 2.0 - 1.0;
+    let y = f32(i / 4095u) / 4094.0 * 2.0 - 1.0;
+    let z = 1.0 - abs(x) - abs(y);
+    let t = max(-z, 0.0);
+    return safe_norm(vec3<f32>(x + select(t, -t, x >= 0.0), y + select(t, -t, y >= 0.0), z));
+}
+
+// 三角形上一點離三個頂點的比重
+fn weights(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> {
+    let aa = dot(a, a);
+    let ab = dot(a, b);
+    let bb = dot(b, b);
+    let ca = dot(c, a);
+    let cb = dot(c, b);
+    let area = aa * bb - ab * ab;
+    if (area < 1e-20) { return vec3<f32>(1.0, 0.0, 0.0); }
+    let y = clamp((bb * ca - ab * cb) / area, 0.0, 1.0);
+    let z = clamp((aa * cb - ab * ca) / area, 0.0, 1.0 - y);
+    return vec3<f32>(1.0 - y - z, y, z);
+}
+
+// 法線背對眼睛時（曲面邊緣）轉到剛好看得到
+fn toward(n: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
+    let c = dot(n, view);
+    if (c >= 0.02) { return n; }
+    return safe_norm(n + view * (0.02 - c));
+}
+
+// 反彈的方向鑽進表面時翻回外面
+fn outward(d: vec3<f32>, face: vec3<f32>) -> vec3<f32> {
+    let c = dot(d, face);
+    if (c > 0.0) { return d; }
+    return d - face * (2.0 * c - 1e-3);
+}
+
 fn surface_at(h: Hit, o: vec3<f32>, d: vec3<f32>) -> Surface {
     let v0 = tris[h.i * 3u].xyz;
     let v1 = tris[h.i * 3u + 1u].xyz;
@@ -191,10 +244,27 @@ fn surface_at(h: Hit, o: vec3<f32>, d: vec3<f32>) -> Surface {
     let m0 = mats[h.i * 3u];
     let m1 = mats[h.i * 3u + 1u];
     let m2 = mats[h.i * 3u + 2u];
-    var n = safe_norm(cross(v1 - v0, v2 - v0));
-    let front = dot(n, d) <= 0.0;
-    if (!front) { n = -n; }
-    return Surface(o + d * h.t, n, front, m0.xyz, m0.w, m1.xyz, m1.w, m2.x, m2.y, m2.z);
+    let outer = safe_norm(cross(v1 - v0, v2 - v0));
+    let front = dot(outer, d) <= 0.0;
+    var side = 1.0;
+    if (!front) { side = -1.0; }
+    let face = outer * side;
+    let p = o + d * h.t;
+    var n = face;
+    var open = p;
+    if (tris[h.i * 3u].w > 0.0) {
+        let w = weights(v1 - v0, v2 - v0, p - v0);
+        let n0 = unpack(tris[h.i * 3u].w) * side;
+        let n1 = unpack(tris[h.i * 3u + 1u].w) * side;
+        let n2 = unpack(tris[h.i * 3u + 2u].w) * side;
+        n = safe_norm(n0 * w.x + n1 * w.y + n2 * w.z);
+        open = p - n0 * (min(dot(p - v0, n0), 0.0) * w.x)
+            - n1 * (min(dot(p - v1, n1), 0.0) * w.y)
+            - n2 * (min(dot(p - v2, n2), 0.0) * w.z);
+    }
+    n = toward(n, -d);
+    open = open + face * P.cam_d.w;
+    return Surface(p, n, face, open, front, m0.xyz, m0.w, m1.xyz, m1.w, m2.x, m2.y, m2.z);
 }
 
 fn is_glass(opacity: f32, metalness: f32) -> bool {
@@ -209,9 +279,8 @@ fn glass_body(opacity: f32) -> f32 {
     return max(opacity * 2.0 - 1.0, 0.0);
 }
 
-// 這一點照得到多少光：被擋住是 0，隔著玻璃會變暗、染色
-fn sun(o: vec3<f32>) -> vec3<f32> {
-    let d = P.light.xyz;
+// 往 d 看太陽，剩下多少光：被擋住是 0，隔著玻璃會變暗、染色
+fn clear_to(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     var light = vec3<f32>(1.0);
     var stack: array<u32, 64>;
     var sp = 1u;
@@ -242,10 +311,92 @@ fn sun(o: vec3<f32>) -> vec3<f32> {
     return light;
 }
 
-fn lit(s: Surface) -> vec3<f32> {
-    let light = P.light.xyz;
-    let facing = max(dot(s.n, light), 0.0) * 1.6;
-    return s.base * (1.0 - s.metalness) * (sun(s.p + s.n * P.cam_d.w) * facing + 0.25) + s.emissive;
+fn sun_begin(pix: u32, sample: u32, spp: u32) {
+    let keep = rng_state;
+    rng_state = pcg(pix ^ 0x4f6cdd1du);
+    sun_start.x = rnd();
+    sun_start.y = rnd();
+    rng_state = keep;
+    let dir = P.light.xyz;
+    var a = vec3<f32>(1.0, 0.0, 0.0);
+    if (abs(dir.z) < 0.9) { a = vec3<f32>(0.0, 0.0, 1.0); }
+    sun_side[0] = safe_norm(cross(a, dir));
+    sun_side[1] = cross(dir, sun_side[0]);
+    sun_sample = sample;
+    sun_rays = max(POINTS / max(spp, 1u), 1u);
+    sun_turn = 0u;
+}
+
+// 太陽圓盤上的第 index 個點（R2 數列）
+fn sun_point(index: u32, turn: u32) -> vec3<f32> {
+    let at = fract(sun_start + f32(index) * vec2<f32>(0.7548776662, 0.5698402910)
+        + f32(turn) * vec2<f32>(0.6180339887, 0.4142135624));
+    let r = sqrt(at.x) * SUN_RADIUS;
+    let phi = at.y * TAU;
+    return safe_norm(P.light.xyz + sun_side[0] * (cos(phi) * r) + sun_side[1] * (sin(phi) * r));
+}
+
+// 這一點照得到多少太陽。從相機看到的第一個表面多取幾個點，影子邊緣才乾淨
+fn sun(s: Surface, inside: bool) -> vec3<f32> {
+    if (inside || dot(s.n, P.light.xyz) <= 0.0) { return vec3<f32>(0.0); }
+    if (!first) {
+        sun_turn = sun_turn + 1u;
+        return clear_to(s.open, sun_point(sun_sample, sun_turn));
+    }
+    let start = clear_to(s.open, sun_point(sun_sample * sun_rays, 0u));
+    var sum = start;
+    var same = true;
+    for (var k = 1u; k < sun_rays; k = k + 1u) {
+        if (k == PROBE && same) { return start; }
+        let one = clear_to(s.open, sun_point(sun_sample * sun_rays + k, 0u));
+        same = same && all(one == start);
+        sum = sum + one;
+    }
+    return sum / f32(sun_rays);
+}
+
+// 太陽在表面上的亮點（GGX）
+fn highlight(n: vec3<f32>, view: vec3<f32>, rough: f32, f0: vec3<f32>) -> vec3<f32> {
+    let dir = P.light.xyz;
+    let nl = dot(n, dir);
+    let nv = dot(n, view);
+    if (nl <= 0.0 || nv <= 0.0) { return vec3<f32>(0.0); }
+    let halfway = safe_norm(view + dir);
+    let nh = min(dot(n, halfway), 1.0);
+    let a = min(rough * rough + SUN_RADIUS * 0.5, 1.0);
+    let spread = nh * nh * (a * a - 1.0) + 1.0;
+    let k = a * 0.5;
+    let mask = (nl * (1.0 - k) + k) * (nv * (1.0 - k) + k);
+    let peak = a * a / (spread * spread) / mask * 0.25 * nl * POWER;
+    let edge = pow(1.0 - clamp(dot(view, halfway), 0.0, 1.0), 5.0);
+    return (f0 + (vec3<f32>(1.0) - f0) * edge) * peak;
+}
+
+// haze 是沿路反射、散射累積的模糊，1 是完全散開：那種情況亮點只會變成雜點，不算
+fn gleam(s: Surface, inside: bool, view: vec3<f32>, haze: f32) -> vec3<f32> {
+    if (haze >= 1.0 || inside) { return vec3<f32>(0.0); }
+    let clear_f0 = vec3<f32>(0.04);
+    if (is_glass(s.opacity, s.metalness)) {
+        var rough = s.rough;
+        if (rough < 0.1) { rough = 0.0; }
+        return highlight(s.n, view, min(rough + haze, 1.0), clear_f0);
+    }
+    var f0 = clear_f0;
+    var share = 1.0 - s.coat;
+    if (s.metalness > 0.5) {
+        f0 = s.base;
+        share = 0.9;
+    }
+    var light = highlight(s.n, view, min(s.rough + haze, 1.0), f0) * share;
+    if (s.coat > 0.0) {
+        light = light + highlight(s.n, view, min(s.coat_rough + haze, 1.0), clear_f0) * s.coat;
+    }
+    return light;
+}
+
+fn lit(s: Surface, shine: vec3<f32>) -> vec3<f32> {
+    let facing = max(dot(s.n, P.light.xyz), 0.0) * POWER;
+    return s.base * (1.0 - s.metalness) * (shine * facing + 0.25) + s.emissive;
 }
 
 fn fresnel(c: f32) -> f32 {
@@ -268,10 +419,10 @@ fn gloss(metal: bool, rough: f32) -> f32 {
 
 // 表面一部分反光、一部分繼續往下走。第一層兩邊都算（倒影另外走一條）；之後隨機選一邊。
 // 回傳要不要繼續往下走，不要就是改走倒影。
-fn split(o: vec3<f32>, d: vec3<f32>, shine: f32, left: ptr<function, vec3<f32>>) -> bool {
+fn split(o: vec3<f32>, d: vec3<f32>, shine: f32, haze: f32, left: ptr<function, vec3<f32>>) -> bool {
     if (!first) { return rnd() >= shine; }
     if (side_count < SIDES) {
-        sides[side_count] = Side(o, d, *left * shine);
+        sides[side_count] = Side(o, d, *left * shine, haze);
         side_count = side_count + 1u;
         *left = *left * (1.0 - shine);
     }
@@ -287,22 +438,23 @@ fn note(n: vec3<f32>, far: f32, albedo: vec3<f32>, kind: f32) {
 
 fn bounce(s: Surface, d: vec3<f32>) -> vec3<f32> {
     let n = s.n;
-    if (s.metalness > 0.5) { return scatter(reflect(d, n), s.rough); }
+    if (s.metalness > 0.5) { return outward(scatter(reflect(d, n), s.rough), s.face); }
     var a = vec3<f32>(1.0, 0.0, 0.0);
     if (abs(n.z) < 0.9) { a = vec3<f32>(0.0, 0.0, 1.0); }
     let t1 = safe_norm(cross(a, n));
     let t2 = cross(n, t1);
-    let phi = 6.283185307179586 * rnd();
+    let phi = TAU * rnd();
     let r2 = rnd();
     let flat_dir = t1 * cos(phi) + t2 * sin(phi);
-    return safe_norm(flat_dir * sqrt(r2) + n * sqrt(1.0 - r2));
+    return outward(safe_norm(flat_dir * sqrt(r2) + n * sqrt(1.0 - r2)), s.face);
 }
 
 // 沿路收集光。first 為真時，第一個表面（含）以前的光加進 first_light，回傳之後反彈來的
-fn walk(o0: vec3<f32>, d0: vec3<f32>, left0: vec3<f32>) -> vec3<f32> {
+fn walk(o0: vec3<f32>, d0: vec3<f32>, left0: vec3<f32>, haze0: f32) -> vec3<f32> {
     var o = o0;
     var d = d0;
     var left = left0;
+    var haze = haze0;
     var sum = vec3<f32>(0.0);
     var bounces = BOUNCES;
     var passes = PASSES;
@@ -323,30 +475,40 @@ fn walk(o0: vec3<f32>, d0: vec3<f32>, left0: vec3<f32>) -> vec3<f32> {
         }
         far = far + h.t;
         let s = surface_at(h, o, d);
-        let outside = s.p + s.n * eps;
+        let outside = s.p + s.face * eps;
         let facing = -dot(d, s.n);
+        let inside = is_glass(s.opacity, s.metalness) && !s.front;
+        let shine = sun(s, inside);
+        let bright = left * shine * gleam(s, inside, -d, haze);
+        if (first) {
+            first_light = first_light + bright;
+        } else {
+            sum = sum + bright;
+        }
         if (is_glass(s.opacity, s.metalness)) {
             passes = passes - 1u;
             var eta = GLASS;
             if (s.front) { eta = 1.0 / GLASS; }
             let k = 1.0 - eta * eta * (1.0 - facing * facing);
             if (k < 0.0) { // 全反射
+                if (s.rough >= 0.1) { haze = haze + s.rough; }
                 o = outside;
-                d = reflect(d, s.n);
+                d = outward(reflect(d, s.n), s.face);
                 continue;
             }
             var rough = s.rough;
             if (rough < 0.1) { rough = 0.0; }
             if (s.front) {
-                let mirror = scatter(reflect(d, s.n), rough);
-                if (!split(outside, mirror, fresnel(facing), &left)) {
+                let mirror = outward(scatter(reflect(d, s.n), rough), s.face);
+                if (!split(outside, mirror, fresnel(facing), rough, &left)) {
+                    haze = haze + rough;
                     o = outside;
                     d = mirror;
                     continue;
                 }
                 let body = glass_body(s.opacity);
                 if (body > 0.0) {
-                    let glow = left * (lit(s) + s.base * env(s.n) * 0.55) * body;
+                    let glow = left * (lit(s, shine) + s.base * env(s.n) * 0.55) * body;
                     if (first) {
                         first_light = first_light + glow;
                     } else {
@@ -357,7 +519,8 @@ fn walk(o0: vec3<f32>, d0: vec3<f32>, left0: vec3<f32>) -> vec3<f32> {
             }
             left = left * glass_tint(s.base, s.opacity);
             let bent = safe_norm(d * eta + s.n * (eta * facing - sqrt(k)));
-            d = scatter(bent, rough);
+            d = -outward(-scatter(bent, rough), s.face);
+            haze = haze + rough;
             // 起點退一點點，緊貼在玻璃後面的東西才打得到；這一面自己由 skip 略過
             o = s.p - d * eps;
             crossed = h.i;
@@ -366,16 +529,17 @@ fn walk(o0: vec3<f32>, d0: vec3<f32>, left0: vec3<f32>) -> vec3<f32> {
             continue;
         }
         if (s.coat > 0.0) {
-            let mirror = scatter(reflect(d, s.n), s.coat_rough);
-            if (!split(outside, mirror, s.coat * fresnel(facing), &left)) {
+            let mirror = outward(scatter(reflect(d, s.n), s.coat_rough), s.face);
+            if (!split(outside, mirror, s.coat * fresnel(facing), haze + s.coat_rough, &left)) {
                 if (bounces == 0u) { return sum; }
                 bounces = bounces - 1u;
+                haze = haze + s.coat_rough;
                 o = outside;
                 d = mirror;
                 continue;
             }
         }
-        let direct = left * lit(s);
+        let direct = left * lit(s, shine);
         let is_metal = s.metalness > 0.5;
         var albedo = s.base * (1.0 - s.metalness);
         var weight = 0.55;
@@ -392,8 +556,12 @@ fn walk(o0: vec3<f32>, d0: vec3<f32>, left0: vec3<f32>) -> vec3<f32> {
         if (bounces == 0u) { return sum; }
         bounces = bounces - 1u;
         let next = bounce(s, d);
-        if (dot(next, s.n) <= 0.0) { return sum; }
         left = left * albedo * weight;
+        if (is_metal) {
+            haze = haze + s.rough;
+        } else {
+            haze = 1.0;
+        }
         o = outside;
         d = next;
     }
@@ -408,11 +576,11 @@ fn trace(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     first_depth = 0.0;
     side_count = 0u;
     first = true;
-    let col = walk(o, d, vec3<f32>(1.0));
+    let col = walk(o, d, vec3<f32>(1.0), 0.0);
     first = false;
     for (var i = 0u; i < side_count; i = i + 1u) {
         let s = sides[i];
-        first_light = first_light + walk(s.o, s.d, s.weight);
+        first_light = first_light + walk(s.o, s.d, s.weight, s.haze);
     }
     return col;
 }
@@ -432,6 +600,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     for (var s = 0u; s < P.dims.w; s = s + 1u) {
         let si = P.dims.z + s;
         rng_state = pcg(pix ^ pcg(si * 2654435769u + 2246822507u));
+        sun_begin(pix, si, spp);
         var jx = 0.0;
         var jy = 0.0;
         if (spp > 1u) {

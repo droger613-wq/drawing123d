@@ -5,6 +5,7 @@
 use crate::denoise::{Layers, Pixel};
 use crate::light_path::{Seen, Walker};
 use crate::raster::Scene;
+use crate::sunlight::Sun;
 
 pub(crate) type P3 = [f64; 3];
 pub(crate) fn dot(a: P3, b: P3) -> f64 { a[0]*b[0]+a[1]*b[1]+a[2]*b[2] }
@@ -16,7 +17,6 @@ pub(crate) fn norm(v: P3) -> P3 { let l = dot(v,v).sqrt(); if l < 1e-12 { [0.0;3
 
 pub(crate) struct Rng(u64);
 impl Rng {
-    #[cfg(test)]
     pub(crate) fn new(seed: u64) -> Self { Self(seed) }
     pub(crate) fn next(&mut self) -> f64 {
         self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17;
@@ -192,7 +192,8 @@ impl<'a> Shot<'a> {
         let sx = center[0] + (px as f64+0.5+jx - self.w as f64/2.0)/scale;
         let sy = center[1] + (self.h as f64/2.0 - (py as f64+0.5+jy))/scale;
         let origin = add(add(mul(*r,sx),mul(*u,sy)),mul(*f,-(dmax+1000.0)));
-        Walker { scene: self.scene, root: &self.root, light: *light, rng }.look(origin,*f)
+        let sun = Sun::new(*light, (py*self.w+px) as u64, s, self.spp);
+        Walker { scene: self.scene, root: &self.root, sun, rng }.look(origin,*f)
     }
 }
 
