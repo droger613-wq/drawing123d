@@ -1,4 +1,4 @@
-//! 檢查匯出的解說：打開就從第一步開始，人物開門、點亮起來的零件、換場景推桌子、選選項結束，再由遊戲打開一次。
+//! 檢查匯出的解說：打開就從第一步開始，人物開門、點亮起來的零件、換場景推桌子、選選項結束，再由遊戲打開一次，最後讓人物做自己的動作。
 //! 模型與步驟由 `guide.py` 產生。
 
 use bevy::input::keyboard::{Key, KeyboardInput};
@@ -7,7 +7,9 @@ use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::ui::UiGlobalTransform;
-use drawing123d::{Guide, ModelReady, Part, Scenes};
+
+use drawing123d::{Figures, Guide, ModelReady, Part, Scenes};
+use std::collections::BTreeMap;
 
 /// 等這麼多秒還沒變成要的樣子就是不對；軟體算圖比較慢。
 const LIMIT: f32 = 40.0;
@@ -27,8 +29,8 @@ struct Script {
     /// 正在按的位置與按了幾幀。
     hand: Option<(Vec2, u32)>,
     failed: u32,
-    /// 解說一開始骨頭的樣子。
-    bent: Vec<Quat>,
+    /// 站好時骨頭的樣子。
+    bent: BTreeMap<String, Quat>,
 }
 
 type Words<'w, 's> =
@@ -40,11 +42,11 @@ fn act(
     mut window: Single<&mut Window>,
     (mut buttons, mut keys): (ResMut<ButtonInput<MouseButton>>, MessageWriter<KeyboardInput>),
     screen: Single<Entity, With<Window>>,
-    (scenes, mut guide): (Res<Scenes>, ResMut<Guide>),
+    (scenes, mut guide, mut figures): (Res<Scenes>, ResMut<Guide>, ResMut<Figures>),
     view: Single<(&Camera, &GlobalTransform)>,
     parts: Query<(&Part, &GlobalTransform)>,
     skins: Query<&SkinnedMesh>,
-    joints: Query<&GlobalTransform>,
+    joints: Query<(&Name, &GlobalTransform)>,
     texts: Words,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
@@ -70,8 +72,11 @@ fn act(
     let near = |id: &str, want: Vec3| place(id).is_some_and(|at| at.distance(want) < 2e-3);
     let word = |want: &str| texts.iter().find(|(t, _, _, shown)| t.0 == want && shown.get());
     let on = |want: &str| word(want).map(|(_, _, at, _)| at.translation / window.scale_factor());
-    let bent: Vec<Quat> = skins.iter().flat_map(|s| &s.joints).filter_map(|j| Some(joints.get(*j).ok()?.rotation())).collect();
+    let turn = |joint: &Entity| joints.get(*joint).ok().map(|(name, at)| (name.to_string(), at.rotation()));
+    let bent: BTreeMap<String, Quat> = skins.iter().flat_map(|s| &s.joints).filter_map(turn).collect();
     let seen_from = |pos: Vec3| eye.translation().distance(pos) < 0.02;
+    let same = |(name, at): (&String, &Quat)| script.bent.get(name).is_some_and(|was| was.angle_between(*at) < 0.02);
+    let still = bent.len() == script.bent.len() && bent.iter().all(same);
     let start = Vec3::new(-0.2, 0.9, 0.45);
     let done = match script.step {
         0 => {
@@ -88,7 +93,10 @@ fn act(
         3 => !guide.active() && !scenes.busy() && near(TABLE, Vec3::ZERO) && on("看解說").is_some() && on("推桌子").is_none(),
         4 => guide.active() && !scenes.busy() && scenes.now().name != "二樓" && near(DOOR, start) && on("請看門").is_some(),
         5 => on("See the door").is_some() && on("Close guide").is_some(),
-        6 => !guide.active() && !scenes.busy() && on("一樓").is_some() && on("Guide").is_some(),
+        6 => !guide.active() && !scenes.busy() && on("一樓").is_some() && on("Guide").is_some() && still,
+        // 動作一直重複；停下來就站好；做一次會自己停
+        7 => figures.playing(ARM).is_some() && !still,
+        8 | 9 => figures.playing(ARM).is_none() && still,
         _ => {
             info!("檢查通過");
             exit.write(AppExit::Success);
@@ -135,6 +143,9 @@ fn act(
         3 => guide.open(),
         4 => script.hand = on("English").map(|at| (at, 0)),
         5 => script.hand = on("Close guide").map(|at| (at, 0)),
+        6 => assert!(figures.play(ARM, "mo_1") && !figures.play(ARM, "沒有這一段")),
+        7 => figures.stop(ARM),
+        8 => assert!(figures.once(ARM, "mo_1")),
         _ => {}
     }
     script.step += 1;

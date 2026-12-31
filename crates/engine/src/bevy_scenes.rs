@@ -92,6 +92,13 @@ impl Joined {
         }));
         Some(list)
     }
+
+    /// 人物自己的動作；全部場景的演出都加完才加。回傳人物清單。
+    fn motions(&mut self, at: usize, scene: &HtmlScene) -> Option<Value> {
+        let (motions, list) = scene.acts.as_ref()?.motions(&scene.nodes);
+        self.animate(self.starts[at], &motions);
+        Some(list)
+    }
 }
 
 pub(crate) fn bevy_scenes<K: GeometryKernel + ?Sized>(
@@ -111,6 +118,7 @@ pub(crate) fn bevy_scenes<K: GeometryKernel + ?Sized>(
     let own = |(i, s): (usize, &HtmlScene)| (0..s.meshes.len() + s.faces.len()).map(|mesh| boxes[shared.at(i, mesh)]).collect();
     let own: Vec<Vec<Option<Bounds>>> = scenes.list.iter().enumerate().map(own).collect();
     let acts: Vec<Option<Value>> = scenes.list.iter().enumerate().map(|(i, s)| joined.act(i, s, &own[i])).collect();
+    let figures: Vec<Option<Value>> = scenes.list.iter().enumerate().map(|(i, s)| joined.motions(i, s)).collect();
     let items = shapes.items(&shared.meshes, &shared.faces);
     let glb = write_glb_figures(&items, &joined.nodes, &joined.animations, &joined.skins, &joined.starts, None)?;
     let list: Vec<BevyScene<'_>> = (scenes.list.iter().enumerate())
@@ -122,6 +130,7 @@ pub(crate) fn bevy_scenes<K: GeometryKernel + ?Sized>(
             entries: s.entries.iter().map(|e| landing(e, &s.nodes, &own[i])).collect(),
             play: s.play.as_ref(),
             acts: acts[i].as_ref(),
+            figures: figures[i].as_ref(),
         })
         .collect();
     bevy_project(&BevyInput {

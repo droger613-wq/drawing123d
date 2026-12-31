@@ -4,7 +4,7 @@ use geom::interact::Places;
 use geom::{Geom, PrimKind, Transform};
 
 fn all(sequence: Option<&'static str>) -> ScenesChoice<'static> {
-    let content = Interactive { nodes: true, logic: true, physics: true, camera: true, guide: false };
+    let content = Interactive { nodes: true, logic: true, physics: true, camera: true, guide: false, motions: false };
     ScenesChoice { clips: true, sequence, content, unnamed: "Scene 1" }
 }
 

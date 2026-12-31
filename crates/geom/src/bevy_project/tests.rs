@@ -33,7 +33,8 @@ fn unpack_play(
     let camera = json!({ "start": null, "lockTurn": true, "lockZoom": false });
     let reel = json!({ "anim": "#act0", "again": [1, 2] });
     let acts = json!([{ "step": 1, "from": [[null, false]], "cue": 0.5, "reels": [reel, reel] }]);
-    let scene = |id, clips, camera, play| BevyScene { id, name: "", clips, camera, entries: vec![json!({ "id": "e" })], play, acts: guide.map(|_| &acts) };
+    let figures = json!([{ "id": "g_1", "name": "人", "motions": [{ "id": "mo_1", "name": "走" }, { "id": "mo_2", "name": "跳" }] }]);
+    let scene = |id, clips, camera, play| BevyScene { id, name: "", clips, camera, entries: vec![json!({ "id": "e" })], play, acts: guide.map(|_| &acts), figures: Some(&figures) };
     let scenes = [scene("one", &clips, Some(&camera), play), scene("two", &clips, None, None)];
     let input = BevyInput { glb, title, lang, part, scenes: &scenes, start: 0, guide, source: "{}" };
     let zip = bevy_project(&input).unwrap();
@@ -58,7 +59,9 @@ fn a_project_runs_and_an_update_leaves_own_code_alone() {
     assert_eq!(one["clips"], json!([{ "id": "c1", "name": "開門", "repeat": true, "file": 0 }]));
     assert_eq!((&two["clips"][0]["file"], &two["entries"][0]["id"]), (&json!(1), &json!("e")));
     assert_eq!((&one["camera"]["lockTurn"], &two["camera"]), (&json!(true), &json!({})));
-    assert_eq!((&scene["animations"], &one["acts"]), (&json!(2), &json!({ "start": 2, "end": 2 })));
+    assert_eq!((&scene["animations"], &one["acts"]), (&json!(6), &json!({ "start": 2, "end": 2 })));
+    // 人物的動作接在最後
+    assert_eq!(two["figures"][0]["motions"][1], json!({ "id": "mo_2", "name": "跳", "file": 5 }));
     // lib.rs 用到的檔案都在
     let lib = text(&all, "drawing123d/src/lib.rs");
     let own: Vec<&str> = lib.lines().zip(lib.lines().skip(1)).filter(|(before, _)| !before.starts_with("#[")).map(|l| l.1).collect();
@@ -147,7 +150,8 @@ fn a_guide_comes_without_the_code_of_the_program() {
     let act = |scene: usize, reel: usize| &guide["acts"][scene][0]["reels"][reel];
     assert_eq!((act(0, 1), act(1, 0)), (&json!({ "file": 3, "again": [1, 2] }), &json!({ "file": 4, "again": [1, 2] })));
     let scene: Value = serde_json::from_str(text(&files, "drawing123d/src/scene.json")).unwrap();
-    assert_eq!((&scene["animations"], &scene["scenes"][1]["acts"]), (&json!(6), &json!({ "start": 4, "end": 6 })));
+    assert_eq!((&scene["animations"], &scene["scenes"][1]["acts"]), (&json!(10), &json!({ "start": 4, "end": 6 })));
+    assert_eq!(scene["scenes"][0]["figures"][0]["motions"][0]["file"], 6);
 }
 
 /// 去掉註解後還有沒有中文；`geom` 的訊息是編輯時用的，執行時不會出現。

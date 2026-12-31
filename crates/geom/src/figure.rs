@@ -10,6 +10,7 @@ mod deform;
 mod frame;
 mod gait;
 mod limb;
+mod motions;
 mod pack;
 mod preset;
 mod reel;

@@ -6,7 +6,7 @@ use geom::guide::Guide;
 use geom::interact::{CameraAbout, CameraPath, CameraShot};
 use geom::{Geom, PrimKind, Transform};
 
-const ONLY: Interactive = Interactive { nodes: false, logic: false, physics: false, camera: false, guide: true };
+const ONLY: Interactive = Interactive { nodes: false, logic: false, physics: false, camera: false, guide: true, motions: false };
 
 fn step(id: &str, scene: &str) -> GuideStep {
     GuideStep { id: id.into(), scene: scene.into(), ..Default::default() }

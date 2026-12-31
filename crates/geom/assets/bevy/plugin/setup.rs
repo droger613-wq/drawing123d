@@ -21,8 +21,25 @@ pub(crate) struct SceneSetup {
     pub(crate) entries: Vec<EntrySetup>,
     /// 解說裡人物的演出，在 `scene.glb` 裡是哪幾段。
     pub(crate) acts: Range<usize>,
+    pub(crate) figures: Vec<FigureSetup>,
     /// 有積木；動畫由積木決定什麼時候播。
     pub(crate) logic: bool,
+}
+
+/// 一個人物。
+#[derive(Deserialize)]
+pub(crate) struct FigureSetup {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) motions: Vec<MotionSetup>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct MotionSetup {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    /// `scene.glb` 裡的第幾段。
+    pub(crate) file: usize,
 }
 
 /// 換場景時的入口。

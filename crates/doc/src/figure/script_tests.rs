@@ -7,7 +7,7 @@ use geom::guide::{Guide, GuideStep};
 use geom::interact::Entry;
 use geom::{PrimKind, Transform};
 
-const GUIDE: Interactive = Interactive { nodes: false, logic: false, physics: false, camera: false, guide: true };
+const GUIDE: Interactive = Interactive { nodes: false, logic: false, physics: false, camera: false, guide: true, motions: false };
 
 /// 兩個一樣的方塊，一個是人的身體；解說讓人走到門口。
 fn room() -> (Doc, String) {
@@ -60,4 +60,24 @@ fn other_exports_stay_the_same() {
     doc.guide.steps[0].acts.clear();
     let idle = doc.scene_export_plan(&[], &|_, _| true, &BakeOpts::default(), GUIDE).unwrap();
     assert!(idle.acts.is_none() && idle.nodes.len() == plain.nodes.len(), "沒有人做事就不放骨架");
+}
+
+#[test]
+fn a_game_gets_every_figure_that_can_move() {
+    let (mut doc, figure) = room();
+    doc.guide = Guide::default();
+    let content = Interactive { motions: true, ..Default::default() };
+    let plan = |doc: &Doc| doc.scene_export_plan(&[], &|_, _| true, &BakeOpts::default(), content).unwrap();
+    assert!(!doc.has_motions() && plan(&doc).acts.is_none(), "沒有動作就不帶骨頭");
+
+    let mut rig = doc.figures()[0].rig.clone();
+    let track = geom::figure::Track { bone: 0, channel: geom::figure::Channel::Move, step: false, times: vec![0.0], values: vec![0.0; 3] };
+    rig.motions.push(geom::figure::Motion::new("mo_1".into(), "走路".into(), 1.0, &[track]));
+    doc.set_rig(rig).unwrap();
+    let plan = plan(&doc);
+    let script = plan.acts.unwrap();
+    assert_eq!((script.cast.len(), script.skins.len(), script.cast[0].acts), (1, 1, false));
+    let (animations, list) = script.motions(&plan.nodes);
+    assert_eq!((animations.len(), &list[0]["id"], &list[0]["motions"][0]["name"]), (1, &figure.into(), &"走路".into()));
+    assert!(script.bake(&plan.nodes, &[]).0.is_empty(), "解說沒有安排");
 }

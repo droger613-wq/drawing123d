@@ -59,6 +59,8 @@ pub(crate) struct AnimExportDialog {
     pub camera: Option<bool>,
     /// 是否放進解說步驟；沒有步驟或不是匯出 HTML 時為 `None`。
     pub guide: Option<bool>,
+    /// 人物的骨架與動作，Bevy 專案才有。
+    pub motions: Option<bool>,
     /// 用到物理的積木要帶著物理。
     pub physics_needed: bool,
     /// 是否放進全部場景；只有一個場景，或匯出 GLB 時為 `None`。
@@ -96,6 +98,7 @@ impl<'a> AnimCtrlCtx<'a> {
             physics: None,
             camera: None,
             guide: None,
+            motions: None,
             physics_needed: false,
             // 從動畫、鏡頭等面板匯出的是眼前這個場景的東西
             scenes: several.then_some(matches!(focus, ExportFocus::All | ExportFocus::Logic | ExportFocus::Guide | ExportFocus::Bevy)),

@@ -288,6 +288,8 @@ parts library, hole specs and custom materials are shared.
   `{"op":"set_props","id":"$box","props":[{"name":"weight","value":12.5}]}`. It replaces
   the whole list (empty clears it); `info` lists them as `props`. Code in an exported
   Bevy project reads them from `Part`: `get("weight")` or `number("weight")`.
+- A Bevy project also carries every character's motions (`--include figures` for only
+  those); its code plays them with `Figures`: `play("Worker", "Walk")`, `once`, `stop`.
 - `guide_set` replaces the guide: ordered `steps` that explain the model across
   scenes. Each step may have `scene` (id or name; default current), `view`
   (`pos`, `target`, `fov`, `flat`, `roll`, `path`) or `shot` (a saved camera of

@@ -43,6 +43,8 @@ pub struct BevyScene<'a> {
     pub play: Option<&'a PlayData>,
     /// 解說裡人物的演法，由 `Script::bake` 產生；動畫照場景的順序接在全部的 `clips` 後面。
     pub acts: Option<&'a Value>,
+    /// 人物與動作，由 `Script::motions` 產生；動畫接在全部的 `acts` 後面。
+    pub figures: Option<&'a Value>,
 }
 
 pub struct BevyInput<'a> {
@@ -67,12 +69,13 @@ macro_rules! asset {
 }
 
 /// 每次都換掉的程式。
-const PLUGIN: [(&str, &str); 6] = [
+const PLUGIN: [(&str, &str); 7] = [
     ("drawing123d/src/lib.rs", asset!("plugin/lib.rs")),
     ("drawing123d/src/setup.rs", asset!("plugin/setup.rs")),
     ("drawing123d/src/parts.rs", asset!("plugin/parts.rs")),
     ("drawing123d/src/scenes.rs", asset!("plugin/scenes.rs")),
     ("drawing123d/src/clips.rs", asset!("plugin/clips.rs")),
+    ("drawing123d/src/figures.rs", asset!("plugin/figures.rs")),
     ("drawing123d/src/camera.rs", asset!("plugin/camera.rs")),
 ];
 
@@ -106,11 +109,12 @@ const PLAY: [(&str, &str); 5] = [
 ];
 
 pub fn bevy_project(input: &BevyInput) -> Result<Vec<u8>, String> {
+    let (scenes, animations) = scenes(input.scenes);
     let scene = json!({
         "generator": concat!("Drawing123D ", env!("CARGO_PKG_VERSION")),
         "start": input.start,
-        "scenes": scenes(input.scenes),
-        "animations": guide::act_files(input.scenes).last().map_or(0, |files| files.end),
+        "scenes": scenes,
+        "animations": animations,
     });
     let own_words = |text: &str| in_lang(text, input.lang);
     let code = |(name, text): &(&str, &str)| text_file(name, &own_words(text));
@@ -205,9 +209,11 @@ fn package_name(title: &str) -> String {
     format!("{before}{name}{after}")
 }
 
-/// 沒有東西會動的段落不在 GLB 裡，所以也不列；`file` 是在 GLB 裡的第幾段。
-fn scenes(list: &[BevyScene]) -> Vec<Value> {
+/// 沒有東西會動的段落不在 GLB 裡，所以也不列；`file` 是在 GLB 裡的第幾段。後一個值是一共幾段。
+fn scenes(list: &[BevyScene]) -> (Vec<Value>, usize) {
     let mut file = 0..;
+    let shows = guide::act_files(list);
+    let mut motion = shows.last().map_or(0, |files| files.end);
     let one = |(s, acts): (&BevyScene, Range<usize>)| {
         let clips = s.clips.iter().filter(|a| !a.channels.is_empty()).zip(&mut file);
         json!({
@@ -217,10 +223,23 @@ fn scenes(list: &[BevyScene]) -> Vec<Value> {
             "camera": s.camera.cloned().unwrap_or(json!({})),
             "entries": s.entries,
             "acts": acts,
+            "figures": figures(s, &mut motion),
             "logic": s.play.is_some_and(|p| p.logic.is_some()),
         })
     };
-    list.iter().zip(guide::act_files(list)).map(one).collect()
+    let out = list.iter().zip(shows).map(one).collect();
+    (out, motion)
+}
+
+/// 每一段動作補上在 GLB 裡的第幾段，從 `next` 開始。
+fn figures(scene: &BevyScene, next: &mut usize) -> Value {
+    let mut out = scene.figures.cloned().unwrap_or_else(|| json!([]));
+    let list = out.as_array_mut().into_iter().flatten();
+    for motion in list.filter_map(|f| f["motions"].as_array_mut()).flatten() {
+        motion["file"] = json!(*next);
+        *next += 1;
+    }
+    out
 }
 
 fn clip(a: &GlbAnimation, file: usize) -> Value {
