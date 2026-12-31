@@ -1,7 +1,7 @@
 //! GPU 擬真算繪（原型 G0）：把 automation 的 CPU 路徑追蹤搬到 wgpu compute shader。
 //!
 //! - 場景由 automation 攤平（[`automation::pathtrace_prep`]，CPU 建 BVH），這裡只上傳與執行。
-//! - 每次送出一批樣本就等 GPU 做完，單批控制在約 200 萬條相機射線，避免 Windows
+//! - 每次送出一批樣本就等 GPU 做完，單批控制在約 100 萬條相機射線，避免 Windows
 //!   顯示卡逾時重置（TDR，預設 2 秒）。
 //! - 降噪與色調映射在 CPU 端做，與 CPU 版共用同一個函式。
 //! - 啟動時 [`install`] 掛進 automation；第一次算圖才建立裝置。失敗時 automation 的
@@ -16,8 +16,8 @@ use automation::render_engine::{GpuTracer, Quality};
 use std::sync::{Mutex, OnceLock};
 use wgpu::util::DeviceExt;
 
-/// 每批最多幾條相機射線（像素 × 樣本）。
-const RAYS_PER_BATCH: u64 = 2_000_000;
+/// 每批最多幾條相機射線（像素 × 樣本）。影子邊緣每條要多查幾次，所以不能太多。
+const RAYS_PER_BATCH: u64 = 1_000_000;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -200,7 +200,7 @@ fn render_sums(ctx: &Ctx, prep: &TracePrep, quality: Quality) -> Result<Vec<Vec<
     let params_buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("d123_pt_params"),
         size: std::mem::size_of::<Params>() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     });
     let ro = wgpu::BufferUsages::STORAGE;
@@ -256,7 +256,7 @@ fn render_sums(ctx: &Ctx, prep: &TracePrep, quality: Quality) -> Result<Vec<Vec<
     if let Some(e) = pollster::block_on(scope.pop()) {
         return Err(format!("GPU 算繪失敗：{e}"));
     }
-    sums[..used]
+    let out = sums[..used]
         .iter()
         .map(|sum| {
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("d123_pt_copy") });
@@ -264,7 +264,31 @@ fn render_sums(ctx: &Ctx, prep: &TracePrep, quality: Quality) -> Result<Vec<Vec<
             queue.submit([enc.finish()]);
             read_back(device, &readback)
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    let last = spp - (spp - 1) % per_batch - 1;
+    check_alive(ctx, &params_buf, &params_for(prep, quality, last, spp - last))?;
+    Ok(out)
+}
+
+/// 顯示卡還活著嗎：把最後送上去的參數讀回來比。Windows 的顯示卡中途失效（逾時、驅動程式
+/// 重啟）時 wgpu 會當成做完了，讀回來全是 0，不檢查就會變成一張黑圖。
+fn check_alive(ctx: &Ctx, sent: &wgpu::Buffer, expect: &Params) -> Result<(), String> {
+    let size = std::mem::size_of::<Params>() as u64;
+    let back = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("d123_pt_alive"),
+        size,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    enc.copy_buffer_to_buffer(sent, 0, &back, 0, size);
+    ctx.queue.submit([enc.finish()]);
+    let got = read_back(&ctx.device, &back)?;
+    if bytemuck::cast_slice::<_, u8>(&got) == bytemuck::bytes_of(expect) {
+        Ok(())
+    } else {
+        Err(format!("GPU 中途失效（{}）", ctx.name))
+    }
 }
 
 fn params_for(p: &TracePrep, quality: Quality, start: u32, count: u32) -> Params {

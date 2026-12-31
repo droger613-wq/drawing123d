@@ -4,7 +4,7 @@ use crate::args::SnapshotArgs;
 use crate::render_engine::{EngineChoice, Quality, RealEngine, engine_arg, render_real_api};
 use crate::raster::{render, Scene, TriMat};
 use crate::views::view;
-use crate::{project, Api, ApiError, Code};
+use crate::{project, smooth, Api, ApiError, Code};
 use geom::sketch::sample_entity;
 use kernel_api::GeometryKernel;
 use serde_json::{json, Value};
@@ -155,16 +155,31 @@ pub(crate) fn push_solid(scene: &mut Scene, m: &DisplayMesh, f: &FlatSolid<'_>, 
         let i = i as usize * 3;
         xform(&world, [m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64])
     };
+    let turn = f.world.inverse().transpose();
     for t in m.indices.chunks_exact(3) {
         // 鏡射過的物件三角形繞向會反，玻璃要靠繞向分裡外
         let (b, c) = if f.world.determinant() < 0.0 { (t[2], t[1]) } else { (t[1], t[2]) };
-        scene.triangles.push(([pos(t[0]), pos(b), pos(c)], color, mat));
+        let v = [t[0], b, c].map(pos);
+        // 只有渲染模式用得到
+        let normals = if scene.render { given(&turn, m, [t[0], b, c]) } else { None };
+        let normals = normals.and_then(|n| smooth::normals(&v, n));
+        scene.triangles.push((v, color, TriMat { normals, ..mat }));
     }
     if scene.render { return; }
     for seg in m.edges.chunks_exact(6) {
         let p = |k: usize| xform(&world, [seg[k] as f64, seg[k + 1] as f64, seg[k + 2] as f64]);
         scene.lines.push(([p(0), p(3)], EDGE_COLOR));
     }
+}
+
+/// 三個頂點的法線轉到世界座標；`turn` 是位置矩陣的反轉置，鏡射後仍然朝外。
+fn given(turn: &glam::DMat4, m: &DisplayMesh, corners: [u32; 3]) -> Option<[[f64; 3]; 3]> {
+    let mut out = [[0.0; 3]; 3];
+    for (n, i) in out.iter_mut().zip(corners) {
+        let from = m.normals.get(i as usize * 3..i as usize * 3 + 3)?;
+        *n = turn.transform_vector3(glam::DVec3::from_array(std::array::from_fn(|k| f64::from(from[k])))).to_array();
+    }
+    Some(out)
 }
 
 /// 材質數值（渲染模式用）：自訂材質優先，否則 preset，否則預設。
@@ -179,6 +194,7 @@ fn tri_mat(f: &FlatSolid<'_>, doc: &Doc) -> TriMat {
             opacity,
             clearcoat: c.clearcoat,
             coat_roughness: c.clearcoat_roughness,
+            normals: None,
         };
     }
     let Some(m) = f.mat else { return TriMat::default() };

@@ -175,3 +175,30 @@ fn 影像差異統計() {
     assert!((bad - 0.5).abs() < 1e-9);
     assert_eq!(image_diff(&a, &a, 0), (0.0, 0.0));
 }
+
+/// 著色器的 `unpack` 用同一套公式。
+#[test]
+fn 法線壓縮後差不到一點點() {
+    let unpack = |v: f32| -> [f32; 3] {
+        let i = v as u32 - 1;
+        let at = |k: u32| k as f32 / (GRID - 1.0) * 2.0 - 1.0;
+        let (x, y) = (at(i % GRID as u32), at(i / GRID as u32));
+        let z = 1.0 - x.abs() - y.abs();
+        let t = (-z).max(0.0);
+        let n = [x - t.copysign(x), y - t.copysign(y), z];
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        n.map(|c| c / len)
+    };
+    for i in 0..2000 {
+        let z = 1.0 - 2.0 * (i as f32 + 0.5) / 2000.0;
+        let (r, a) = ((1.0 - z * z).sqrt(), i as f32 * 2.399_963);
+        let n = [r * a.cos(), r * a.sin(), z];
+        let v = pack(n);
+        assert!(v >= 1.0 && v < 16_777_216.0 && v.fract() == 0.0);
+        let back = unpack(v);
+        assert!((0..3).all(|k| (back[k] - n[k]).abs() < 1.5e-3), "{n:?} {back:?}");
+    }
+    for axis in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]] {
+        assert_eq!(unpack(pack(axis)).map(|c| c.round()), axis);
+    }
+}

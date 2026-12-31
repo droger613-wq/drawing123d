@@ -1,4 +1,4 @@
-//! 一條相機射線在場景裡怎麼走：漫反射、金屬、玻璃（折射與反射）、亮光漆。
+//! 一條相機射線在場景裡怎麼走：漫反射、金屬、玻璃（折射與反射）、亮光漆、太陽的亮點。
 //! GPU 版（pathtrace-gpu 的 `pathtrace.wgsl`）是同一套規則，改這裡要一起改。
 //!
 //! 從相機看過去的第一個表面分開記（[`Seen`]），給降噪認邊緣用；隔著透明玻璃時記的是
@@ -7,6 +7,8 @@
 use crate::denoise::{FROST, gloss};
 use crate::pathtrace::{Node, P3, Rng, add, cross, dot, env, hit_tri, intersect, mul, norm, ray_box, srgb, sub};
 use crate::raster::{Scene, TriMat};
+use crate::smooth::{curve, outward, toward};
+use crate::sunlight::{POWER, PROBE, Sun, highlight};
 
 /// 漫反射、金屬反射最多彈幾次。
 const BOUNCES: usize = 3;
@@ -81,12 +83,17 @@ struct Side {
     from: P3,
     to: P3,
     weight: P3,
+    haze: f64,
 }
 
 struct Hit {
     at: P3,
-    /// 朝向射線來的那一側。
+    /// 圓滑過的方向，朝向射線來的那一側；照光、反射、折射用。
     n: P3,
+    /// 小平面真正的方向；分裡外、移開起點用。
+    face: P3,
+    /// 影子從這裡開始算。
+    open: P3,
     depth: f64,
     /// 從外面打到（不是從玻璃裡面出去）。
     front: bool,
@@ -97,8 +104,34 @@ struct Hit {
 pub(crate) struct Walker<'a> {
     pub scene: &'a Scene,
     pub root: &'a Node,
-    pub light: P3,
+    pub sun: Sun,
     pub rng: Rng,
+}
+
+impl Hit {
+    fn outside(&self) -> P3 {
+        add(self.at, mul(self.face, EPS))
+    }
+
+    fn inside(&self) -> bool {
+        self.surface.glass && !self.front
+    }
+
+    /// 太陽在這個表面上的亮點。`haze` 是沿路反射、散射累積的模糊，1 是完全散開：
+    /// 那種情況亮點只會變成雜點，不算。
+    fn gleam(&self, view: P3, sun: P3, haze: f64) -> P3 {
+        let s = &self.surface;
+        if haze >= 1.0 || self.inside() {
+            return [0.0; 3];
+        }
+        let lobe = |rough: f64, f0: P3| highlight(self.n, view, sun, (rough + haze).min(1.0), f0);
+        if s.glass {
+            return lobe(if s.rough < 0.1 { 0.0 } else { s.rough }, [0.04; 3]);
+        }
+        let (f0, share) = if s.metal() { (s.base, 0.9) } else { ([0.04; 3], 1.0 - s.coat) };
+        let under = mul(lobe(s.rough, f0), share);
+        if s.coat > 0.0 { add(under, mul(lobe(s.coat_rough, [0.04; 3]), s.coat)) } else { under }
+    }
 }
 
 fn scale(a: P3, b: P3) -> P3 {
@@ -127,16 +160,18 @@ impl Walker<'_> {
     pub(crate) fn look(&mut self, from: P3, to: P3) -> Seen {
         let mut seen = Seen::default();
         let mut sides = Vec::new();
-        seen.indirect = self.walk(from, to, [1.0; 3], Some((&mut seen, &mut sides)));
+        let start = Side { from, to, weight: [1.0; 3], haze: 0.0 };
+        seen.indirect = self.walk(start, Some((&mut seen, &mut sides)));
         for s in sides {
-            let more = self.walk(s.from, s.to, s.weight, None);
+            let more = self.walk(s, None);
             seen.direct = add(seen.direct, more);
         }
         seen
     }
 
     /// 沿路收集光。`first` 有值時，第一個表面（含）以前的光記在裡面，回傳之後反彈來的。
-    fn walk(&mut self, mut o: P3, mut d: P3, mut left: P3, mut first: Option<(&mut Seen, &mut Vec<Side>)>) -> P3 {
+    fn walk(&mut self, start: Side, mut first: Option<(&mut Seen, &mut Vec<Side>)>) -> P3 {
+        let Side { from: mut o, to: mut d, weight: mut left, mut haze } = start;
         let mut sum = [0.0; 3];
         let (mut bounces, mut passes, mut far) = (BOUNCES, PASSES, 0.0);
         let mut crossed = None;
@@ -150,33 +185,42 @@ impl Walker<'_> {
             };
             far += hit.depth;
             crossed = None;
+            let sun = self.sun(&hit, first.is_some());
+            let gleam = scale(scale(left, sun), hit.gleam(mul(d, -1.0), self.sun.dir, haze));
+            let to = first.as_mut().map_or(&mut sum, |(seen, _)| &mut seen.direct);
+            *to = add(*to, gleam);
             if hit.surface.glass {
                 passes -= 1;
-                let (glow, next, inside) = self.through(&hit, d, &mut left, &mut first);
+                let (glow, next, inside) = self.through(&hit, d, sun, &mut left, &mut first);
                 crossed = inside.then_some(hit.tri);
                 let to = first.as_mut().map_or(&mut sum, |(seen, _)| &mut seen.direct);
                 *to = add(*to, glow);
                 // 磨砂玻璃本身就是要降噪的表面，後面的東西本來就是糊的
-                if hit.surface.rough >= 0.1 && let Some((seen, _)) = first.take_if(|_| hit.front) {
-                    note(seen, hit.n, far, left, FROST);
+                if hit.surface.rough >= 0.1 {
+                    haze += hit.surface.rough;
+                    if let Some((seen, _)) = first.take_if(|_| hit.front) {
+                        note(seen, hit.n, far, left, FROST);
+                    }
                 }
                 (o, d) = next;
                 continue;
             }
             if hit.surface.coat > 0.0 {
                 let shine = hit.surface.coat * fresnel(-dot(d, hit.n));
-                let mirror = self.scatter(reflect(d, hit.n), hit.surface.coat_rough);
-                let from = add(hit.at, mul(hit.n, EPS));
-                if !self.split(&mut first, &mut left, Side { from, to: mirror, weight: [shine; 3] }, shine) {
+                let mirror = outward(self.scatter(reflect(d, hit.n), hit.surface.coat_rough), hit.face);
+                let from = hit.outside();
+                let side = Side { from, to: mirror, weight: [shine; 3], haze: haze + hit.surface.coat_rough };
+                if !self.split(&mut first, &mut left, side, shine) {
                     if bounces == 0 {
                         return sum;
                     }
                     bounces -= 1;
+                    haze += hit.surface.coat_rough;
                     (o, d) = (from, mirror);
                     continue;
                 }
             }
-            let direct = scale(left, self.lit(&hit));
+            let direct = scale(left, self.lit(&hit, sun));
             let s = &hit.surface;
             let albedo = if s.metal() { s.base } else { mul(s.base, 1.0 - s.metalness) };
             match first.take() {
@@ -191,11 +235,9 @@ impl Walker<'_> {
             }
             bounces -= 1;
             let next = self.bounce(&hit, d);
-            if dot(next, hit.n) <= 0.0 {
-                return sum;
-            }
             left = scale(left, mul(albedo, if s.metal() { 0.9 } else { 0.55 }));
-            (o, d) = (add(hit.at, mul(hit.n, EPS)), next);
+            haze = if s.metal() { haze + s.rough } else { 1.0 };
+            (o, d) = (hit.outside(), next);
         }
     }
 
@@ -204,10 +246,16 @@ impl Walker<'_> {
         intersect(self.scene, self.root, o, d, skip, &mut best);
         let (_, depth, i) = best?;
         let (v, color, mat) = &self.scene.triangles[i];
-        let n = norm(cross(sub(v[1], v[0]), sub(v[2], v[0])));
-        let front = dot(n, d) <= 0.0;
-        let n = if front { n } else { mul(n, -1.0) };
-        Some(Hit { at: add(o, mul(d, depth)), n, depth, front, tri: i, surface: Surface::new(*color, mat) })
+        let out = norm(cross(sub(v[1], v[0]), sub(v[2], v[0])));
+        let front = dot(out, d) <= 0.0;
+        let side = if front { 1.0 } else { -1.0 };
+        let (at, face) = (add(o, mul(d, depth)), mul(out, side));
+        let (n, open) = match &mat.normals {
+            Some(normals) => curve(v, normals, at, side),
+            None => (face, at),
+        };
+        let (n, open) = (toward(n, mul(d, -1.0)), add(open, mul(face, EPS)));
+        Some(Hit { at, n, face, open, depth, front, tri: i, surface: Surface::new(*color, mat) })
     }
 
     /// 走進或走出玻璃：回傳玻璃本身的亮度、下一段射線、有沒有穿過去（不是反光），
@@ -216,27 +264,30 @@ impl Walker<'_> {
         &mut self,
         hit: &Hit,
         d: P3,
+        sun: P3,
         left: &mut P3,
         first: &mut Option<(&mut Seen, &mut Vec<Side>)>,
     ) -> (P3, (P3, P3), bool) {
         let s = &hit.surface;
-        let outside = add(hit.at, mul(hit.n, EPS));
+        let outside = hit.outside();
         let Some(bent) = refract(d, hit.n, hit.front) else {
-            return ([0.0; 3], (outside, reflect(d, hit.n)), false);
+            return ([0.0; 3], (outside, outward(reflect(d, hit.n), hit.face)), false);
         };
         let mut glow = [0.0; 3];
         if hit.front {
             let shine = fresnel(-dot(d, hit.n));
-            let mirror = self.scatter(reflect(d, hit.n), if s.rough < 0.1 { 0.0 } else { s.rough });
-            if !self.split(first, left, Side { from: outside, to: mirror, weight: [shine; 3] }, shine) {
+            let rough = if s.rough < 0.1 { 0.0 } else { s.rough };
+            let mirror = outward(self.scatter(reflect(d, hit.n), rough), hit.face);
+            if !self.split(first, left, Side { from: outside, to: mirror, weight: [shine; 3], haze: rough }, shine) {
                 return (glow, (outside, mirror), false);
             }
             let around = mul(scale(s.base, env(hit.n)), 0.55);
-            glow = scale(*left, mul(add(self.lit(hit), around), s.body()));
+            glow = scale(*left, mul(add(self.lit(hit, sun), around), s.body()));
             *left = mul(*left, 1.0 - s.body());
         }
         *left = scale(*left, s.tint());
         let bent = if s.rough < 0.1 { bent } else { self.scatter(bent, s.rough) };
+        let bent = mul(outward(mul(bent, -1.0), hit.face), -1.0);
         // 起點退一點點，緊貼在玻璃後面的東西才打得到；這一面自己由 `skip` 略過
         (glow, (sub(hit.at, mul(bent, EPS)), bent), true)
     }
@@ -261,33 +312,55 @@ impl Walker<'_> {
         }
     }
 
-    /// 直接照到的光（含陰影）與自發光。
-    fn lit(&self, hit: &Hit) -> P3 {
+    /// 直接照到的光與自發光；`sun` 是照得到多少太陽。
+    fn lit(&self, hit: &Hit, sun: P3) -> P3 {
         let s = &hit.surface;
-        let sun = self.sun(add(hit.at, mul(hit.n, EPS)));
-        let facing = dot(hit.n, self.light).max(0.0) * 1.6;
+        let facing = dot(hit.n, self.sun.dir).max(0.0) * POWER;
         std::array::from_fn(|k| s.base[k] * (1.0 - s.metalness) * (sun[k] * facing + 0.25) + s.emissive[k])
     }
 
-    /// 這一點照得到多少光：被擋住是 0，隔著玻璃會變暗、染色。
-    fn sun(&self, o: P3) -> P3 {
+    /// 這一點照得到多少太陽：全被擋住是 0，隔著玻璃會變暗、染色。
+    /// 從相機看到的第一個表面多取幾個點，影子邊緣才乾淨。
+    fn sun(&mut self, hit: &Hit, first: bool) -> P3 {
+        if hit.inside() || dot(hit.n, self.sun.dir) <= 0.0 {
+            return [0.0; 3];
+        }
+        if !first {
+            let to = self.sun.aim_next();
+            return self.clear(hit.open, to);
+        }
+        let rays = self.sun.rays;
+        let (start, mut sum, mut same) = (self.clear(hit.open, self.sun.aim(0)), [0.0; 3], true);
+        for k in 0..rays {
+            if k == PROBE && same {
+                return start;
+            }
+            let one = if k == 0 { start } else { self.clear(hit.open, self.sun.aim(k)) };
+            same &= one == start;
+            sum = add(sum, one);
+        }
+        mul(sum, 1.0 / f64::from(rays))
+    }
+
+    /// 往 `to` 看太陽，剩下多少光。
+    fn clear(&self, o: P3, to: P3) -> P3 {
         let mut light = [1.0; 3];
-        self.shadow(self.root, o, &mut light);
+        self.shadow(self.root, o, to, &mut light);
         light
     }
 
-    fn shadow(&self, node: &Node, o: P3, light: &mut P3) {
-        if *light == [0.0; 3] || !ray_box(node, o, self.light, f64::INFINITY) {
+    fn shadow(&self, node: &Node, o: P3, to: P3, light: &mut P3) {
+        if *light == [0.0; 3] || !ray_box(node, o, to, f64::INFINITY) {
             return;
         }
         for &i in &node.tris {
             let (v, color, mat) = &self.scene.triangles[i];
-            if hit_tri(v, o, self.light).is_some() {
+            if hit_tri(v, o, to).is_some() {
                 *light = scale(*light, Surface::new(*color, mat).shade());
             }
         }
         for child in [&node.left, &node.right].into_iter().flatten() {
-            self.shadow(child, o, light);
+            self.shadow(child, o, to, light);
         }
     }
 
@@ -305,7 +378,7 @@ impl Walker<'_> {
     fn bounce(&mut self, hit: &Hit, d: P3) -> P3 {
         let n = hit.n;
         if hit.surface.metal() {
-            return self.scatter(reflect(d, n), hit.surface.rough);
+            return outward(self.scatter(reflect(d, n), hit.surface.rough), hit.face);
         }
         let a = if n[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
         let t1 = norm(cross(a, n));
@@ -313,7 +386,7 @@ impl Walker<'_> {
         let phi = 2.0 * std::f64::consts::PI * self.rng.next();
         let r2 = self.rng.next();
         let flat = add(mul(t1, phi.cos()), mul(t2, phi.sin()));
-        norm(add(mul(flat, r2.sqrt()), mul(n, (1.0 - r2).sqrt())))
+        outward(norm(add(mul(flat, r2.sqrt()), mul(n, (1.0 - r2).sqrt()))), hit.face)
     }
 }
 
