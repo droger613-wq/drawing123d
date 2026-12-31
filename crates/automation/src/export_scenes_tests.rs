@@ -147,8 +147,9 @@ fn a_bevy_project_holds_every_scene() {
     let gltf: Value = serde_json::from_slice(&glb[20..20 + len]).unwrap();
     assert_eq!(gltf["scenes"], json!([{ "nodes": [0] }, { "nodes": [1] }]));
     assert_eq!(gltf["meshes"].as_array().unwrap().len(), 1, "一樣的球只放一份");
-    let mine: Vec<_> = gltf["nodes"].as_array().unwrap().iter().filter(|n| n["extras"]["d123"]["id"] == id.as_str()).collect();
-    assert!(!mine.is_empty() && mine.iter().all(|n| n["extras"]["d123"]["props"] == json!({ "分數": "3" })), "{gltf}");
+    // 兩個場景的球沒有共用，自訂屬性各填各的
+    let part = |i: usize| &gltf["nodes"][i]["extras"]["d123"];
+    assert_eq!((&part(0)["id"], &part(0)["props"], &part(1)["props"]), (&json!(id), &json!({ "分數": "3" }), &Value::Null));
     let land = &forest["entries"][0]["land"];
     assert_eq!(land["object"], gltf["nodes"][1]["extras"]["d123"]["id"]);
     assert!((land["place"][12].as_f64().unwrap() - 0.005).abs() < 1e-6, "{land}");

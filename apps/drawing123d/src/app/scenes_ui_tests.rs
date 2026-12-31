@@ -169,6 +169,8 @@ fn the_properties_panel_puts_an_object_into_other_scenes() {
     check(&mut h);
     assert_eq!(boxes(&h), [1, 0]);
     check(&mut h);
+    h.get_by_label("在這個場景改成獨立").scroll_to_me();
+    steps(&mut h);
     h.get_by_label("在這個場景改成獨立").click();
     steps(&mut h);
     assert_eq!((boxes(&h), h.state().scene_shared(&id)), (vec![1, 1], false));
