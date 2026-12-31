@@ -111,3 +111,35 @@ fn the_guide_goes_along_or_alone() {
     assert_eq!(refused("g.zip", include("guide", None)), Code::Usage, "Bevy 專案還不能放");
     export(&dir, "all.zip", include("all", None)).unwrap();
 }
+
+/// zip 裡的一個檔案。
+fn packed(dir: &Path, zip: &str, name: &str) -> Vec<u8> {
+    let files = geom::dx123::read_zip(&std::fs::read(dir.join(zip)).unwrap()).unwrap();
+    files.into_iter().find(|f| f.name == name).unwrap().data
+}
+
+#[test]
+fn a_bevy_project_holds_every_scene() {
+    let dir = test_dir("export-scenes-bevy");
+    saved(&dir);
+    let out = export(&dir, "all.zip", ExportArgs::default()).unwrap();
+    assert_eq!((&out["format"], &out["empty_scenes"], out["scenes"].as_array().unwrap().len()), (&json!("bevy"), &json!(["空的"]), 2));
+    let setup: Value = serde_json::from_slice(&packed(&dir, "all.zip", "drawing123d/src/scene.json")).unwrap();
+    let [first, forest] = [0, 1].map(|i| &setup["scenes"][i]);
+    assert_eq!((&setup["start"], &first["logic"], &forest["name"]), (&json!(0), &json!(true), &json!("森林")));
+    // 球搬到入口：底面中央在 (5, 6, 7)
+    let glb = packed(&dir, "all.zip", "drawing123d/src/scene.glb");
+    let len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let gltf: Value = serde_json::from_slice(&glb[20..20 + len]).unwrap();
+    assert_eq!(gltf["scenes"], json!([{ "nodes": [0] }, { "nodes": [1] }]));
+    assert_eq!(gltf["meshes"].as_array().unwrap().len(), 1, "一樣的球只放一份");
+    let land = &forest["entries"][0]["land"];
+    assert_eq!(land["object"], gltf["nodes"][1]["extras"]["d123"]["id"]);
+    assert!((land["place"][12].as_f64().unwrap() - 0.005).abs() < 1e-6, "{land}");
+    let plays: Vec<Value> = serde_json::from_slice(&packed(&dir, "all.zip", "drawing123d/src/play.json")).unwrap();
+    assert!(plays.len() == 2 && plays[0]["logic"].is_object(), "{plays:?}");
+    // 只要目前的場景
+    export(&dir, "one.zip", ExportArgs { scenes: Some("current".into()), ..Default::default() }).unwrap();
+    let one: Value = serde_json::from_slice(&packed(&dir, "one.zip", "drawing123d/src/scene.json")).unwrap();
+    assert_eq!(one["scenes"].as_array().unwrap().len(), 1);
+}

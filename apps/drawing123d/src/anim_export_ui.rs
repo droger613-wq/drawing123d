@@ -61,7 +61,7 @@ pub(crate) struct AnimExportDialog {
     pub guide: Option<bool>,
     /// 用到物理的積木要帶著物理。
     pub physics_needed: bool,
-    /// 是否放進全部場景；只有一個場景，或不是匯出 HTML 時為 `None`。
+    /// 是否放進全部場景；只有一個場景，或匯出 GLB 時為 `None`。
     pub scenes: Option<bool>,
     /// 從哪裡打開的；換場景範圍時重新決定預設內容。
     pub focus: ExportFocus,
@@ -82,7 +82,7 @@ impl<'a> AnimCtrlCtx<'a> {
             ViewerStyle::Normal
         };
         let bevy = (focus == ExportFocus::Bevy).then_some(BevyPart::Project);
-        let several = html && bevy.is_none() && self.doc().scenes().list().len() > 1;
+        let several = html && self.doc().scenes().list().len() > 1;
         let mut dialog = AnimExportDialog {
             html,
             path,
@@ -98,7 +98,7 @@ impl<'a> AnimCtrlCtx<'a> {
             guide: None,
             physics_needed: false,
             // 從動畫、鏡頭等面板匯出的是眼前這個場景的東西
-            scenes: several.then_some(matches!(focus, ExportFocus::All | ExportFocus::Logic | ExportFocus::Guide)),
+            scenes: several.then_some(matches!(focus, ExportFocus::All | ExportFocus::Logic | ExportFocus::Guide | ExportFocus::Bevy)),
             focus,
             only_selected: None,
             bevy,
@@ -276,6 +276,11 @@ impl<'a> AnimCtrlCtx<'a> {
                 &self.tr_args("msg.export.anim_shear", &[("count", &sheared.to_string())]),
             );
         }
+        if let Some(part) = d.bevy {
+            let plan = doc.one_scene_plan(plan, content, automation::export_scenes::unnamed_scene(d.lang));
+            self.exits.push(AnimCtrlExit::SubmitScenesExport { path: d.path, lang: d.lang, style: d.style, bevy: Some(part), plan, msg });
+            return;
+        }
         let guide = if content.guide { doc.guide_viewer(&mut [(doc.scenes().active(), &mut plan)]) } else { None };
         // 選存檔路徑與送 worker 是 files 領域的事，排出口給 adapter；
         // 路徑取消時不送出、不顯示訊息，與解耦前相同。
@@ -285,7 +290,6 @@ impl<'a> AnimCtrlCtx<'a> {
             lang: d.lang,
             style: d.style,
             guide,
-            bevy: d.bevy.map(|part| (part, self.doc().play_data(content))),
             plan,
             msg,
         });

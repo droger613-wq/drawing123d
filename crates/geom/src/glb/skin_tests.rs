@@ -51,7 +51,7 @@ fn a_mesh_follows_its_bones() {
     let turn = std::f64::consts::FRAC_1_SQRT_2;
     let channels = vec![GlbChannel { node: 3, path: GlbPath::Rotation, times: vec![0.0, 1.0], values: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, turn, turn] }];
     let show = GlbAnimation { name: "演".into(), channels, extras: Value::Null, compact: true };
-    let read = Read::new(&write_glb_figures(&[item], &nodes, &[show], &[plate()], None).unwrap());
+    let read = Read::new(&write_glb_figures(&[item], &nodes, &[show], &[plate()], &[0], None).unwrap());
     assert_eq!(read.json["nodes"][1]["skin"], 0);
     assert_eq!(read.json["skins"][0]["joints"], json!([2, 3]));
     // 矩陣換成公尺、Y 朝上
@@ -72,7 +72,7 @@ fn a_mesh_follows_its_bones() {
 #[test]
 fn nothing_changes_without_people() {
     let item = GlbItem { tris: &TRIS, name: "板", color: "#808080", mat: None, custom: None, double_sided: false, uv: None, textures: &[] };
-    let read = Read::new(&write_glb_figures(&[item], &[node("板", None, Some(0))], &[], &[], None).unwrap());
+    let read = Read::new(&write_glb_figures(&[item], &[node("板", None, Some(0))], &[], &[], &[0], None).unwrap());
     assert!(read.json.get("skins").is_none() && read.json["nodes"][0].get("skin").is_none());
     assert!(read.json["meshes"][0]["primitives"][0]["attributes"].get("JOINTS_0").is_none());
 }

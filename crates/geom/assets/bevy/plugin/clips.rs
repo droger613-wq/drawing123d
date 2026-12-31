@@ -1,7 +1,8 @@
 //! 動畫段落：用名稱播放，一次一段。
 
 use crate::parts::{ModelReady, SCENE};
-use crate::setup::ClipSetup;
+use crate::scenes::{Enter, Scenes};
+use crate::setup::SceneSetup;
 use bevy::animation::AnimationTargetId;
 use bevy::gltf::GltfAssetLabel;
 use bevy::prelude::*;
@@ -15,7 +16,7 @@ pub struct Clip {
     pub repeat: bool,
 }
 
-/// 模型的動畫。
+/// 現在這個場景的動畫。
 ///
 /// ```ignore
 /// fn open(mut clips: ResMut<Clips>) {
@@ -25,6 +26,8 @@ pub struct Clip {
 #[derive(Resource, Default)]
 pub struct Clips {
     list: Vec<Clip>,
+    /// 每一段在 `scene.glb` 裡是第幾段。
+    files: Vec<usize>,
     playing: Option<usize>,
     paused: bool,
     /// 換段或重播時加一。
@@ -64,6 +67,13 @@ impl Clips {
         self.list.get(self.playing?)
     }
 
+    /// 換成這個場景的動畫。
+    fn enter(&mut self, scene: &SceneSetup, auto: Auto) {
+        self.list = scene.clips.iter().map(|c| Clip { id: c.id.clone(), name: c.name.clone(), repeat: c.repeat }).collect();
+        self.files = scene.clips.iter().map(|c| c.file).collect();
+        self.begin((auto.on && !(auto.play && scene.logic) && !self.list.is_empty()).then_some(0));
+    }
+
     fn begin(&mut self, clip: Option<usize>) {
         self.playing = clip;
         self.paused = false;
@@ -71,6 +81,15 @@ impl Clips {
     }
 }
 
+/// 進場景時要不要自己播。
+#[derive(Resource, Clone, Copy)]
+pub(crate) struct Auto {
+    pub(crate) on: bool,
+    /// 有執行積木；有積木的場景由積木決定。
+    pub(crate) play: bool,
+}
+
+/// 全部場景的動畫。
 #[derive(Resource)]
 struct Graph {
     graph: Handle<AnimationGraph>,
@@ -82,18 +101,23 @@ struct Graph {
 #[derive(Component)]
 struct Rest(Transform);
 
-pub(crate) fn add(app: &mut App, clips: Vec<ClipSetup>, autoplay: bool) {
-    let list: Vec<Clip> = clips.into_iter().map(|c| Clip { id: c.id, name: c.name, repeat: c.repeat }).collect();
-    let playing = (autoplay && !list.is_empty()).then_some(0);
-    app.insert_resource(Clips { list, playing, ..default() })
+pub(crate) fn add(app: &mut App, scene: &SceneSetup, auto: Auto) {
+    let mut clips = Clips::default();
+    clips.enter(scene, auto);
+    app.insert_resource(clips)
+        .insert_resource(auto)
         .add_systems(Startup, load)
         .add_observer(connect)
-        .add_systems(Update, apply);
+        .add_systems(Update, (enter.run_if(resource_exists_and_changed::<Enter>), apply).chain());
 }
 
-fn load(mut commands: Commands, assets: Res<AssetServer>, clips: Res<Clips>, mut graphs: ResMut<Assets<AnimationGraph>>) {
+fn enter(enter: Res<Enter>, scenes: Res<Scenes>, auto: Res<Auto>, mut clips: ResMut<Clips>) {
+    clips.enter(scenes.setup(enter.scene), *auto);
+}
+
+fn load(mut commands: Commands, assets: Res<AssetServer>, scenes: Res<Scenes>, mut graphs: ResMut<Assets<AnimationGraph>>) {
     let files: Vec<Handle<AnimationClip>> =
-        (0..clips.list.len()).map(|i| assets.load(GltfAssetLabel::Animation(i).from_asset(SCENE))).collect();
+        (0..scenes.clip_count()).map(|i| assets.load(GltfAssetLabel::Animation(i).from_asset(SCENE))).collect();
     let (graph, nodes) = AnimationGraph::from_clips(files.iter().cloned());
     commands.insert_resource(Graph { graph: graphs.add(graph), nodes, files });
 }
@@ -112,12 +136,12 @@ fn connect(
     }
     // 只記真的有動畫的，其他物件讓遊戲自己移動
     for (entity, at, target) in &named {
-        if graph.files.iter().filter_map(|f| files.get(f)).any(|f| f.curves_for_target(*target).is_some()) {
+        if clips.files.iter().filter_map(|i| files.get(graph.files.get(*i)?)).any(|f| f.curves_for_target(*target).is_some()) {
             commands.entity(entity).insert(Rest(*at));
         }
     }
     // 讓 `apply` 從這裡開始播
-    clips.set_changed();
+    clips.started = clips.started.wrapping_add(1);
 }
 
 fn apply(
@@ -141,7 +165,7 @@ fn apply(
         if restart {
             player.stop_all();
             if let Some(i) = clips.playing {
-                let clip = player.start(graph.nodes[i]);
+                let clip = player.start(graph.nodes[clips.files[i]]);
                 if clips.list[i].repeat {
                     clip.repeat();
                 }

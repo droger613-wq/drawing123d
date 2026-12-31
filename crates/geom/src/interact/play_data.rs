@@ -4,6 +4,7 @@
 use super::model::InteractSetup;
 use super::pose::Locals;
 use crate::anim::eval::Evaluator;
+use crate::anim::math::{self, M4};
 use crate::anim::timing::{clip_duration, clip_time};
 use crate::anim::{AnimClip, AnimScene, AnimTarget, SceneNodeInfo, SketchSource};
 use serde::{Deserialize, Serialize};
@@ -49,6 +50,16 @@ impl PlayData {
         self.sketches.sort_by(|a, b| a.0.cmp(&b.0));
     }
 
+    /// 物件從入口出現：整個模型座標裡移動 `by`。物理另外搬（`play::physics_data`）。
+    pub fn land(&mut self, target: &AnimTarget, by: &M4) {
+        let scene = self.scene();
+        let up = scene.nodes.get(target).and_then(|n| scene.rest_world(n.parent.as_ref()?)).unwrap_or(math::IDENTITY);
+        let Some(back) = math::inverse(&up) else { return };
+        for o in self.objects.iter_mut().filter(|o| o.target == *target) {
+            o.info.rest_local = math::mul(&math::mul3(&back, by, &up), &o.info.rest_local);
+        }
+    }
+
     pub fn scene(&self) -> AnimScene {
         AnimScene {
             nodes: self.objects.iter().map(|o| (o.target.clone(), o.info.clone())).collect(),
@@ -86,5 +97,9 @@ mod tests {
         let back: PlayData = serde_json::from_str(&serde_json::to_string(&data).unwrap()).unwrap();
         assert_eq!(back, data);
         assert_eq!(back.scene().rest_world(&part), scene.rest_world(&part));
+        // 從入口出現：上一層留在原地
+        data.land(&part, &translation([10.0, 0.0, 0.0]));
+        let x = |t| data.scene().rest_world(t).unwrap()[12];
+        assert!((x(&part) - 12.0 - 1.0 / 3.0).abs() < 1e-9 && x(&AnimTarget::node("g_1")) == 2.0, "{:?}", data.objects);
     }
 }

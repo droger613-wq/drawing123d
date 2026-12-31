@@ -4,9 +4,37 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 pub(crate) struct Setup {
+    /// 從第幾個場景開始。
+    pub(crate) start: usize,
+    pub(crate) scenes: Vec<SceneSetup>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct SceneSetup {
+    pub(crate) id: String,
+    pub(crate) name: String,
     pub(crate) clips: Vec<ClipSetup>,
-    #[serde(default)]
     pub(crate) camera: CameraSetup,
+    pub(crate) entries: Vec<EntrySetup>,
+    /// 有積木；動畫由積木決定什麼時候播。
+    pub(crate) logic: bool,
+}
+
+/// 換場景時的入口。
+#[derive(Deserialize)]
+pub(crate) struct EntrySetup {
+    pub(crate) id: String,
+    pub(crate) land: Option<Landing>,
+}
+
+/// 從入口出現的物件。
+#[derive(Clone, Deserialize)]
+pub(crate) struct Landing {
+    pub(crate) object: String,
+    /// 整個模型座標裡的移動（mm、Z 朝上）。
+    pub(crate) by: [f64; 16],
+    /// 搬過之後在上一層的位置（公尺、Y 朝上）。
+    pub(crate) place: [f32; 16],
 }
 
 #[derive(Deserialize)]
@@ -14,6 +42,8 @@ pub(crate) struct ClipSetup {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) repeat: bool,
+    /// `scene.glb` 裡的第幾段。
+    pub(crate) file: usize,
 }
 
 /// 開場鏡頭與玩家能做的操作。

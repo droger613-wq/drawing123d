@@ -7,7 +7,7 @@ use geom::sketch::sample_entity;
 use geom::view2d::{format_view_dxf, format_view_svg, project_view_2d, ProjectOpts, ViewSketch, ViewSolid};
 use geom::{export_pairs, referenced_textures, DisplayMesh, ExportItem, LengthUnit};
 use doc::anim_export::Interactive;
-use drawing123d_engine::anim_export::{BevyOpts, HtmlOpts};
+use drawing123d_engine::anim_export::HtmlOpts;
 use geom::bevy_project::BevyPart;
 use geom::anim::bake::BakeOpts;
 use geom::viewer_html::{ViewerLang, ViewerStyle};
@@ -337,8 +337,9 @@ impl Api {
         let bevy = ext == "zip";
         let lang = viewer_lang(a, html)?;
         let style = viewer_style(a, html && !bevy)?;
+        let opts = crate::export_scenes::bevy_opts(a, ext, doc)?;
         if crate::export_scenes::all_scenes(a, ext, doc)? {
-            return self.export_scenes(a, path, doc, lang, style);
+            return self.export_scenes(a, path, doc, lang, style, opts);
         }
         let (with_clips, mut content) = html_content(a, html, doc)?;
         content.guide = crate::export_scenes::with_guide(a, content, bevy)?;
@@ -348,12 +349,6 @@ impl Api {
             doc.anim_clips.iter().map(|c| c.id.clone()).collect()
         } else {
             a.clips.clone()
-        };
-        let mut bevy = if bevy {
-            let source = doc.to_project_json().map_err(|e| ApiError::new(Code::Op, e))?;
-            Some(BevyOpts { part: if a.model_only { BevyPart::Model } else { BevyPart::Project }, play: doc.play_data(content), source })
-        } else {
-            None
         };
         // 全部段落接續匯出（0.38.1）：選取段落依清單順序合併成一段，
         // 跳過 0 秒空段落，匯出只含一條接續動畫。
@@ -399,14 +394,18 @@ impl Api {
             let code = if e.starts_with("找不到動畫段落") { Code::NotFound } else { Code::Op };
             ApiError::new(code, e)
         })?;
-        if plan.physics && let Some(interact) = &mut plan.interact {
-            match bevy.as_mut().and_then(|b| b.play.as_mut()) {
-                Some(play) => crate::physics::viewer::attach_play(doc, &mut self.kernel, interact, play)?,
-                None => crate::physics::viewer::attach_physics(doc, &mut self.kernel, interact)?,
-            }
+        if !bevy && plan.physics && let Some(interact) = &mut plan.interact {
+            crate::physics::viewer::attach_physics(doc, &mut self.kernel, interact)?;
         }
         let guide = crate::export_scenes::current_guide(a, content, doc, &mut plan)?;
         let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Drawing123D").to_owned();
+        let scenes = if bevy {
+            let one = doc.one_scene_plan(plan.clone(), content, crate::export_scenes::unnamed_scene(lang));
+            Some(crate::export_scenes::html_scenes(&mut self.kernel, one, true)?)
+        } else {
+            None
+        };
+        let play = scenes.as_ref().and_then(|s| s.list[0].play.clone());
         let html_opts = html.then(|| HtmlOpts {
             title,
             lang,
@@ -417,8 +416,8 @@ impl Api {
             camera: plan.camera.clone(),
             guide: guide.clone(),
             acts: plan.acts.clone(),
-            bevy: bevy.clone(),
-            scenes: None,
+            bevy: opts.clone(),
+            scenes,
         });
         let bytes = drawing123d_engine::anim_export::scene_export(
             &mut self.kernel,
@@ -455,14 +454,14 @@ impl Api {
             "clips": clips,
             "diagnostics": plan.diags,
         });
-        if let (Some(bevy), Some(obj)) = (&bevy, out.as_object_mut()) {
+        if let (Some(bevy), Some(obj)) = (&opts, out.as_object_mut()) {
             obj.insert("format".into(), json!("bevy"));
             obj.insert("model_only".into(), json!(bevy.part == BevyPart::Model));
             obj.insert("camera".into(), json!(plan.camera.is_some()));
-            let nodes = bevy.play.as_ref().map_or(0, |p| p.setup.nodes.len());
+            let nodes = play.as_ref().map_or(0, |p| p.setup.nodes.len());
             obj.insert("interact_nodes".into(), json!(nodes));
-            obj.insert("logic".into(), json!(bevy.play.as_ref().is_some_and(|p| p.logic.is_some())));
-            obj.insert("physics".into(), json!(bevy.play.as_ref().is_some_and(|p| p.physics.is_some())));
+            obj.insert("logic".into(), json!(play.as_ref().is_some_and(|p| p.logic.is_some())));
+            obj.insert("physics".into(), json!(play.as_ref().is_some_and(|p| p.physics.is_some())));
         } else if html && let Some(obj) = out.as_object_mut() {
             obj.insert("viewer".into(), json!(format!("three.js {}", geom::viewer_html::THREE_VERSION)));
             obj.insert("lang".into(), json!(if lang == ViewerLang::ZhTw { "zh-TW" } else { "en" }));

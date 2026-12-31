@@ -40,10 +40,26 @@ fn every_scene_goes_into_one_html() {
 }
 
 #[test]
+fn a_bevy_project_holds_every_scene() {
+    let dir = std::env::temp_dir().join(format!("d123-scenes-bevy-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut app = house();
+    let d = dialog(&mut app, true, ExportFocus::Bevy);
+    app.run_anim_export(AnimExportDialog { path: Some(dir.join("house.zip")), ..d });
+    wait_export(&mut app);
+    let files = geom::dx123::read_zip(&std::fs::read(dir.join("house.zip")).unwrap()).unwrap();
+    let scene = files.iter().find(|f| f.name == "drawing123d/src/scene.json").unwrap();
+    let scene: serde_json::Value = serde_json::from_slice(&scene.data).unwrap();
+    let names: Vec<_> = scene["scenes"].as_array().unwrap().iter().map(|s| (s["name"].as_str().unwrap(), s["clips"].as_array().unwrap().len())).collect();
+    assert_eq!((names.len(), names[0].1, names[1]), (2, 1, ("二樓", 0)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_choice_of_scenes_decides_what_is_offered() {
     let mut app = house();
     assert_eq!(dialog(&mut app, true, ExportFocus::Animation).scenes, Some(false), "面板匯出的是眼前的場景");
-    assert_eq!(dialog(&mut app, true, ExportFocus::Bevy).scenes, None);
+    assert_eq!(dialog(&mut app, true, ExportFocus::Bevy).scenes, Some(true));
     let mut d = dialog(&mut app, true, ExportFocus::All);
     d.scenes = Some(false);
     app.with_anim_ctrl_ctx(|ctx| ctx.fill_export_contents(&mut d));

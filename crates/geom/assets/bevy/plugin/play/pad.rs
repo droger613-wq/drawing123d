@@ -22,6 +22,10 @@ pub(super) enum Zone {
     Button(usize),
 }
 
+/// 放在畫面上的；換場景時拿掉重放。
+#[derive(Component)]
+pub(super) struct Shown;
+
 #[derive(Component)]
 pub(super) struct Knob;
 
@@ -52,8 +56,7 @@ impl Pad {
     }
 }
 
-pub(super) fn spawn(game: NonSend<Game>, mut commands: Commands) {
-    let pad = game.player.pad();
+pub(super) fn spawn(pad: &play::Pad, commands: &mut Commands) {
     let ring = || (UiRect::all(px(RING)), BorderColor::from(ACCENT.with_alpha(0.4)));
     if pad.stick {
         let (border, color) = ring();
@@ -67,7 +70,7 @@ pub(super) fn spawn(game: NonSend<Game>, mut commands: Commands) {
             border_radius: BorderRadius::MAX,
             ..default()
         };
-        commands.spawn((Zone::Stick, node, color, BackgroundColor(PAPER.with_alpha(0.55)))).with_child((
+        commands.spawn((Shown, Zone::Stick, node, color, BackgroundColor(PAPER.with_alpha(0.55)))).with_child((
             Knob,
             knob(Vec2::ZERO),
             BackgroundColor(ACCENT.with_alpha(0.85)),
@@ -84,7 +87,7 @@ pub(super) fn spawn(game: NonSend<Game>, mut commands: Commands) {
         row_gap: px(GAP),
         ..default()
     };
-    commands.spawn((row, Pickable::IGNORE)).with_children(|row| {
+    commands.spawn((Shown, row, Pickable::IGNORE)).with_children(|row| {
         for (i, name) in pad.buttons.iter().enumerate() {
             let (border, color) = ring();
             let node = Node {
@@ -103,7 +106,7 @@ pub(super) fn spawn(game: NonSend<Game>, mut commands: Commands) {
         }
     });
     if pad.aim {
-        crosshair(&mut commands);
+        crosshair(commands);
     }
 }
 
@@ -123,7 +126,7 @@ fn knob(pushed: Vec2) -> Node {
 /// 黑底白線，什麼背景都看得到。
 fn crosshair(commands: &mut Commands) {
     let center = Node { position_type: PositionType::Absolute, left: percent(50), top: percent(50), ..default() };
-    commands.spawn((Crosshair, center, Visibility::Hidden, Pickable::IGNORE)).with_children(|c| {
+    commands.spawn((Shown, Crosshair, center, Visibility::Hidden, Pickable::IGNORE)).with_children(|c| {
         for (wide, color) in [(4.0, Color::BLACK.with_alpha(0.47)), (2.0, Color::WHITE)] {
             for start in [4.0, -11.0] {
                 let arm = Node { position_type: PositionType::Absolute, ..default() };

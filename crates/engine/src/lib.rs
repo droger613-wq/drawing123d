@@ -2,6 +2,7 @@
 //! 本檔只放模組宣告與各模組共用的小工具。
 pub mod anim_export;
 pub mod scenes_html;
+mod bevy_scenes;
 pub mod direct;
 mod bezier_solid;
 mod mesh_bool;

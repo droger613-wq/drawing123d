@@ -1,6 +1,7 @@
 //! 開場鏡頭、玩家轉動與縮放，以及跟著模型大小調整的燈光。
 
 use crate::parts::{Model, ModelReady};
+use crate::scenes::{Enter, Scenes, Shown};
 use crate::setup::CameraSetup;
 use bevy::camera::ScalingMode;
 use bevy::camera::primitives::Aabb;
@@ -64,6 +65,7 @@ pub(crate) fn add(app: &mut App, setup: CameraSetup, camera: bool, light: bool) 
         .insert_resource(Reach(1.0))
         .init_resource::<Hands>()
         .add_observer(|_: On<ModelReady>, mut commands: Commands| commands.insert_resource(Unmeasured))
+        .add_systems(Update, enter.run_if(resource_exists_and_changed::<Enter>).before(measure))
         .add_systems(Update, measure.run_if(resource_exists::<Unmeasured>));
     if light {
         app.insert_resource(GlobalAmbientLight { brightness: 250.0, ..default() }).add_systems(Startup, spawn_light);
@@ -81,7 +83,25 @@ fn spawn_light(mut commands: Commands) {
 }
 
 fn spawn_camera(mut commands: Commands, opening: Res<Opening>) {
-    let setup = &opening.0;
+    commands.spawn((Camera3d::default(), opened(&opening.0)));
+}
+
+/// 換場景：鏡頭從新場景的開場鏡頭開始。
+fn enter(
+    enter: Res<Enter>,
+    scenes: Res<Scenes>,
+    mut opening: ResMut<Opening>,
+    mut cameras: Query<(&mut Transform, &mut ModelCamera)>,
+    mut commands: Commands,
+) {
+    opening.0 = scenes.setup(enter.scene).camera.clone();
+    commands.remove_resource::<Unmeasured>();
+    for (mut at, mut camera) in &mut cameras {
+        (*at, *camera) = opened(&opening.0);
+    }
+}
+
+fn opened(setup: &CameraSetup) -> (Transform, ModelCamera) {
     let (at, camera) = match setup.start {
         Some(shot) => {
             let (pos, target) = (Vec3::from(shot.pos), Vec3::from(shot.target));
@@ -90,8 +110,7 @@ fn spawn_camera(mut commands: Commands, opening: Res<Opening>) {
         None => (looking(Vec3::ONE, Vec3::ZERO, 0.0), (Vec3::ZERO, PLAIN_FOV, false, 0.0)),
     };
     let (target, fov, flat, roll) = camera;
-    let camera = ModelCamera { target, turn: !setup.lock_turn, zoom: !setup.lock_zoom, fov, flat, roll };
-    commands.spawn((Camera3d::default(), camera, at));
+    (at, ModelCamera { target, turn: !setup.lock_turn, zoom: !setup.lock_zoom, fov, flat, roll })
 }
 
 /// 站在 `pos` 看著 `target`，往右歪 `roll` 度。
@@ -128,6 +147,7 @@ fn measure(
     }
     commands.remove_resource::<Unmeasured>();
     commands.insert_resource(Measured);
+    commands.trigger(Shown);
     reach.0 = low.distance(high).max(1e-4);
     for (mut light, mut shadows) in &mut lights {
         // 預設值給以公尺計的場景，小零件要跟著縮小，影子才不會離開物件

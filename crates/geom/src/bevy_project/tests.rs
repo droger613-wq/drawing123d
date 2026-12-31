@@ -18,7 +18,9 @@ fn unpack_play(part: BevyPart, title: &str, lang: ViewerLang, glb: &[u8], play: 
     };
     let clips = [clip("empty", vec![]), clip("c1", vec![moves])];
     let camera = json!({ "start": null, "lockTurn": true, "lockZoom": false });
-    let input = BevyInput { glb, title, lang, part, clips: &clips, camera: Some(&camera), play, source: "{}" };
+    let scene = |id, clips, camera, play| BevyScene { id, name: "", clips, camera, entries: vec![json!({ "id": "e" })], play };
+    let scenes = [scene("one", &clips, Some(&camera), play), scene("two", &clips, None, None)];
+    let input = BevyInput { glb, title, lang, part, scenes: &scenes, start: 0, source: "{}" };
     let zip = bevy_project(&input).unwrap();
     read_zip(&zip).unwrap().into_iter().map(|e| (e.name, String::from_utf8(e.data).unwrap())).collect()
 }
@@ -36,8 +38,11 @@ fn a_project_runs_and_an_update_leaves_own_code_alone() {
     assert!(text(&all, "src/game.rs").contains("自己的遊戲程式"));
     assert!(all.iter().all(|(name, t)| !t.contains("{{") || name.ends_with(".glb")), "樣板都填好了");
     let scene: Value = serde_json::from_str(text(&all, "drawing123d/src/scene.json")).unwrap();
-    assert_eq!(scene["clips"], json!([{ "id": "c1", "name": "開門", "repeat": true }]));
-    assert_eq!(scene["camera"]["lockTurn"], true);
+    let [one, two] = [0, 1].map(|i| &scene["scenes"][i]);
+    // 兩個場景的動畫在同一個模型檔裡
+    assert_eq!(one["clips"], json!([{ "id": "c1", "name": "開門", "repeat": true, "file": 0 }]));
+    assert_eq!((&two["clips"][0]["file"], &two["entries"][0]["id"]), (&json!(1), &json!("e")));
+    assert_eq!((&one["camera"]["lockTurn"], &two["camera"]), (&json!(true), &json!({})));
     // lib.rs 用到的檔案都在
     let lib = text(&all, "drawing123d/src/lib.rs");
     for name in lib.lines().filter_map(|l| l.strip_prefix("mod ")).filter(|name| *name != "play;") {
@@ -87,8 +92,8 @@ fn interactions_bring_the_code_that_runs_them() {
     let manifest = text(&files, "drawing123d/Cargo.toml");
     assert!(manifest.contains("default = [\"play\"]") && manifest.contains("path = \"crates/play\""));
     assert!(files.iter().all(|(_, t)| !t.contains("{{content}}") && !t.contains("mod tests {")));
-    let back: PlayData = serde_json::from_str(text(&files, "drawing123d/src/play.json")).unwrap();
-    assert_eq!(back, play);
+    let back: Vec<Option<PlayData>> = serde_json::from_str(text(&files, "drawing123d/src/play.json")).unwrap();
+    assert_eq!(back, [Some(play), None], "每個場景一份");
     // 每個模組的檔案都在
     for (name, code) in files.iter().filter(|f| f.0.ends_with(".rs")) {
         let (folder, file) = name.rsplit_once('/').unwrap();

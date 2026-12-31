@@ -422,31 +422,13 @@ impl App {
                     html,
                     lang,
                     style,
-                    bevy,
                     plan,
                     guide,
                     msg,
                 } => {
-                    let kind = if bevy.is_some() {
-                        ExportKind::Bevy
-                    } else if html {
-                        ExportKind::Html
-                    } else {
-                        ExportKind::Glb
-                    };
+                    let kind = if html { ExportKind::Html } else { ExportKind::Glb };
                     let Some(path) = self.export_path(path, kind) else {
                         continue;
-                    };
-                    let bevy = bevy.map(|(part, play)| {
-                        let source = self.session.doc.to_project_json()?;
-                        Ok::<_, String>(BevyOpts { part, play, source })
-                    });
-                    let bevy = match bevy.transpose() {
-                        Ok(bevy) => bevy,
-                        Err(e) => {
-                            self.set_err(e);
-                            continue;
-                        }
                     };
                     let html = html.then(|| HtmlOpts {
                         title: path
@@ -462,7 +444,7 @@ impl App {
                         camera: plan.camera,
                         guide,
                         acts: plan.acts,
-                        bevy,
+                        bevy: None,
                         scenes: None,
                     });
                     let physics = plan.physics && html.is_some();
@@ -477,10 +459,16 @@ impl App {
                     if physics { self.export_with_physics(task) } else { self.worker.submit(task) }
                     self.set_ok(msg);
                 }
-                AnimCtrlExit::SubmitScenesExport { path, lang, style, plan, msg } => {
-                    if let Some(path) = self.export_path(path, ExportKind::Html) {
-                        self.export_all_scenes(path, lang, style, plan);
-                        self.set_ok(msg);
+                AnimCtrlExit::SubmitScenesExport { path, lang, style, bevy, plan, msg } => {
+                    let kind = if bevy.is_some() { ExportKind::Bevy } else { ExportKind::Html };
+                    let Some(path) = self.export_path(path, kind) else { continue };
+                    let source = |part| Ok::<_, String>(BevyOpts { part, source: self.session.doc.to_project_json()? });
+                    match bevy.map(source).transpose() {
+                        Ok(bevy) => {
+                            self.export_all_scenes(path, lang, style, bevy, plan);
+                            self.set_ok(msg);
+                        }
+                        Err(e) => self.set_err(e),
                     }
                 }
             }

@@ -11,10 +11,13 @@ mod words;
 use crate::camera::{self, Hands, Measured, ModelCamera, looking};
 use crate::clips::Clips;
 use crate::parts::Model;
+use crate::scenes::{self, Enter, Scenes};
 use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 use geom::Vec3 as Point;
-use geom::interact::{CameraPose, PlayData};
+use geom::anim::AnimTarget;
+use geom::anim::math::M4;
+use geom::interact::{CameraPose, PlayData, object_id};
 use look::Objects;
 use pad::Pad;
 use play::Player;
@@ -37,7 +40,14 @@ struct Game {
     rest: HashMap<String, Transform>,
     /// 還在準備的物理；好了才開始。
     physics: Option<Receiver<Result<PlayPhysics, String>>>,
+    press: Option<Press>,
+    /// 出錯停下來了，原因已經印出來。
+    broken: bool,
 }
+
+/// 每個場景的節點與積木。
+#[derive(Resource)]
+struct Plays(Vec<PlayData>);
 
 /// 按在畫面上的按鈕或面板時，不會碰到後面的模型。
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
@@ -50,27 +60,19 @@ enum Tap {
 #[derive(Resource, Default)]
 struct Taps(Vec<Tap>);
 
-/// 有積木時回 `true`：動畫由積木決定什麼時候播。
-pub(crate) fn add(app: &mut App) -> bool {
-    let data: PlayData = serde_json::from_str(include_str!("play.json")).expect("play.json 的格式不正確，請重新匯出");
-    let rest = data.objects.iter().map(|o| (geom::interact::object_id(&o.target), from_matrix(&o.info.rest_local)));
-    let rest = rest.collect();
-    let player = match Player::new(&data) {
-        Ok(player) => player,
-        Err(e) => {
-            error!("積木無法執行：{e}");
-            return false;
-        }
-    };
-    let logic = player.has_logic();
-    if data.logic.as_ref().is_some_and(|l| l["sound"] == true) {
+pub(crate) fn add(app: &mut App, start: usize) {
+    let plays: Vec<Option<PlayData>> =
+        serde_json::from_str(include_str!("play.json")).expect("play.json 的格式不正確，請重新匯出");
+    let plays: Vec<PlayData> = plays.into_iter().map(Option::unwrap_or_default).collect();
+    if plays.iter().any(|p| p.logic.as_ref().is_some_and(|l| l["sound"] == true)) {
         speaker::add(app);
     }
-    let running = resource_exists::<Objects>;
-    app.insert_non_send(Game { player, rest, physics: prepare(&data) })
+    app.insert_non_send(Game::new(&plays[start], None))
+        .insert_resource(Plays(plays))
         .init_resource::<Taps>()
         .init_resource::<Pad>()
-        .add_systems(Startup, (words::spawn, pad::spawn))
+        .add_systems(Startup, (words::spawn, |game: NonSend<Game>, mut commands: Commands| pad::spawn(game.player.pad(), &mut commands)))
+        .add_systems(Update, enter.run_if(resource_exists_and_changed::<Enter>))
         .add_systems(Update, look::find_objects.run_if(resource_exists::<Measured>))
         .add_systems(Update, (pad::touch, press, words::answer, words::keys).chain().before(camera::control).run_if(running))
         .add_systems(
@@ -81,16 +83,74 @@ pub(crate) fn add(app: &mut App) -> bool {
                 .before(camera::project)
                 .run_if(running),
         );
-    logic
 }
 
-/// 凹的物件要拆解，可能要幾秒，放在背景做。
-fn prepare(data: &PlayData) -> Option<Receiver<Result<PlayPhysics, String>>> {
+/// 找到物件了，而且不是正在換場景。
+fn running(objects: Option<Res<Objects>>, scenes: Res<Scenes>) -> bool {
+    objects.is_some() && scenes::playing(&scenes)
+}
+
+/// 換場景：積木、物理、搖桿與聲音都重新開始。
+fn enter(
+    enter: Res<Enter>,
+    plays: Res<Plays>,
+    mut game: NonSendMut<Game>,
+    mut pad: ResMut<Pad>,
+    speaker: Option<ResMut<Speaker>>,
+    old: Query<Entity, With<pad::Shown>>,
+    mut commands: Commands,
+) {
+    *game = Game::new(&plays.0[enter.scene], Some(&enter));
+    *pad = Pad::default();
+    old.iter().for_each(|e| commands.entity(e).despawn());
+    pad::spawn(game.player.pad(), &mut commands);
+    if let Some(mut speaker) = speaker {
+        speaker.reset();
+    }
+    commands.remove_resource::<Objects>();
+    commands.remove_resource::<Measured>();
+}
+
+impl Game {
+    /// `enter` 是從別的場景走過來；一開始是 `None`。
+    fn new(data: &PlayData, enter: Option<&Enter>) -> Self {
+        let mut data = data.clone();
+        let land = enter.and_then(|e| {
+            let land = e.land.as_ref()?;
+            let target = data.objects.iter().map(|o| &o.target).find(|t| object_id(t) == land.object)?;
+            Some((target.clone(), land.by))
+        });
+        if let Some((target, by)) = &land {
+            data.land(target, by);
+        }
+        if let (Some(e), Some(logic)) = (enter, &mut data.logic) {
+            logic["carried"] = e.vars.clone().into();
+        }
+        let (player, broken) = match Player::new(&data) {
+            Ok(player) => (player, false),
+            Err(e) => {
+                error!("積木無法執行：{e}");
+                data.logic = None;
+                (Player::new(&data).expect("play.json 的格式不正確，請重新匯出"), true)
+            }
+        };
+        let rest = data.objects.iter().map(|o| (object_id(&o.target), from_matrix(&o.info.rest_local))).collect();
+        Self { player, rest, physics: prepare(&data, land), press: None, broken }
+    }
+}
+
+/// 凹的物件要拆解，可能要幾秒，放在背景做。`land` 是從入口出現的物件與移動。
+fn prepare(data: &PlayData, land: Option<(AnimTarget, M4)>) -> Option<Receiver<Result<PlayPhysics, String>>> {
     let saved = data.physics.clone()?;
     let scene = data.scene();
     let (tx, done) = channel();
     let job = move || {
-        let made = PhysicsData::read(&saved).and_then(|data| PlayPhysics::new(data, &scene));
+        let made = PhysicsData::read(&saved).and_then(|mut data| {
+            if let Some((target, by)) = &land {
+                data.land(&scene, target, by);
+            }
+            PlayPhysics::new(data, &scene)
+        });
         // 遊戲先關掉時沒有人收
         let _ = tx.send(made);
     };
@@ -128,12 +188,12 @@ fn press(
     mut hands: ResMut<Hands>,
     mut taps: ResMut<Taps>,
     mut clips: ResMut<Clips>,
-    mut press: Local<Option<Press>>,
 ) {
+    let Game { player, press, .. } = &mut *game;
     taps.0.clear();
     let ray = |at| view.iter().find(|(c, _)| c.is_active).and_then(|(c, from)| c.viewport_to_world(from, at).ok());
     let into = model.affine().inverse();
-    if let Some(p) = &mut *press {
+    if let Some(p) = press {
         let now = match p.finger {
             Some(id) => touches.get_pressed(id).map(|t| t.position()),
             None => window.cursor_position().filter(|_| buttons.pressed(MouseButton::Left)),
@@ -144,24 +204,24 @@ fn press(
             None if p.finger.is_none() && buttons.pressed(MouseButton::Left) => {}
             None => {
                 if let Some((id, _)) = p.hit.as_ref().filter(|_| !p.moved) {
-                    game.player.click(id);
+                    player.click(id);
                 }
-                game.player.release();
+                player.release();
                 *press = None;
             }
             Some(at) => {
                 if !p.moved && (two || at.distance(p.start) > DRAG) {
                     p.moved = true;
                     if let Some((id, point)) = p.hit.as_ref().filter(|_| p.keep && !two)
-                        && game.player.grab(id, *point)
+                        && player.grab(id, *point)
                         && clips.playing().is_some()
                     {
                         clips.stop();
                     }
                 }
-                if let Some(ray) = ray(at).filter(|_| game.player.holding()) {
+                if let Some(ray) = ray(at).filter(|_| player.holding()) {
                     let dir = into.transform_vector3(*ray.direction);
-                    game.player.drag(to_mm(into.transform_point3(ray.origin)), to_direction(dir));
+                    player.drag(to_mm(into.transform_point3(ray.origin)), to_direction(dir));
                 }
             }
         }
@@ -179,7 +239,7 @@ fn press(
                 let mine = |e| objects.owner(e).is_some();
                 let hits = cast.cast_ray(ray, &MeshRayCastSettings::default().with_filter(&mine));
                 let hit = hits.first().and_then(|(e, hit)| Some((objects.owner(*e)?.to_owned(), hit.point)));
-                new.keep = hit.as_ref().is_some_and(|(id, _)| game.player.movable(id));
+                new.keep = hit.as_ref().is_some_and(|(id, _)| player.movable(id));
                 new.hit = hit.map(|(id, at)| (id, to_mm(into.transform_point3(at))));
             }
             *press = Some(new);
@@ -197,10 +257,10 @@ fn step(
     typing: words::Typing,
     mut game: NonSendMut<Game>,
     mut speaker: Option<ResMut<Speaker>>,
+    mut scenes: ResMut<Scenes>,
     mut cameras: Query<(&mut Transform, &mut ModelCamera), Without<Model>>,
-    mut broken: Local<bool>,
 ) {
-    if *broken {
+    if game.broken {
         return;
     }
     match game.physics.as_ref().map(Receiver::try_recv) {
@@ -212,12 +272,12 @@ fn step(
         Some(Err(TryRecvError::Empty)) => return,
         Some(Ok(Err(e))) => {
             error!("物理無法開始：{e}");
-            *broken = true;
+            game.broken = true;
             return;
         }
         Some(Err(TryRecvError::Disconnected)) => {
             error!("物理無法開始");
-            *broken = true;
+            game.broken = true;
             return;
         }
     }
@@ -239,7 +299,7 @@ fn step(
         Ok(to) => to,
         Err(e) => {
             error!("積木停下來了：{e}");
-            *broken = true;
+            game.broken = true;
             return;
         }
     };
@@ -248,6 +308,11 @@ fn step(
     }
     if let Some(speaker) = &mut speaker {
         speaker.run(&game.player.out().sounds);
+    }
+    if let Some(go) = &game.player.out().scene
+        && !scenes.travel(&go.entry, go.secs as f32, go.vars.clone())
+    {
+        warn!("匯出的內容沒有積木要去的場景：{}", go.entry);
     }
     let Some((at, camera)) = &mut camera else { return };
     if locks(&game) != before {

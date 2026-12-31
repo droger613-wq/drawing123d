@@ -29,7 +29,7 @@ pub use deform::{VertexMap, Worn};
 pub use frame::{ActFrame, act_frame};
 pub use preset::{Key, Preset, motion_from_poses};
 pub use reel::Reel;
-pub use script::{Member, Script, ScriptStep};
+pub use script::{Member, Script, ScriptStep, node_bounds};
 pub use stage::{Bounds, Shown, ShownFigure, Stage, World};
 
 /// 一套骨架最多幾根骨頭。
