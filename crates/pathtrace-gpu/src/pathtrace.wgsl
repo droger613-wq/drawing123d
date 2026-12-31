@@ -343,16 +343,20 @@ fn sun(s: Surface, inside: bool) -> vec3<f32> {
         sun_turn = sun_turn + 1u;
         return clear_to(s.open, sun_point(sun_sample, sun_turn));
     }
-    let start = clear_to(s.open, sun_point(sun_sample * sun_rays, 0u));
-    var sum = start;
+    // 迴圈只留一個出口：中途 return 的寫法在 Mesa 的模擬顯示卡（llvmpipe）會當掉
+    var start = vec3<f32>(0.0);
+    var sum = vec3<f32>(0.0);
     var same = true;
-    for (var k = 1u; k < sun_rays; k = k + 1u) {
-        if (k == PROBE && same) { return start; }
+    var k = 0u;
+    loop {
+        if (k >= sun_rays || (k == PROBE && same)) { break; }
         let one = clear_to(s.open, sun_point(sun_sample * sun_rays + k, 0u));
+        if (k == 0u) { start = one; }
         same = same && all(one == start);
         sum = sum + one;
+        k = k + 1u;
     }
-    return sum / f32(sun_rays);
+    return sum / f32(k);
 }
 
 // 太陽在表面上的亮點（GGX）
