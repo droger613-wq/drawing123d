@@ -55,6 +55,11 @@ impl Doc {
         self.figures_of(view.nodes)
     }
 
+    /// 有動作可以播放的人物。
+    pub fn has_motions(&self) -> bool {
+        self.figures().iter().any(|f| !f.rig.motions.is_empty())
+    }
+
     fn figures_of<'a>(&'a self, nodes: &'a [SceneNode]) -> Vec<Figure<'a>> {
         let mut out = Vec::new();
         each_figure(nodes, &mut |node, id| out.extend(self.rig(id).map(|rig| Figure { node, rig })));

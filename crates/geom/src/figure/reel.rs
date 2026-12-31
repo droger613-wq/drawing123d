@@ -88,7 +88,7 @@ pub(super) fn reels(script: &Script, stage: &Stage, clip: Option<&Playing<'_>>) 
         let tracks = props.chain(bones).zip(&paths).flat_map(|((node, rest), path)| channels(node, rest.as_ref(), &times, path));
         Reel { channels: tracks.collect(), again: (settled, end) }
     };
-    script.cast.iter().enumerate().map(one).collect()
+    script.acting().enumerate().map(one).collect()
 }
 
 fn near3(a: [f64; 3], b: [f64; 3], by: f64) -> bool {

@@ -21,6 +21,18 @@ fn upstairs(mut scenes: ResMut<drawing123d::Scenes>) {
 
 Use a name or an id. Each change removes the old `Model` with everything in it and sends `ModelReady` again once the new one is in place. `Clips` holds only the animations of that scene.
 
+## Characters
+
+Characters come with their bones and motions. `Figures` plays them, using the names you gave the character and the motion:
+
+```rust
+fn walk(mut figures: ResMut<drawing123d::Figures>) {
+    figures.play("Worker", "Walk");
+}
+```
+
+`play()` repeats, `once()` plays a motion once and goes back to the previous one, `stop()` returns to standing, and `list()` shows what each character can do. Motions move only the bones; to send a character somewhere, move the object whose `Part` has the same `id`. While the guide runs, the guide decides.
+
 ## Custom properties
 
 Select an object in Drawing123D and fill in names and values under Custom properties in the Properties panel. Your code reads them from `Part`:

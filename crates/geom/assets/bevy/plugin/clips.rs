@@ -123,6 +123,10 @@ impl Graph {
     pub(crate) fn node(&self, file: usize) -> AnimationNodeIndex {
         self.nodes[file]
     }
+
+    pub(crate) fn file(&self, file: usize) -> &Handle<AnimationClip> {
+        &self.files[file]
+    }
 }
 
 /// 動畫會動到的物件原來的位置，換段時先放回去。
@@ -195,7 +199,10 @@ pub(crate) fn apply(
     let file = clips.playing.map(|i| clips.files[i]);
     for mut player in &mut players {
         if restart {
-            player.stop_all();
+            // 人物自己的動作不歸這裡管
+            for file in clips.files.iter().copied().chain(clips.acts.clone()) {
+                player.stop(graph.nodes[file]);
+            }
         }
         let (Some(i), Some(file)) = (clips.playing, file) else { continue };
         let node = graph.nodes[file];

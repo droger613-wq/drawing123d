@@ -505,13 +505,14 @@ fn viewer_style(a: &ExportArgs, allowed: bool) -> Result<ViewerStyle, ApiError> 
 /// HTML 與 Bevy 專案要不要放動畫段落，以及放哪些互動內容；其他格式只有動畫。
 pub(crate) fn html_content(a: &ExportArgs, html: bool, doc: &doc::Doc) -> Result<(bool, Interactive), ApiError> {
     let only = Interactive::default();
+    let bevy = a.out.to_lowercase().ends_with(".zip");
     if a.include.is_some() && !html {
         return Err(ApiError::new(Code::Usage, "--include 只用於 HTML 與 Bevy 匯出"));
     }
     match a.include.as_deref() {
-        None | Some("all") => Ok((true, Interactive { nodes: html, logic: html, physics: html && doc.physics_moves(), camera: html, guide: html })),
+        None | Some("all") => Ok((true, Interactive { nodes: html, logic: html, physics: html && doc.physics_moves(), camera: html, guide: html, motions: bevy })),
         Some("animation") => Ok((true, only)),
-        Some(x @ ("interact" | "logic" | "physics" | "camera" | "guide")) if !a.clips.is_empty() || a.sequence => {
+        Some(x @ ("interact" | "logic" | "physics" | "camera" | "guide" | "figures")) if !a.clips.is_empty() || a.sequence => {
             Err(ApiError::new(Code::Usage, format!("--include {x} 不含動畫，不能再指定段落")))
         }
         Some("interact") => Ok((false, Interactive { nodes: true, ..only })),
@@ -526,7 +527,12 @@ pub(crate) fn html_content(a: &ExportArgs, html: bool, doc: &doc::Doc) -> Result
         Some("camera") => Ok((false, Interactive { camera: true, ..only })),
         Some("guide") if doc.guide.is_empty() => Err(ApiError::new(Code::Usage, "沒有解說步驟；先用 guide_set 加上步驟")),
         Some("guide") => Ok((false, Interactive { guide: true, ..only })),
-        Some(x) => Err(ApiError::new(Code::Usage, format!("不認得的內容「{x}」，可用：all、animation、interact、logic、physics、camera、guide"))),
+        Some("figures") if !bevy => {
+            Err(ApiError::new(Code::Usage, "--include figures 只用於 Bevy 專案（.zip）匯出"))
+        }
+        Some("figures") if !doc.has_motions() => Err(ApiError::new(Code::Usage, "沒有可以播放動作的人物")),
+        Some("figures") => Ok((false, Interactive { motions: true, ..only })),
+        Some(x) => Err(ApiError::new(Code::Usage, format!("不認得的內容「{x}」，可用：all、animation、interact、logic、physics、camera、guide、figures"))),
     }
 }
 

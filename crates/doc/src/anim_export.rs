@@ -29,6 +29,8 @@ pub struct Interactive {
     pub camera: bool,
     /// 解說步驟，會一起帶上它播放的動畫。
     pub guide: bool,
+    /// 每個人物的骨架與全部動作，給遊戲專案播放。
+    pub motions: bool,
 }
 
 /// 匯出規劃。
@@ -48,7 +50,7 @@ pub struct AnimExportPlan {
     pub physics: bool,
     /// 鏡頭的資料；沒要求或沒有設定時為 `None`。
     pub camera: Option<Value>,
-    /// 解說裡人物的演出，步驟由 [`Doc::guide_viewer`] 補上；沒要求或沒有人物做事時為 `None`。
+    /// 人物的骨架與演出，步驟由 [`Doc::guide_viewer`] 補上；沒要求或沒有人物時為 `None`。
     pub acts: Option<Script>,
     /// 全部段落的診斷（含無法以 TRS 表示的目標）。
     pub diags: Vec<AnimDiag>,
@@ -128,7 +130,7 @@ impl Doc {
         let mut mesh_keys: HashMap<String, usize> = HashMap::new();
 
         // 跟著骨頭動的網格各有自己的比重，不和別的物件共用
-        let worn = if content.guide { self.worn_solids() } else { Default::default() };
+        let worn = self.worn_solids(content);
 
         let mut ensure = |t: &AnimTarget, nodes: &mut Vec<GlbSceneNode>| -> Option<usize> {
             let mut chain = scene.ancestors(t);
@@ -226,7 +228,7 @@ impl Doc {
         }
 
         // 骨頭接在全部物件後面
-        let acts = if content.guide { self.figure_script(&scene, &mut nodes, &index) } else { None };
+        let acts = self.figure_script(content, &scene, &mut nodes, &index);
 
         let mut animations = Vec::new();
         let mut summaries = Vec::new();

@@ -28,6 +28,8 @@ pub struct Member {
     /// 在模型檔是第幾個節點，以及第一根骨頭的節點；其他骨頭照順序接在後面。
     pub node: usize,
     pub bones: usize,
+    /// 解說裡有安排；沒有的只帶著自己的動作。
+    pub acts: bool,
 }
 
 /// 解說的一步。
@@ -129,7 +131,10 @@ impl Script {
     /// 每一步的每一種演法。`bounds` 是節點在模型裡的外框（世界座標）。
     pub fn takes(&self, bounds: &dyn Fn(usize) -> Option<Bounds>) -> Vec<Take> {
         let world = Here { script: self, bounds };
-        let cast: Vec<String> = self.cast.iter().map(|m| m.id.clone()).collect();
+        let cast: Vec<String> = self.acting().map(|m| m.id.clone()).collect();
+        if cast.is_empty() {
+            return Vec::new();
+        }
         let mut out: Vec<Take> = Vec::new();
         let mut ways: Vec<Way> = Vec::new();
         let mut known: HashMap<String, usize> = HashMap::new();
@@ -163,6 +168,11 @@ impl Script {
             todo.extend(step.next.iter().map(|n| (*n, now)));
         }
         out
+    }
+
+    /// 解說裡會做事的人物，順序和 [`Stage`] 的一樣。
+    pub(super) fn acting(&self) -> impl Iterator<Item = &Member> {
+        self.cast.iter().filter(|m| m.acts)
     }
 
     fn clip(&self, step: usize) -> Option<&AnimClip> {

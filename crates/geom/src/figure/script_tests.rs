@@ -28,7 +28,7 @@ fn script(steps: Vec<ScriptStep>) -> (Script, Vec<GlbSceneNode>, Vec<Option<Boun
     let spots = [("bench", ([1500.0, 0.0, 0.0], 0.0)), ("wall", ([0.0, 1500.0, 0.0], 90.0))];
     let out = Script {
         scene,
-        cast: vec![Member { id: "g".into(), rig, base: DMat4::IDENTITY, node: 0, bones: 2 }],
+        cast: vec![Member { id: "g".into(), rig, base: DMat4::IDENTITY, node: 0, bones: 2, acts: true }],
         spots: spots.map(|(id, to)| (id.to_owned(), to)).into(),
         nodes: names.into_iter().zip(0..).collect(),
         steps,

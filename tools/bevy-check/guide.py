@@ -62,4 +62,4 @@ steps = [
 ]
 ops("guide.json", [{"op": "scene_switch", "id": first},
                    {"op": "guide_set", "steps": steps, "music": {"sound": "calm", "volume": 50}}])
-print(door, table)
+print(door, table, arm)

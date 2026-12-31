@@ -3,10 +3,7 @@
 use super::script::{Step, Take};
 use super::{Begin, Guide};
 use crate::clips::{self, Graph};
-use crate::parts::ModelReady;
 use crate::scenes::Enter;
-use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling};
-use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 
 /// 和這一步的動畫動到同一個物件時，照人物的。
@@ -18,17 +15,9 @@ struct Acting(Vec<super::script::Reel>);
 
 pub(super) fn add(app: &mut App) {
     app.init_resource::<Acting>()
-        .add_observer(loosen)
         .add_observer(begin)
         .add_systems(Update, (|mut now: ResMut<Acting>| now.0.clear()).run_if(resource_exists_and_changed::<Enter>).before(play))
         .add_systems(Update, play.after(clips::apply).run_if(|guide: Res<Guide>| guide.on));
-}
-
-/// 人物會走出原來的範圍，所以一直都畫；範圍用站好的樣子算。
-fn loosen(_: On<ModelReady>, skins: Query<Entity, With<SkinnedMesh>>, mut commands: Commands) {
-    for skin in &skins {
-        commands.entity(skin).remove::<DynamicSkinnedMeshBounds>().insert(NoFrustumCulling);
-    }
 }
 
 fn begin(_: On<Begin>, mut guide: ResMut<Guide>, mut now: ResMut<Acting>) {

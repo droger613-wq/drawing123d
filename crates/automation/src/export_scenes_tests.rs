@@ -109,6 +109,10 @@ fn the_guide_goes_along_or_alone() {
     let out = export(&dir, "one.html", include("guide", Some("current"))).unwrap();
     assert_eq!((&out["guide_steps"], &config(&dir, "one.html")["guide"]["steps"][0]["text"]), (&json!(1), &json!("回家")));
 
+    // 人物的動作只有 Bevy 專案放得下，而且要有
+    assert_eq!(refused("f.html", include("figures", None)), Code::Usage);
+    assert_eq!(refused("f.zip", include("figures", None)), Code::Usage);
+
     // Bevy 專案也一樣；只放解說時不附執行積木的程式
     for (what, scenes, steps) in [("guide", None, 2), ("all", None, 2), ("guide", Some("current"), 1)] {
         assert_eq!(export(&dir, "g.zip", include(what, scenes)).unwrap()["guide_steps"], json!(steps), "{what}");

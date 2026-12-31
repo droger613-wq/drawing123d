@@ -5,6 +5,7 @@
 
 mod camera;
 mod clips;
+mod figures;
 #[cfg(feature = "guide")]
 mod guide;
 mod parts;
@@ -21,6 +22,7 @@ mod text;
 
 pub use camera::ModelCamera;
 pub use clips::{Clip, Clips};
+pub use figures::{Figure, Figures, Motion};
 #[cfg(feature = "guide")]
 pub use guide::Guide;
 pub use parts::{Model, ModelReady, Part};
@@ -67,6 +69,7 @@ impl Plugin for Drawing123dPlugin {
         let scene = &setup.scenes[start];
         let play = self.play && cfg!(feature = "play");
         clips::add(app, scene, clips::Auto { on: self.autoplay, play }, touring);
+        figures::add(app, scene);
         camera::add(app, scene.camera.clone(), self.camera, self.light);
         scenes::add(app, setup, touring);
         parts::add(app);

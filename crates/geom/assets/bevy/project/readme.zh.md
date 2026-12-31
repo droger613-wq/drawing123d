@@ -21,6 +21,18 @@ fn upstairs(mut scenes: ResMut<drawing123d::Scenes>) {
 
 名稱或 id 都可以。每次換場景，舊的 `Model` 連同裡面的東西都會拿掉，新的放好後再發一次 `ModelReady`；`Clips` 也只有那個場景的動畫。
 
+## 人物
+
+人物的骨架和動作都在裡面。`Figures` 讓人物做動作，人物和動作都用取的名稱：
+
+```rust
+fn walk(mut figures: ResMut<drawing123d::Figures>) {
+    figures.play("工人", "走路");
+}
+```
+
+`play()` 一直重複，`once()` 做一次再回到原來的動作，`stop()` 站好，`list()` 列出每個人物會的動作。動作只移動骨頭；要讓人物走到別的地方，移動 `Part` 的 `id` 和人物相同的物件。解說進行時由解說決定動作。
+
 ## 自訂屬性
 
 在 Drawing123D 選取物件，「屬性」面板的「自訂屬性」可以填「名稱＝值」，程式從 `Part` 讀：

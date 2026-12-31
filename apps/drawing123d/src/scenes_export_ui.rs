@@ -25,6 +25,7 @@ impl AnimExportDialog {
             physics: self.physics == Some(true),
             camera: self.camera == Some(true),
             guide: self.guide == Some(true),
+            motions: self.motions == Some(true),
         }
     }
 }
@@ -56,6 +57,7 @@ impl AnimCtrlCtx<'_> {
         d.camera = (html && any(&|doc| !doc.interact.camera.is_empty())).then_some(matches!(focus, All | Camera | Logic | Bevy));
         let told = |doc: &Doc| doc.guide.steps.iter().any(|s| s.scene == doc.scenes().active());
         d.guide = (html && any(&told)).then_some(matches!(focus, All | Guide | Bevy));
+        d.motions = (d.bevy.is_some() && any(&Doc::has_motions)).then_some(true);
         // 剛加完節點時最後一個物件還選著，互動匯出預設不受選取影響
         let still = [d.interact, d.logic, d.physics, d.camera, d.guide].iter().all(|on| *on != Some(true));
         d.only_selected = (!every && !self.selection.is_empty()).then_some(d.bevy.is_none() && still);
@@ -137,6 +139,10 @@ pub(crate) fn html_options_ui(ui: &mut Ui, i18n: &I18n, d: &mut AnimExportDialog
     if let Some(on) = &mut d.guide {
         ui.checkbox(on, i18n.t("dialog.anim_export.guide"))
             .on_hover_text(i18n.t("dialog.anim_export.guide_tip"));
+    }
+    if let Some(on) = &mut d.motions {
+        ui.checkbox(on, i18n.t("dialog.anim_export.motions"))
+            .on_hover_text(i18n.t("dialog.anim_export.motions_tip"));
     }
     if let Some(on) = &mut d.only_selected {
         ui.checkbox(on, i18n.t("dialog.anim_export.only_selected"));
