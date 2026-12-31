@@ -44,6 +44,46 @@ fn 雜點變少() {
     }
 }
 
+/// 四周都是同一片一般表面的像素（不含背景、物件邊緣和金屬）。
+fn inside(l: &Layers) -> Vec<bool> {
+    let (w, n) = (l.width, l.spp as f32);
+    let whole = |p: &Pixel| p.normal[3] == n && p.albedo[3] == 0.0;
+    let same = |a: &Pixel, b: &Pixel| (0..3).all(|k| (a.normal[k] - b.normal[k]).abs() < 1e-3 * n);
+    let near = |i: usize, p: &Pixel| {
+        [i.wrapping_sub(1), i + 1, i.wrapping_sub(w), i + w].iter().all(|q| l.pixels.get(*q).is_some_and(|q| same(p, q)))
+    };
+    l.pixels.iter().enumerate().map(|(i, p)| whole(p) && near(i, p)).collect()
+}
+
+/// 表面內部的線性亮度和標準答案差多少（方均根）。
+fn error(light: &[[f32; 4]], spp: u32, truth: &[[f32; 4]], picked: &[bool]) -> f32 {
+    let off = |(a, b): (&[f32; 4], &[f32; 4])| (lum(*a) / spp as f32 - lum(*b) / 256.0).powi(2);
+    let all: Vec<f32> = light.iter().zip(truth).zip(picked).filter(|(_, p)| **p).map(|(ab, _)| off(ab)).collect();
+    (all.iter().sum::<f32>() / all.len() as f32).sqrt()
+}
+
+#[test]
+fn 表面內部的雜點少一半以上() {
+    let s = wall(TriMat::default());
+    let sum = |l: &Layers| -> Vec<[f32; 4]> {
+        l.pixels.iter().map(|p| std::array::from_fn(|k| p.direct[k] + p.indirect[k])).collect()
+    };
+    let best = layers(&s, 256);
+    let (truth, picked) = (sum(&best), inside(&best));
+    for spp in [4, 16, 64] {
+        let l = layers(&s, spp);
+        let before = error(&sum(&l), spp, &truth, &picked);
+        let after = error(&denoise(l, 4), spp, &truth, &picked);
+        // 直接寫 stderr，自動檢查的記錄裡看得到數字
+        let _ = std::io::Write::write_fmt(
+            &mut std::io::stderr(),
+            format_args!("[denoise] 取樣 {spp} 次：{before:.5} → {after:.5}\n"),
+        );
+        // 標準答案自己也有雜點，取樣多時比不出來
+        assert!(spp == 64 || after < before * 0.5, "取樣 {spp} 次：{before:.5} → {after:.5}");
+    }
+}
+
 #[test]
 fn 分層加起來就是原來的圖() {
     let s = wall(TriMat { metalness: 1.0, roughness: 0.3, emissive: [0.0; 3] });

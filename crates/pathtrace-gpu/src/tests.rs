@@ -148,7 +148,8 @@ fn 不允許軟體_gpu_時回錯誤讓_auto_改用_cpu() {
     }
 }
 
-/// 降噪後離「算很多次」的圖更近，而且 GPU 與 CPU 看起來一樣。
+/// 降噪後離「算很多次」的圖更近，而且 GPU 與 CPU 看起來一樣。效果好多少在 automation 的
+/// denoise 測試裡量；這裡整張圖平均，大半是沒有雜點的背景。
 #[test]
 fn 降噪後更接近算很多次的圖() {
     let scene = test_scene();
@@ -159,15 +160,16 @@ fn 降噪後更接近算很多次的圖() {
     let (before, _) = image_diff(&noisy, &truth, 64);
     let (after, bad) = image_diff(&clean, &truth, 64);
     log(&format!("降噪 {w}x{h} spp={spp}：平均差 {before:.2} → {after:.2}/255，差>64 像素={:.2}%", bad * 100.0));
-    assert!(after < before * 0.8, "降噪前 {before:.2}、降噪後 {after:.2}");
+    assert!(after < before, "降噪前 {before:.2}、降噪後 {after:.2}");
 
     let tracer = WgpuTracer::default();
     let prep = prepare(&scene, ISO, ISO_UP, w, h, None).unwrap();
     match tracer.render(&prep, Quality { spp, denoise: true }, true) {
         Ok(gpu) => {
             let (mean, _) = image_diff(&gpu, &truth, 64);
-            log(&format!("GPU 降噪後平均差 {mean:.2}/255"));
-            assert!(mean < before * 0.8, "GPU 降噪後 {mean:.2}");
+            let (apart, bad) = image_diff(&gpu, &clean, 64);
+            log(&format!("GPU 降噪後平均差 {mean:.2}/255，與 CPU 差 {apart:.2}/255"));
+            assert!(mean < before && apart < 2.0 && bad < 0.02, "GPU 降噪後 {mean:.2}，與 CPU 差 {apart:.2}、{bad:.3}");
         }
         Err(e) => log(&format!("SKIP 沒有可用的 GPU：{e}")),
     }
