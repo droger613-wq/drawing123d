@@ -1,4 +1,7 @@
 use super::*;
+use geom::Transform;
+use geom::anim::eval::Poses;
+use geom::figure::act_frame;
 use geom::figure::{Body, Grip, Preset};
 use geom::guide::Guide;
 use geom::interact::Entry;

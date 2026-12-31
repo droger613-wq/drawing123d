@@ -7,6 +7,7 @@ use crate::Doc;
 use geom::anim::bake::{BakeOpts, BakedClip, bake_clip};
 use geom::anim::math::{self, M4};
 use geom::anim::{AnimDiag, AnimScene, AnimTarget, LoopMode};
+use geom::figure::Script;
 use geom::interact::draggable_node;
 use geom::physics::BodyKind;
 use geom::glb::{GlbAnimation, GlbChannel, GlbPath, GlbSceneNode};
@@ -47,6 +48,8 @@ pub struct AnimExportPlan {
     pub physics: bool,
     /// 鏡頭的資料；沒要求或沒有設定時為 `None`。
     pub camera: Option<Value>,
+    /// 解說裡人物的演出，步驟由 [`Doc::guide_viewer`] 補上；沒要求或沒有人物做事時為 `None`。
+    pub acts: Option<Script>,
     /// 全部段落的診斷（含無法以 TRS 表示的目標）。
     pub diags: Vec<AnimDiag>,
 }
@@ -124,6 +127,9 @@ impl Doc {
         let mut meshes: Vec<ExportItem> = Vec::new();
         let mut mesh_keys: HashMap<String, usize> = HashMap::new();
 
+        // 跟著骨頭動的網格各有自己的比重，不和別的物件共用
+        let worn = if content.guide { self.worn_solids() } else { Default::default() };
+
         let mut ensure = |t: &AnimTarget, nodes: &mut Vec<GlbSceneNode>| -> Option<usize> {
             let mut chain = scene.ancestors(t);
             chain.push(t.clone());
@@ -167,7 +173,8 @@ impl Doc {
             let custom = self.resolve_custom(f.mat).cloned();
             let textures = geom::referenced_textures(&self.textures, custom.as_ref());
             let key = format!(
-                "{}|{}|{:?}|{:?}",
+                "{}|{}|{}|{:?}|{:?}",
+                worn.get(f.id).copied().unwrap_or_default(),
                 geom::geom_key(&f.geom),
                 f.color,
                 f.mat,
@@ -217,6 +224,9 @@ impl Doc {
         if meshes.is_empty() && faces.is_empty() {
             return Err("沒有可以輸出的實體".into());
         }
+
+        // 骨頭接在全部物件後面
+        let acts = if content.guide { self.figure_script(&scene, &mut nodes, &index) } else { None };
 
         let mut animations = Vec::new();
         let mut summaries = Vec::new();
@@ -275,6 +285,7 @@ impl Doc {
                     // 只給積木或解說播放，不列在段落選單
                     "d123_logic_only": n >= asked,
                 }),
+                compact: false,
             });
         }
         let mut setup = interact
@@ -300,6 +311,7 @@ impl Doc {
             physics: physics && setup.is_some(),
             interact: setup,
             camera: if content.camera { self.camera_viewer(&index) } else { None },
+            acts,
             diags,
         })
     }

@@ -14,7 +14,7 @@ fn unpack_play(part: BevyPart, title: &str, lang: ViewerLang, glb: &[u8], play: 
     let moves = GlbChannel { node: 0, path: GlbPath::Scale, times: vec![0.0], values: vec![1.0; 3] };
     let clip = |id: &str, channels| {
         let extras = json!({ "d123_clip_id": id, "d123_loop_mode": "ping_pong" });
-        GlbAnimation { name: "開門".into(), channels, extras }
+        GlbAnimation { name: "開門".into(), channels, extras, compact: false }
     };
     let clips = [clip("empty", vec![]), clip("c1", vec![moves])];
     let camera = json!({ "start": null, "lockTurn": true, "lockZoom": false });

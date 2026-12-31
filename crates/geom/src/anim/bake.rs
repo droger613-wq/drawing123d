@@ -309,7 +309,7 @@ fn refine(
 
 /// 貪婪精簡：從保留的一格往後延伸，直到中間有一格無法由兩端內插表示，
 /// 或碰到必要時間點。
-fn simplify<V: Copy>(
+pub(crate) fn simplify<V: Copy>(
     times: &[f64],
     forced: &[bool],
     vals: &[V],

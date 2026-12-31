@@ -15,21 +15,38 @@ pub struct Worn {
     edges: Vec<VertexBones>,
 }
 
+/// 整個跟著第一根骨頭。
+pub(crate) const WHOLE: VertexBones = [(0, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)];
+
 fn bits(p: &[f32]) -> [u32; 3] {
     // 加 0 讓 -0 和 0 相同
     [p[0], p[1], p[2]].map(|v| (v + 0.0).to_bits())
+}
+
+/// 從頂點的位置查它跟著哪些骨頭。
+#[derive(Clone, Debug)]
+pub struct VertexMap(HashMap<[u32; 3], VertexBones>);
+
+impl VertexMap {
+    /// `mesh` 和 `hash` 是比重對應的網格；對不上時是 `None`。
+    pub fn new(skin: &Skin, mesh: &WeldedMesh, hash: &str) -> Option<Self> {
+        let read = |w: &Weights| w.vertices().ok().filter(|v| w.mesh == hash && v.len() * 3 == mesh.positions.len());
+        let all = skin.weights.as_ref().and_then(read)?;
+        Some(Self(mesh.positions.chunks_exact(3).map(bits).zip(all).collect()))
+    }
+
+    /// 查不到的點跟著第一根骨頭。
+    pub fn at(&self, p: &[f32]) -> VertexBones {
+        self.0.get(&bits(p)).copied().unwrap_or(WHOLE)
+    }
 }
 
 impl Worn {
     /// `source` 是比重對應的網格與它的 hash；對不上時整個跟著第一根骨頭。
     pub fn new(skin: &Skin, place: DMat4, shown: &DisplayMesh, source: Option<(&WeldedMesh, &str)>) -> Self {
         let mut out = Self { skin: skin.clone(), place, points: None, edges: Vec::new() };
-        let Some((mesh, hash)) = source else { return out };
-        let read = |w: &Weights| w.vertices().ok().filter(|v| w.mesh == hash && v.len() * 3 == mesh.positions.len());
-        let Some(all) = skin.weights.as_ref().and_then(read) else { return out };
-        let known: HashMap<[u32; 3], VertexBones> = mesh.positions.chunks_exact(3).map(bits).zip(all).collect();
-        let first: VertexBones = [(0, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)];
-        let find = |p: &[f32]| known.get(&bits(p)).copied().unwrap_or(first);
+        let Some(known) = source.and_then(|(mesh, hash)| VertexMap::new(skin, mesh, hash)) else { return out };
+        let find = |p: &[f32]| known.at(p);
         out.points = Some(shown.positions.chunks_exact(3).map(find).collect());
         out.edges = shown.edges.chunks_exact(3).map(find).collect();
         out

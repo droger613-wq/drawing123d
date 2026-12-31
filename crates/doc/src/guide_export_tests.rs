@@ -107,14 +107,14 @@ fn it_goes_together_with_everything_else() {
 fn one_scene_alone_keeps_its_own_steps() {
     let mut doc = house();
     doc.switch_scene("main").unwrap();
-    let plan = doc.scene_export_plan(&[], &|_, _| true, &BakeOpts::default(), ONLY).unwrap();
-    let guide = doc.guide_viewer(&[("main", &plan)]).unwrap();
+    let mut plan = doc.scene_export_plan(&[], &|_, _| true, &BakeOpts::default(), ONLY).unwrap();
+    let guide = doc.guide_viewer(&mut [("main", &mut plan)]).unwrap();
     assert_eq!(guide["steps"].as_array().unwrap().len(), 1);
     // 只匯出牆：屋頂不在檔案裡，不標示
     let wall = doc.nodes[0].id().to_owned();
-    let plan = doc.scene_export_plan(&[], &|top, _| top == wall, &BakeOpts::default(), ONLY).unwrap();
-    assert!(doc.guide_viewer(&[("main", &plan)]).unwrap()["steps"][0].get("mark").is_none());
-    assert!(doc.guide_viewer(&[("別的", &plan)]).is_none());
+    let mut plan = doc.scene_export_plan(&[], &|top, _| top == wall, &BakeOpts::default(), ONLY).unwrap();
+    assert!(doc.guide_viewer(&mut [("main", &mut plan)]).unwrap()["steps"][0].get("mark").is_none());
+    assert!(doc.guide_viewer(&mut [("別的", &mut plan)]).is_none());
 }
 
 #[test]
@@ -134,8 +134,8 @@ fn choices_point_at_steps_in_the_file() {
     assert_eq!(steps[0]["text_en"], "Lift the roof");
     // 只放一個場景：去別的場景的選項拿掉
     doc.switch_scene("main").unwrap();
-    let plan = doc.scene_export_plan(&[], &|_, _| true, &BakeOpts::default(), ONLY).unwrap();
-    let guide = doc.guide_viewer(&[("main", &plan)]).unwrap();
+    let mut plan = doc.scene_export_plan(&[], &|_, _| true, &BakeOpts::default(), ONLY).unwrap();
+    let guide = doc.guide_viewer(&mut [("main", &mut plan)]).unwrap();
     assert_eq!(guide["steps"][0]["choices"].as_array().unwrap().len(), 1);
 }
 

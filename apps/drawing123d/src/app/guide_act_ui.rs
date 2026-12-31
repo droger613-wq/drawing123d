@@ -4,11 +4,10 @@
 
 use super::state::App;
 use crate::anim_ctrl::PoseCache;
-use doc::act_frame;
 use eframe::egui;
 use geom::anim::AnimTarget;
 use geom::anim::eval::Poses;
-use geom::figure::{Bounds, Stage};
+use geom::figure::{Bounds, Stage, act_frame};
 use geom::geom_key;
 use geom::guide::GuideStep;
 use glam::{DMat4, DVec3};

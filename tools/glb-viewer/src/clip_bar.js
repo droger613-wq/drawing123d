@@ -1,5 +1,6 @@
 // 下方的播放列：選段落、播放、時間軸。
 import { AnimationMixer, Box3, LoopOnce, LoopRepeat } from 'three';
+import { isAct } from './acts.js';
 
 /// 段落選單裡「自由拖動」的值。
 const FREE = 'free';
@@ -18,7 +19,7 @@ export class ClipBar {
   constructor({ labels, gltf, metas, optional, signal, onPick }) {
     this.labels = labels;
     this.root = gltf.scene;
-    this.clips = gltf.animations || [];
+    this.clips = (gltf.animations || []).filter((c) => !isAct(c));
     this.clips.forEach((c, i) => {
       c.userData = metas?.[i] || {};
     });

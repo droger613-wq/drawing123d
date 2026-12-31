@@ -2,8 +2,8 @@
 
 mod act;
 mod build;
+mod script;
 
-pub use act::{ActFrame, act_frame};
 pub use build::FigurePlan;
 
 use crate::scenes::SceneView;

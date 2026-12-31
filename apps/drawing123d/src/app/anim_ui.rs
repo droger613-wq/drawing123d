@@ -461,6 +461,7 @@ impl App {
                         faces: plan.faces,
                         camera: plan.camera,
                         guide,
+                        acts: plan.acts,
                         bevy,
                         scenes: None,
                     });

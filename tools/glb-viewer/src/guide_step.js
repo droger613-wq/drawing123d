@@ -77,6 +77,7 @@ export class GuideStep {
     const { view, bar, gltf } = stage;
     const clip = clipFor(steps, trail, at);
     this.plays = clip.play;
+    this.act = stage.acts?.start({ steps, trail, at }) ?? null;
     bar.cue(clip.clip, !clip.play);
     this.shot = step.view ?? null;
     if (this.shot) {
@@ -85,7 +86,7 @@ export class GuideStep {
     }
     const node = step.mark && stage.byGlb(step.mark.node);
     this.mark = node ? new Mark(node, step.mark, stage.host, step.leave === 'mark' && onTap) : null;
-    this.begun = false;
+    this.begun = this.rolling = false;
     this.tick(0, 0);
   }
 
@@ -93,10 +94,19 @@ export class GuideStep {
     this.secs += dt;
     if (!this.begun && this.secs >= this.lead) {
       this.begun = true;
-      if (this.plays) this.stage.bar.play();
       if (this.shot?.frames) this.stage.view.play(this.shot);
     }
+    // 動畫等人物的手碰到才開始
+    if (!this.rolling && this.secs >= this.lead + (this.act?.cue ?? 0)) {
+      this.rolling = true;
+      if (this.plays) this.stage.bar.play();
+    }
     this.mark?.tick(now);
+  }
+
+  /// 人物疊在這一格的動畫上。
+  pose() {
+    this.act?.pose(Math.max(this.secs - this.lead, 0));
   }
 
   hit(event) {

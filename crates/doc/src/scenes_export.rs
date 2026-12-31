@@ -89,8 +89,8 @@ impl Doc {
             return Err("沒有可以輸出的實體".into());
         }
         if choice.content.guide {
-            let list: Vec<_> = out.scenes.iter().map(|s| (s.id.as_str(), &s.plan)).collect();
-            out.guide = self.guide_viewer(&list);
+            let mut list: Vec<_> = out.scenes.iter_mut().map(|s| (s.id.as_str(), &mut s.plan)).collect();
+            out.guide = self.guide_viewer(&mut list);
         }
         Ok(out)
     }

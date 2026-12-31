@@ -312,6 +312,43 @@ impl Stage {
         self.parts.iter().map(|p| p.beats.end).fold(0.0, f64::max)
     }
 
+    /// 從這時候起只剩重複的動作。
+    pub(super) fn settled(&self) -> f64 {
+        self.end() + EASE
+    }
+
+    /// 第 `k` 個人物做完之後，每隔幾秒重複一次；停著不動是 0。
+    pub(super) fn cycle(&self, k: usize) -> f64 {
+        let part = &self.parts[k];
+        let clip = part.motion.as_ref().or(part.stay.as_ref()).unwrap_or(&self.actors[k].idle);
+        if clip.cycles { clip.secs } else { 0.0 }
+    }
+
+    /// 第 `k` 個人物這一步拿過的工具。
+    pub(super) fn carries(&self, k: usize) -> Vec<&AnimTarget> {
+        let part = &self.parts[k];
+        let grips = part.stance.held.iter().flatten().chain(part.swap.as_ref().map(|s| &s.grip));
+        let mut out: Vec<&AnimTarget> = grips.map(|g| &g.tool).filter(|t| self.tools.contains_key(t)).collect();
+        out.dedup();
+        out
+    }
+
+    /// 開始時的樣子；從不同的路走到這一步，樣子相同的話演出也一樣。
+    pub(super) fn start_key(&self) -> String {
+        let round = |v: f64| (v * 1e3).round() as i64;
+        let bone = |t: &Transform| {
+            // q 和 -q 是同一個角度
+            let side = if t.q[3] < 0.0 { -1.0 } else { 1.0 };
+            (t.p.map(round), t.q.map(|v| round(v * side)), t.s.map(round))
+        };
+        let one = |p: &Part| {
+            let s = &p.stance;
+            let from: Option<Vec<_>> = s.from.as_ref().map(|pose| pose.iter().map(bone).collect());
+            format!("{:?}", (s.at.to_array().map(round), [s.turn.cos(), s.turn.sin()].map(round), &s.held, &s.stay, from))
+        };
+        self.parts.iter().map(one).collect()
+    }
+
     /// 第 `t` 秒的樣子。`moved` 是物件被這一步的動畫帶到哪裡：從模型裡的位置再怎麼移動。
     pub fn at(&self, t: f64, moved: &dyn Fn(&AnimTarget) -> DMat4) -> Shown {
         let mut out = Shown::default();
