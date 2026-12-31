@@ -88,7 +88,7 @@ fn 表面內部的雜點少一半以上() {
 
 #[test]
 fn 分層加起來就是原來的圖() {
-    let s = wall(TriMat { metalness: 1.0, roughness: 0.3, emissive: [0.0; 3] });
+    let s = wall(TriMat { metalness: 1.0, roughness: 0.3, ..Default::default() });
     let sum: Vec<[f32; 4]> =
         layers(&s, 3).pixels.iter().map(|p| std::array::from_fn(|k| p.direct[k] + p.indirect[k])).collect();
     let (_, bad) = image_diff(&tonemap_sum(&sum, 3), &raw(&s, 3), 1);
@@ -122,7 +122,7 @@ fn 邊緣兩邊不會混在一起() {
 
 #[test]
 fn 鏡面的倒影不動() {
-    let s = wall(TriMat { metalness: 1.0, roughness: 0.05, emissive: [0.0; 3] });
+    let s = wall(TriMat { metalness: 1.0, roughness: 0.05, ..Default::default() });
     let l = layers(&s, 4);
     let mirror: Vec<bool> = l.pixels.iter().map(|p| p.normal[3] == 4.0 && p.albedo[3] == 4.0 * MIRROR).collect();
     assert!(mirror.iter().filter(|m| **m).count() > 100);

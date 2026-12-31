@@ -7,9 +7,23 @@ pub struct TriMat {
     pub roughness: f32,
     /// 自發光（linear RGB）。
     pub emissive: [f32; 3],
+    /// 不透明度，1 是不透明；擬真算繪把透明的畫成玻璃。
+    pub opacity: f32,
+    /// 亮光漆的強度與粗糙度，0 是沒有漆。
+    pub clearcoat: f32,
+    pub coat_roughness: f32,
 }
 impl Default for TriMat {
-    fn default() -> Self { Self { metalness: 0.0, roughness: 0.5, emissive: [0.0; 3] } }
+    fn default() -> Self {
+        Self { metalness: 0.0, roughness: 0.5, emissive: [0.0; 3], opacity: 1.0, clearcoat: 0.0, coat_roughness: 0.0 }
+    }
+}
+
+impl TriMat {
+    /// 擬真算繪裡是不是玻璃。
+    pub fn is_glass(&self) -> bool {
+        self.opacity < 0.99 && self.metalness <= 0.5
+    }
 }
 
 /// 世界座標的三角形與線段，各自帶顏色。

@@ -1,9 +1,10 @@
-//! CPU 路徑追蹤算繪（0.36.0，R1）：BVH 加速、直接光陰影、漫反射與金屬反射反彈、
-//! 環境漸層、ACES 色調映射。與 raster 共用 Scene 與正交取景，固定種子可重現。
+//! CPU 路徑追蹤算繪（0.36.0，R1）：BVH 加速、取景、分執行緒、ACES 色調映射；
+//! 光怎麼走在 `light_path.rs`。與 raster 共用 Scene 與正交取景，固定種子可重現。
 //! 0.39.x：依核心數按列分執行緒，每個樣本種子只看像素與樣本，結果與單執行緒相同。
 
-use crate::denoise::{Layers, Pixel, gloss};
-use crate::raster::{Scene, TriMat};
+use crate::denoise::{Layers, Pixel};
+use crate::light_path::{Seen, Walker};
+use crate::raster::Scene;
 
 pub(crate) type P3 = [f64; 3];
 pub(crate) fn dot(a: P3, b: P3) -> f64 { a[0]*b[0]+a[1]*b[1]+a[2]*b[2] }
@@ -13,9 +14,11 @@ pub(crate) fn add(a: P3, b: P3) -> P3 { [a[0]+b[0], a[1]+b[1], a[2]+b[2]] }
 pub(crate) fn mul(a: P3, s: f64) -> P3 { [a[0]*s, a[1]*s, a[2]*s] }
 pub(crate) fn norm(v: P3) -> P3 { let l = dot(v,v).sqrt(); if l < 1e-12 { [0.0;3] } else { mul(v, 1.0/l) } }
 
-struct Rng(u64);
+pub(crate) struct Rng(u64);
 impl Rng {
-    fn next(&mut self) -> f64 {
+    #[cfg(test)]
+    pub(crate) fn new(seed: u64) -> Self { Self(seed) }
+    pub(crate) fn next(&mut self) -> f64 {
         self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17;
         (self.0 >> 11) as f64 / (1u64 << 53) as f64
     }
@@ -37,7 +40,7 @@ pub(crate) fn build(scene: &Scene, mut idx: Vec<usize>, depth: usize) -> Node {
     let right = idx.split_off(mid);
     Node{lo,hi,left:Some(Box::new(build(scene,idx,depth+1))),right:Some(Box::new(build(scene,right,depth+1))),tris:Vec::new()}
 }
-fn ray_box(n: &Node, o: P3, d: P3, tmax: f64) -> bool {
+pub(crate) fn ray_box(n: &Node, o: P3, d: P3, tmax: f64) -> bool {
     let (mut t0, mut t1) = (0.0f64, tmax);
     for k in 0..3 {
         if d[k].abs() < 1e-12 { if o[k] < n.lo[k] || o[k] > n.hi[k] { return false; } }
@@ -51,7 +54,7 @@ fn ray_box(n: &Node, o: P3, d: P3, tmax: f64) -> bool {
     }
     true
 }
-fn hit_tri(v: &[P3;3], o: P3, d: P3) -> Option<f64> {
+pub(crate) fn hit_tri(v: &[P3;3], o: P3, d: P3) -> Option<f64> {
     let e1 = sub(v[1],v[0]); let e2 = sub(v[2],v[0]);
     let p = cross(d,e2); let det = dot(e1,p);
     if det.abs() < 1e-12 { return None; }
@@ -62,68 +65,28 @@ fn hit_tri(v: &[P3;3], o: P3, d: P3) -> Option<f64> {
     let t = dot(e2,q)*inv;
     (t > 1e-6).then_some(t)
 }
-fn intersect(scene: &Scene, n: &Node, o: P3, d: P3, best: &mut Option<(f64,usize)>) {
-    let tmax = best.map(|(t,_)|t).unwrap_or(f64::INFINITY);
+/// 不透明的面讓玻璃先：玻璃貼著桌面放時，兩個面一樣遠，每次都要先穿出玻璃。
+const GLASS_FIRST: f64 = 2e-4;
+/// 最近的一面 `(排序用的距離, 真正的距離, 三角形)`；`skip` 是剛穿過、不要再打到的那一面。
+pub(crate) type Nearest = Option<(f64,f64,usize)>;
+pub(crate) fn intersect(scene: &Scene, n: &Node, o: P3, d: P3, skip: Option<usize>, best: &mut Nearest) {
+    let tmax = best.map(|(t,_,_)|t).unwrap_or(f64::INFINITY);
     if !ray_box(n,o,d,tmax) { return; }
     for &i in &n.tris {
+        if skip == Some(i) { continue; }
         if let Some(t) = hit_tri(&scene.triangles[i].0,o,d) {
-            if best.is_none_or(|(bt,_)| t < bt) { *best = Some((t,i)); }
+            let order = if scene.triangles[i].2.is_glass() { t } else { t + GLASS_FIRST };
+            if best.is_none_or(|(b,_,_)| order < b) { *best = Some((order,t,i)); }
         }
     }
-    if let Some(l) = &n.left { intersect(scene,l,o,d,best); }
-    if let Some(r) = &n.right { intersect(scene,r,o,d,best); }
+    if let Some(l) = &n.left { intersect(scene,l,o,d,skip,best); }
+    if let Some(r) = &n.right { intersect(scene,r,o,d,skip,best); }
 }
-fn env(d: P3) -> P3 {
+pub(crate) fn env(d: P3) -> P3 {
     let t = 0.5 + 0.5*d[2].clamp(-1.0,1.0);
     [0.35+0.45*t, 0.38+0.45*t, 0.42+0.46*t]
 }
 pub(crate) fn srgb(c: u8) -> f64 { let c=c as f64/255.0; if c<=0.04045 {c/12.92} else {((c+0.055)/1.055).powf(2.4)} }
-/// 一條射線看到的東西，拆成直接的光和反彈來的光（降噪只處理後者）。
-#[derive(Default)]
-struct Seen { direct: P3, indirect: P3, normal: P3, albedo: P3, depth: f64, gloss: f32, hit: bool }
-
-fn trace(scene:&Scene, root:&Node, o:P3, d:P3, light:P3, depth:usize, rng:&mut Rng) -> P3 {
-    let s = look(scene,root,o,d,light,depth,rng);
-    add(s.direct,s.indirect)
-}
-fn look(scene:&Scene, root:&Node, o:P3, d:P3, light:P3, depth:usize, rng:&mut Rng) -> Seen {
-    let mut best = None;
-    intersect(scene,root,o,d,&mut best);
-    let Some((t,i)) = best else { return Seen { direct: env(d), ..Default::default() } };
-    let (v,color,mat): &([P3;3],[u8;3],TriMat) = &scene.triangles[i];
-    let mut n = norm(cross(sub(v[1],v[0]),sub(v[2],v[0])));
-    if dot(n,d) > 0.0 { n = mul(n,-1.0); }
-    let p = add(o,mul(d,t));
-    let base = color.map(srgb);
-    let metal = (mat.metalness as f64).clamp(0.0,1.0);
-    let rough = (mat.roughness as f64).clamp(0.03,1.0);
-    // 直接光＋陰影
-    let mut shadow_best = None;
-    intersect(scene,root,add(p,mul(n,1e-4)),light,&mut shadow_best);
-    let lit = if shadow_best.is_none() { dot(n,light).max(0.0)*1.6 } else { 0.0 };
-    let mut out = [0.0;3];
-    for k in 0..3 { out[k] = base[k]*(1.0-metal)*(lit + 0.25) + mat.emissive[k] as f64; }
-    let albedo = if metal > 0.5 { base } else { mul(base,1.0-metal) };
-    let mut seen = Seen { direct: out, indirect: [0.0;3], normal: n, albedo, depth: t, gloss: gloss(metal > 0.5, rough as f32), hit: true };
-    if depth == 0 { return seen; }
-    // 反彈：金屬鏡面（粗糙擾動）或漫反射半球
-    let refl = sub(d, mul(n, 2.0*dot(d,n)));
-    let jitter = |rng:&mut Rng| (rng.next()-0.5)*2.0;
-    let bounce = if metal > 0.5 {
-        norm(add(refl, mul([jitter(rng),jitter(rng),jitter(rng)], rough*0.5)))
-    } else {
-        let a = if n[2].abs() < 0.9 { [0.0,0.0,1.0] } else { [1.0,0.0,0.0] };
-        let t1 = norm(cross(a,n)); let t2 = cross(n,t1);
-        let (r1,r2) = (rng.next(), rng.next());
-        let phi = 2.0*std::f64::consts::PI*r1; let sr = r2.sqrt();
-        norm(add(add(mul(t1,phi.cos()*sr), mul(t2,phi.sin()*sr)), mul(n,(1.0-r2).sqrt())))
-    };
-    if dot(bounce,n) <= 0.0 { return seen; }
-    let incoming = trace(scene,root,add(p,mul(n,1e-4)),bounce,light,depth-1,rng);
-    let weight = if metal > 0.5 { 0.9 } else { 0.55 };
-    for k in 0..3 { seen.indirect[k] = incoming[k]*albedo[k]*weight; }
-    seen
-}
 fn aces(x:f64)->f64{(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14)).clamp(0.0,1.0)}
 pub(crate) fn to_srgb(c:f64)->u8{let c=aces(c*1.05);let s=if c<=0.0031308{c*12.92}else{1.055*c.powf(1.0/2.4)-0.055};(s*255.0).round().clamp(0.0,255.0) as u8}
 
@@ -229,7 +192,7 @@ impl<'a> Shot<'a> {
         let sx = center[0] + (px as f64+0.5+jx - self.w as f64/2.0)/scale;
         let sy = center[1] + (self.h as f64/2.0 - (py as f64+0.5+jy))/scale;
         let origin = add(add(mul(*r,sx),mul(*u,sy)),mul(*f,-(dmax+1000.0)));
-        look(self.scene,&self.root,origin,*f,*light,3,&mut rng)
+        Walker { scene: self.scene, root: &self.root, light: *light, rng }.look(origin,*f)
     }
 }
 
@@ -288,7 +251,7 @@ mod tests {
 
     #[test]
     fn pathtrace_多執行緒與單執行緒逐位元相同() {
-        let mat = TriMat { metalness: 0.8, roughness: 0.3, emissive: [0.0; 3] };
+        let mat = TriMat { metalness: 0.8, roughness: 0.3, ..Default::default() };
         let scene = Scene{ triangles: vec![
             ([[-10.0,-10.0,0.0],[10.0,-10.0,0.0],[10.0,10.0,0.0]],[200,50,50],TriMat::default()),
             ([[-10.0,-10.0,0.0],[10.0,10.0,0.0],[-10.0,10.0,0.0]],[200,50,50],TriMat::default()),

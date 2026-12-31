@@ -39,7 +39,8 @@ pub struct TracePrep {
     pub nodes: Vec<FlatNode>,
     /// 每個三角形 3 個 `[x, y, z, 0]`，依 BVH 葉節點順序。
     pub tris: Vec<[f32; 4]>,
-    /// 每個三角形 2 個：`[線性 r, g, b, 金屬度]`、`[自發光 r, g, b, 粗糙度]`。
+    /// 每個三角形 3 個：`[線性 r, g, b, 金屬度]`、`[自發光 r, g, b, 粗糙度]`、
+    /// `[不透明度, 漆的強度, 漆的粗糙度, 0]`。
     pub mats: Vec<[f32; 4]>,
 }
 
@@ -92,7 +93,7 @@ pub fn prepare(
         eps: (diag * 2e-6).max(1e-4) as f32,
         nodes: Vec::new(),
         tris: Vec::with_capacity(scene.triangles.len() * 3),
-        mats: Vec::with_capacity(scene.triangles.len() * 2),
+        mats: Vec::with_capacity(scene.triangles.len() * 3),
     };
     flatten(scene, &root, c, &mut prep);
     Some(prep)
@@ -138,6 +139,8 @@ fn flatten(scene: &Scene, n: &Node, c: P3, out: &mut TracePrep) {
                     mat.emissive[2],
                     mat.roughness.clamp(0.03, 1.0),
                 ]);
+                let unit = |v: f32| v.clamp(0.0, 1.0);
+                out.mats.push([unit(mat.opacity), unit(mat.clearcoat), unit(mat.coat_roughness), 0.0]);
             }
         }
     }

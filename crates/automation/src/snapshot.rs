@@ -143,26 +143,52 @@ pub fn render_png_doc<K: GeometryKernel>(
 /// 實體的三角形（與邊線，渲染模式不畫）加進場景，位置套 `f.world`。
 pub(crate) fn push_solid(scene: &mut Scene, m: &DisplayMesh, f: &FlatSolid<'_>, doc: &Doc) {
     let world = f.world.to_cols_array();
-    let color = parse_color(&f.color);
-    // 材質數值（渲染模式用）：自訂材質優先，否則 preset，否則預設
-    let mat = match doc.resolve_custom(f.mat) {
-        Some(c) => TriMat { metalness: c.metallic, roughness: c.roughness, emissive: c.emissive },
-        None => match f.mat {
-            Some(m) => { let p = geom::material::material_preset(&m.preset); TriMat { metalness: p.metalness, roughness: p.roughness, emissive: [0.0; 3] } }
-            None => TriMat::default(),
-        },
+    // 材質自己的顏色和畫面上一樣：預設材質沒勾「疊加物件顏色」就用材質的
+    let color = match f.mat {
+        Some(m) if doc.resolve_custom(f.mat).is_none() => {
+            parse_color(&geom::material::effective_color(Some(&m.preset), m.overlay, &f.color))
+        }
+        _ => parse_color(&f.color),
     };
+    let mat = tri_mat(f, doc);
     let pos = |i: u32| {
         let i = i as usize * 3;
         xform(&world, [m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64])
     };
     for t in m.indices.chunks_exact(3) {
-        scene.triangles.push(([pos(t[0]), pos(t[1]), pos(t[2])], color, mat));
+        // 鏡射過的物件三角形繞向會反，玻璃要靠繞向分裡外
+        let (b, c) = if f.world.determinant() < 0.0 { (t[2], t[1]) } else { (t[1], t[2]) };
+        scene.triangles.push(([pos(t[0]), pos(b), pos(c)], color, mat));
     }
     if scene.render { return; }
     for seg in m.edges.chunks_exact(6) {
         let p = |k: usize| xform(&world, [seg[k] as f64, seg[k + 1] as f64, seg[k + 2] as f64]);
         scene.lines.push(([p(0), p(3)], EDGE_COLOR));
+    }
+}
+
+/// 材質數值（渲染模式用）：自訂材質優先，否則 preset，否則預設。
+fn tri_mat(f: &FlatSolid<'_>, doc: &Doc) -> TriMat {
+    if let Some(c) = doc.resolve_custom(f.mat) {
+        // 鏤空（Mask）只有全有全無，這裡當不透明
+        let opacity = if matches!(c.alpha_mode, geom::AlphaMode::Blend) { c.opacity() } else { 1.0 };
+        return TriMat {
+            metalness: c.metallic,
+            roughness: c.roughness,
+            emissive: c.emissive,
+            opacity,
+            clearcoat: c.clearcoat,
+            coat_roughness: c.clearcoat_roughness,
+        };
+    }
+    let Some(m) = f.mat else { return TriMat::default() };
+    let p = geom::material::material_preset(&m.preset);
+    TriMat {
+        metalness: p.metalness,
+        roughness: p.roughness,
+        opacity: p.opacity,
+        clearcoat: p.clearcoat,
+        ..Default::default()
     }
 }
 
@@ -228,7 +254,9 @@ pub(crate) fn xform(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {
 #[cfg(test)]
 mod tests {
     use crate::args::{RunArgs, SnapshotArgs};
+    use super::{parse_color, push_solid, Doc, Scene};
     use crate::{project, test_dir, Api, Code, Paths};
+    use kernel_api::GeometryKernel;
     use serde_json::json;
     use std::path::Path;
 
@@ -272,6 +300,29 @@ mod tests {
             .snapshot(&SnapshotArgs { file: "box.d123".into(), width: Some(10), height: Some(10), ..Default::default() })
             .unwrap_err();
         assert_eq!(err.code, Code::Usage);
+    }
+
+    #[test]
+    fn 套了預設材質就用材質的顏色() {
+        let dir = test_dir("snapshot-preset-color");
+        box_project(&dir);
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let mut loaded = project::load(&api.paths, "box.d123").unwrap();
+        let color_with = |overlay: bool, api: &mut Api, doc: &mut Doc| {
+            let id = doc.flatten_display(false)[0].id.to_owned();
+            let red = geom::MaterialSpec { preset: "painted-red".into(), overlay, custom: None };
+            doc.set_material(&[id], red, None);
+            let flat = doc.flatten_display(false);
+            let mesh = api.kernel.mesh(&flat[0].geom).unwrap().mesh;
+            let mut scene = Scene { triangles: vec![], lines: vec![], render: true };
+            push_solid(&mut scene, &mesh, &flat[0], doc);
+            (scene.triangles[0].1, scene.triangles[0].2.clearcoat, parse_color(&flat[0].color))
+        };
+        let doc = &mut loaded.session.doc;
+        let (color, coat, _) = color_with(false, &mut api, doc);
+        assert_eq!((color, coat), ([0xb7, 0x33, 0x2b], 0.6));
+        let (color, _, own) = color_with(true, &mut api, doc);
+        assert_eq!(color, own, "疊加物件顏色時用物件的");
     }
 
     #[test]
