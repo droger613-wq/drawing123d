@@ -9,6 +9,8 @@ publish = false
 default = [{{features}}]
 # 有節點、積木或物理時才有
 play = []
+# 有解說時才有
+guide = []
 
 [dependencies]
 bevy = { version = "0.20.1", features = ["jpeg"{{bevy}}] }

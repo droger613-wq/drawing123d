@@ -70,4 +70,12 @@ parts=$(python3 "$here/scenes.py" "$cli" scenes.d123); read -r -a id <<< "$parts
 sed -e "s/HERO/\"${id[0]}\"/g; s/VISITOR/\"${id[1]}\"/g; s/TABLE/\"${id[2]}\"/g" "$here/scenes.rs" > game/src/game.rs
 update scenes.d123; play scenes
 
+# 解說：打開就開始，人物開門、點零件往下走，結束後進到遊戲
+parts=$(python3 "$here/guide.py" "$cli" guide.d123); read -r -a id <<< "$parts"
+sed -e "s/DOOR/\"${id[0]}\"/g; s/TABLE/\"${id[1]}\"/g" "$here/guide.rs" > game/src/game.rs
+update guide.d123; play guide
+"$cli" export guide.d123 --include guide --out only.zip --model-only --force
+rm -rf game/drawing123d; unzip -q only.zip -d game
+build || { echo "::error::只有解說的專案編不過"; failed=1; }
+
 [ -z "$failed" ]

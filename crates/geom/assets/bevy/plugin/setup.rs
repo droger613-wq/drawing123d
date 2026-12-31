@@ -1,12 +1,15 @@
 //! `scene.json`：模型檔放不下的設定。
 
 use serde::Deserialize;
+use std::ops::Range;
 
 #[derive(Deserialize)]
 pub(crate) struct Setup {
     /// 從第幾個場景開始。
     pub(crate) start: usize,
     pub(crate) scenes: Vec<SceneSetup>,
+    /// `scene.glb` 一共有幾段動畫。
+    pub(crate) animations: usize,
 }
 
 #[derive(Deserialize)]
@@ -16,6 +19,8 @@ pub(crate) struct SceneSetup {
     pub(crate) clips: Vec<ClipSetup>,
     pub(crate) camera: CameraSetup,
     pub(crate) entries: Vec<EntrySetup>,
+    /// 解說裡人物的演出，在 `scene.glb` 裡是哪幾段。
+    pub(crate) acts: Range<usize>,
     /// 有積木；動畫由積木決定什麼時候播。
     pub(crate) logic: bool,
 }

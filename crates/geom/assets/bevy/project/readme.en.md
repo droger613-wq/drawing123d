@@ -21,6 +21,20 @@ fn upstairs(mut scenes: ResMut<drawing123d::Scenes>) {
 
 Use a name or an id. Each change removes the old `Model` with everything in it and sends `ModelReady` again once the new one is in place. `Clips` holds only the animations of that scene.
 
+## The guide
+
+A project with a guide opens with it; press “Close guide” at the top right to go on to the game. The arrow keys step back and forward, Space plays it by itself, and Esc closes it. The game stands still during the guide and starts over afterwards. Your code controls it with `Guide`:
+
+```rust
+fn help(keys: Res<ButtonInput<KeyCode>>, mut guide: ResMut<drawing123d::Guide>) {
+    if keys.just_pressed(KeyCode::F1) {
+        guide.open();
+    }
+}
+```
+
+`active()` tells whether it is showing and `step()` which step it is on; `next()`, `back()`, `choose()`, `auto()` and `close()` do what the buttons do. To leave the guide out, set `guide` to `false` in `Drawing123dPlugin`. Projects without a guide have no `Guide`.
+
 ## What to edit
 
 | Where | What |
@@ -38,4 +52,4 @@ Code in `src/` that uses object ids keeps working, because an object keeps its i
 
 ## What is exported so far
 
-Every scene, the model, materials, object names and hierarchy, animations, the opening camera (with its recorded move) and its locks, plus draggable nodes, physics and blocks (with their sounds, text, copied objects, scene changes, camera moves, on-screen stick and buttons).
+Every scene, the model, materials, object names and hierarchy, animations, the opening camera (with its recorded move) and its locks, plus draggable nodes, physics, blocks (with their sounds, text, copied objects, scene changes, camera moves, on-screen stick and buttons) and the guide (with its characters, highlights, choices, narration and music).

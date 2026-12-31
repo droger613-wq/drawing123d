@@ -276,12 +276,12 @@ impl<'a> AnimCtrlCtx<'a> {
                 &self.tr_args("msg.export.anim_shear", &[("count", &sheared.to_string())]),
             );
         }
+        let guide = if content.guide { doc.guide_viewer(&mut [(doc.scenes().active(), &mut plan)]) } else { None };
         if let Some(part) = d.bevy {
-            let plan = doc.one_scene_plan(plan, content, automation::export_scenes::unnamed_scene(d.lang));
+            let plan = doc.one_scene_plan(plan, content, guide, automation::export_scenes::unnamed_scene(d.lang));
             self.exits.push(AnimCtrlExit::SubmitScenesExport { path: d.path, lang: d.lang, style: d.style, bevy: Some(part), plan, msg });
             return;
         }
-        let guide = if content.guide { doc.guide_viewer(&mut [(doc.scenes().active(), &mut plan)]) } else { None };
         // 選存檔路徑與送 worker 是 files 領域的事，排出口給 adapter；
         // 路徑取消時不送出、不顯示訊息，與解耦前相同。
         self.exits.push(AnimCtrlExit::SubmitAnimExport {

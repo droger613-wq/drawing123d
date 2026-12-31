@@ -1,7 +1,7 @@
 //! 畫面上的搖桿、按鈕與準星。每根手指分開算：一手推搖桿時，另一手照樣能轉視角或按別的。
 
 use super::Game;
-use super::words::{ACCENT, PAPER, font};
+use crate::text::{ACCENT, PAPER, font};
 use crate::camera::Hands;
 use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;

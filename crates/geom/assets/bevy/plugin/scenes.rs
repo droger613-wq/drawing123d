@@ -1,6 +1,6 @@
 //! 場景：現在在哪一個，以及換到別的場景。
 
-use crate::setup::{Landing, SceneSetup};
+use crate::setup::{Landing, SceneSetup, Setup};
 use bevy::prelude::*;
 use serde_json::{Map, Value};
 
@@ -30,6 +30,10 @@ pub struct Scenes {
     setups: Vec<SceneSetup>,
     now: usize,
     trip: Option<Trip>,
+    /// 解說中：積木與物理停住。
+    touring: bool,
+    /// 全部場景一共有幾段動畫。
+    animations: usize,
 }
 
 /// 正在換場景。
@@ -121,8 +125,29 @@ impl Scenes {
     }
 
     /// 全部場景一共有幾段動畫。
-    pub(crate) fn clip_count(&self) -> usize {
-        self.setups.iter().map(|s| s.clips.len()).sum()
+    pub(crate) fn animations(&self) -> usize {
+        self.animations
+    }
+
+    pub(crate) fn touring(&self) -> bool {
+        self.touring
+    }
+
+    /// 開始或結束解說，重新進到第 `scene` 個場景；解說和積木動過的東西才會還原。
+    pub(crate) fn tour(&mut self, on: bool, scene: usize) {
+        self.touring = on;
+        self.visit(scene);
+    }
+
+    /// 換到第 `scene` 個場景。
+    pub(crate) fn visit(&mut self, scene: usize) {
+        let id = self.setups[scene].id.clone();
+        self.travel(&id, FADE, Map::new());
+    }
+
+    /// 還沒離開原來的場景。
+    pub(crate) fn leaving(&self) -> bool {
+        self.trip.as_ref().is_some_and(|t| t.stage == Stage::Out)
     }
 }
 
@@ -138,14 +163,16 @@ impl Trip {
     }
 }
 
-/// 淡出和換場景的時候停住，其他時候才推進互動。
+/// 淡出、換場景和解說的時候停住，其他時候才推進互動。
 pub(crate) fn playing(scenes: &Scenes) -> bool {
-    scenes.trip.as_ref().is_none_or(|t| t.stage == Stage::In)
+    !scenes.touring && scenes.trip.as_ref().is_none_or(|t| t.stage == Stage::In)
 }
 
-pub(crate) fn add(app: &mut App, setups: Vec<SceneSetup>, start: usize) {
+/// `touring` 是一開始就在解說。
+pub(crate) fn add(app: &mut App, setup: Setup, touring: bool) {
+    let Setup { start, scenes: setups, animations } = setup;
     let list = setups.iter().map(|s| Scene { id: s.id.clone(), name: s.name.clone() }).collect();
-    app.insert_resource(Scenes { list, setups, now: start, trip: None })
+    app.insert_resource(Scenes { list, setups, now: start, trip: None, touring, animations })
         .add_observer(|_: On<Shown>, mut scenes: ResMut<Scenes>| {
             if let Some(trip) = &mut scenes.trip {
                 trip.shown = true;

@@ -7,10 +7,23 @@ fn unpack(part: BevyPart, title: &str, lang: ViewerLang) -> Vec<(String, String)
 }
 
 fn unpack_model(part: BevyPart, title: &str, lang: ViewerLang, glb: &[u8]) -> Vec<(String, String)> {
-    unpack_play(part, title, lang, glb, None)
+    unpack_play(part, title, lang, glb, None, None)
 }
 
-fn unpack_play(part: BevyPart, title: &str, lang: ViewerLang, glb: &[u8], play: Option<&PlayData>) -> Vec<(String, String)> {
+/// 第二個場景的解說與人物；`clip` 是檢視器的第幾段，包括沒有東西會動的。
+fn guide() -> Value {
+    let step = json!({ "scene": 1, "text": "開門", "secs": 3, "clip": 1, "mark": { "node": 0, "object": "s_1", "name": "門" } });
+    json!({ "lead": 0.6, "steps": [{ "scene": 0, "text": "門", "secs": 2 }, step] })
+}
+
+fn unpack_play(
+    part: BevyPart,
+    title: &str,
+    lang: ViewerLang,
+    glb: &[u8],
+    play: Option<&PlayData>,
+    guide: Option<&Value>,
+) -> Vec<(String, String)> {
     let moves = GlbChannel { node: 0, path: GlbPath::Scale, times: vec![0.0], values: vec![1.0; 3] };
     let clip = |id: &str, channels| {
         let extras = json!({ "d123_clip_id": id, "d123_loop_mode": "ping_pong" });
@@ -18,9 +31,11 @@ fn unpack_play(part: BevyPart, title: &str, lang: ViewerLang, glb: &[u8], play: 
     };
     let clips = [clip("empty", vec![]), clip("c1", vec![moves])];
     let camera = json!({ "start": null, "lockTurn": true, "lockZoom": false });
-    let scene = |id, clips, camera, play| BevyScene { id, name: "", clips, camera, entries: vec![json!({ "id": "e" })], play };
+    let reel = json!({ "anim": "#act0", "again": [1, 2] });
+    let acts = json!([{ "step": 1, "from": [[null, false]], "cue": 0.5, "reels": [reel, reel] }]);
+    let scene = |id, clips, camera, play| BevyScene { id, name: "", clips, camera, entries: vec![json!({ "id": "e" })], play, acts: guide.map(|_| &acts) };
     let scenes = [scene("one", &clips, Some(&camera), play), scene("two", &clips, None, None)];
-    let input = BevyInput { glb, title, lang, part, scenes: &scenes, start: 0, source: "{}" };
+    let input = BevyInput { glb, title, lang, part, scenes: &scenes, start: 0, guide, source: "{}" };
     let zip = bevy_project(&input).unwrap();
     read_zip(&zip).unwrap().into_iter().map(|e| (e.name, String::from_utf8(e.data).unwrap())).collect()
 }
@@ -43,12 +58,15 @@ fn a_project_runs_and_an_update_leaves_own_code_alone() {
     assert_eq!(one["clips"], json!([{ "id": "c1", "name": "開門", "repeat": true, "file": 0 }]));
     assert_eq!((&two["clips"][0]["file"], &two["entries"][0]["id"]), (&json!(1), &json!("e")));
     assert_eq!((&one["camera"]["lockTurn"], &two["camera"]), (&json!(true), &json!({})));
+    assert_eq!((&scene["animations"], &one["acts"]), (&json!(2), &json!({ "start": 2, "end": 2 })));
     // lib.rs 用到的檔案都在
     let lib = text(&all, "drawing123d/src/lib.rs");
-    for name in lib.lines().filter_map(|l| l.strip_prefix("mod ")).filter(|name| *name != "play;") {
+    let own: Vec<&str> = lib.lines().zip(lib.lines().skip(1)).filter(|(before, _)| !before.starts_with("#[")).map(|l| l.1).collect();
+    for name in own.iter().filter_map(|l| l.strip_prefix("mod ")) {
         text(&all, &format!("drawing123d/src/{}.rs", name.trim_end_matches(';')));
     }
-    assert!(all.iter().all(|f| !f.0.contains("play") && !f.0.contains("/crates/")), "沒有互動時不附");
+    let extra = ["play", "guide", "speaker", "/crates/"];
+    assert!(all.iter().all(|f| !extra.iter().any(|name| f.0.contains(name))), "沒有互動和解說時不附");
     assert!(text(&all, "drawing123d/Cargo.toml").contains("default = []"));
 
     let update = unpack(BevyPart::Model, "door", ViewerLang::En);
@@ -88,13 +106,17 @@ fn a_changed_model_changes_the_package_version() {
 #[test]
 fn interactions_bring_the_code_that_runs_them() {
     let play = PlayData::default();
-    let files = unpack_play(BevyPart::Model, "a", ViewerLang::En, b"glTF", Some(&play));
+    let files = unpack_play(BevyPart::Model, "a", ViewerLang::En, b"glTF", Some(&play), Some(&guide()));
     let manifest = text(&files, "drawing123d/Cargo.toml");
-    assert!(manifest.contains("default = [\"play\"]") && manifest.contains("path = \"crates/play\""));
+    assert!(manifest.contains("default = [\"play\", \"guide\"]") && manifest.contains("path = \"crates/play\""));
     assert!(files.iter().all(|(_, t)| !t.contains("{{content}}") && !t.contains("mod tests {")));
     let back: Vec<Option<PlayData>> = serde_json::from_str(text(&files, "drawing123d/src/play.json")).unwrap();
     assert_eq!(back, [Some(play), None], "每個場景一份");
-    // 每個模組的檔案都在
+    modules_are_all_there(&files);
+}
+
+/// 每個模組的檔案都在。
+fn modules_are_all_there(files: &[(String, String)]) {
     for (name, code) in files.iter().filter(|f| f.0.ends_with(".rs")) {
         let (folder, file) = name.rsplit_once('/').unwrap();
         let folder = match file {
@@ -113,6 +135,21 @@ fn interactions_bring_the_code_that_runs_them() {
     }
 }
 
+#[test]
+fn a_guide_comes_without_the_code_of_the_program() {
+    let files = unpack_play(BevyPart::Model, "a", ViewerLang::ZhTw, b"glTF", None, Some(&guide()));
+    let manifest = text(&files, "drawing123d/Cargo.toml");
+    assert!(manifest.contains("default = [\"guide\"]") && manifest.contains("path = \"crates/sound\""));
+    assert!(!manifest.contains("logic-run") && files.iter().all(|f| !f.0.contains("crates/play")));
+    let guide: Value = serde_json::from_str(text(&files, "drawing123d/src/guide.json")).unwrap();
+    // 動畫用 id；人物的演出接在兩個場景的動畫後面
+    assert_eq!((&guide["steps"][1]["clip"], &guide["steps"][0]["clip"]), (&json!("c1"), &Value::Null));
+    let act = |scene: usize, reel: usize| &guide["acts"][scene][0]["reels"][reel];
+    assert_eq!((act(0, 1), act(1, 0)), (&json!({ "file": 3, "again": [1, 2] }), &json!({ "file": 4, "again": [1, 2] })));
+    let scene: Value = serde_json::from_str(text(&files, "drawing123d/src/scene.json")).unwrap();
+    assert_eq!((&scene["animations"], &scene["scenes"][1]["acts"]), (&json!(6), &json!({ "start": 4, "end": 6 })));
+}
+
 /// 去掉註解後還有沒有中文；`geom` 的訊息是編輯時用的，執行時不會出現。
 fn chinese_words(name: &str, text: &str) -> Vec<String> {
     let mark = if name.ends_with(".toml") { "\0" } else { "//" };
@@ -127,14 +164,14 @@ fn an_english_project_speaks_english() {
         [".rs", ".js", ".toml"].iter().any(|end| name.ends_with(end)) && !name.starts_with("drawing123d/crates/geom/src/")
     };
     let mut left: Vec<String> = Vec::new();
-    for (name, text) in unpack_play(BevyPart::Project, "door", ViewerLang::En, b"glTF", Some(&play)) {
+    for (name, text) in unpack_play(BevyPart::Project, "door", ViewerLang::En, b"glTF", Some(&play), Some(&guide())) {
         if shown(&name) {
             left.extend(chinese_words(&name, &text).iter().map(|l| format!("{name}: {l}")));
         }
     }
     assert!(left.is_empty(), "english.rs 少了這些：{left:#?}");
     // 對照表的每一句都還用得到
-    let zh = unpack_play(BevyPart::Project, "door", ViewerLang::ZhTw, b"glTF", Some(&play));
+    let zh = unpack_play(BevyPart::Project, "door", ViewerLang::ZhTw, b"glTF", Some(&play), Some(&guide()));
     for (text, _) in english::ENGLISH {
         assert!(zh.iter().any(|f| f.1.contains(text)), "已經沒有這句：{text}");
     }

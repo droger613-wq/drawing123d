@@ -1,7 +1,3 @@
-drawing123d-geom = { path = "crates/geom" }
-drawing123d-logic-run = { path = "crates/logic-run" }
-drawing123d-play = { path = "crates/play" }
-drawing123d-sound = { path = "crates/sound" }
 
 # 用系統的字型顯示文字，不必另外裝 fontconfig 的開發套件
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]

@@ -97,8 +97,8 @@ impl Doc {
         Ok(out)
     }
 
-    /// 只有目前場景的規劃；`unnamed` 是場景還沒取名時叫什麼。
-    pub fn one_scene_plan(&self, plan: AnimExportPlan, content: Interactive, unnamed: &str) -> ScenesPlan {
+    /// 只有目前場景的規劃；`guide` 是 [`Doc::guide_viewer`] 的結果，`unnamed` 是場景還沒取名時叫什麼。
+    pub fn one_scene_plan(&self, plan: AnimExportPlan, content: Interactive, guide: Option<Value>, unnamed: &str) -> ScenesPlan {
         let id = self.scenes().active();
         let name = self.scenes().list().iter().find(|s| s.id == id).map_or("", |s| &s.name);
         let scene = ScenePlan {
@@ -108,7 +108,7 @@ impl Doc {
             plan,
             doc: self.clone(),
         };
-        ScenesPlan { scenes: vec![scene], start: 0, empty: Vec::new(), guide: None, content }
+        ScenesPlan { scenes: vec![scene], start: 0, empty: Vec::new(), guide, content }
     }
 
     /// 這個場景照選擇放進全部段落的規劃。

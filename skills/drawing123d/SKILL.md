@@ -39,7 +39,7 @@ flags; add the global `--json` flag anywhere for machine-readable output):
 | `query <file> --id <solid> --deviation <mesh> [--tolerance mm]` | How far a rebuilt solid is from the original mesh: percent within tolerance, mean, max, and missing distance (mesh to solid). Rebuild sketches from a mesh with op `mesh_section` (`plane` or `normal`, `at`, `count`/`to`, `tolerance`, `spline`, `constrain`); add constraints to any sketch with op `auto_constrain` |
 | `model <file> --id <id> --op decimate\|shell\|bevel\|subsurf` | Mesh modeling (0.38.0): QEM decimate (`--target-faces` or `--ratio`), shell (`--thickness`, `--open-top`), bevel (`--width`), Loop subsurf (`--levels` 1-3); writes back to the same object as a mesh; one of `--out`/`--in-place`/`--dry-run`. Same via ops `mesh_decimate`/`mesh_shell`/`mesh_bevel`/`mesh_subsurf`. Physics panel is gravity+bounce only (duration s, gravity % may exceed 100, restitution, ground toggle+height, optional bounce direction+speed) |
 | `ops [name] [--detail]` | List all ops, or print one op's parameters and example |
-| `export <file> --out <file>` | STEP/STL/3MF/GLB for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`); 3MF is multi-object with names/colors in mm, GLB is meters Y-up with names and PBR materials (both reject non-mm `--unit`); `--clip <id\|name\|all>` (repeatable) adds animation clips to a GLB, and `.html` writes one offline player file (all clips unless `--clip` picks some; all scenes unless `--scenes current`; `--lang zh-TW\|en`); `.zip` writes a Bevy 0.20 (Rust) game project with all scenes (same `--scenes` rule), the model, clips, camera, draggable nodes, blocks and physics (`--model-only` writes just the replaceable `drawing123d` folder; `--include` picks the content) |
+| `export <file> --out <file>` | STEP/STL/3MF/GLB for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`); 3MF is multi-object with names/colors in mm, GLB is meters Y-up with names and PBR materials (both reject non-mm `--unit`); `--clip <id\|name\|all>` (repeatable) adds animation clips to a GLB, and `.html` writes one offline player file (all clips unless `--clip` picks some; all scenes unless `--scenes current`; `--lang zh-TW\|en`); `.zip` writes a Bevy 0.20 (Rust) game project with all scenes (same `--scenes` rule), the model, clips, camera, draggable nodes, blocks, physics and the guide (`--model-only` writes just the replaceable `drawing123d` folder; `--include` picks the content) |
 | `snapshot <file> --out <png>` | Render a PNG without a GPU (`--view` default `iso`, `--size 800x600`; `--render` for render-preview style; `--engine auto|gpu|cpu --spp N` for path-traced realistic single PNG; auto uses the GPU when available, else multithreaded CPU; result JSON `engine_used` says which ran) |
 | `frames <file> --clip <id\|name> --out <dir>` | Render an animation clip as numbered PNG frames without a GPU (`--fps` default 30, also `29.97` or `30000/1001`; `--size` default 1280x720; `--view`, `--render`); writes `frame_0001.png`… and `frames.json`, keeps the camera fixed for the whole clip, resumes a matching earlier run and puts different settings in `<dir>-2`; `--force` redoes the folder; `--sequence` (with `--clip all`) merges all clips in list order into one sequential clip, skipping empty 0-second clips |
 | `material <action>` | Personal material library, the same file the desktop app's “My Materials” uses (`--lib <file>` to use another): `list`; `check <files..>` (slot per image, suggested name, resolution advice, writes nothing to the library; `--preview p.png [--shape sphere|cube] [--force]` also renders the assembled material on a sphere or cube, like the desktop import preview); `import <files..>` (PNG/JPG, PBR zip, GLB; `--name`, `--size keep\|512\|1024\|2048` default = advice, `--scale <mm>`, `--slot file=slot`); `remove <id\|name>`; `export --out x.d123mat`; `merge <x.d123mat>`; `apply <file> --material <id\|name> --id <obj>...` with `--out` or `--in-place` (material is stored in the project); `add-from-file <file> --material <id\|name>` |
@@ -302,12 +302,12 @@ parts library, hole specs and custom materials are shared.
   keep an existing step. `info` lists `guide` with `plays_secs` per step, `total_secs`, `music`,
   `sounds` (`id`, `name`, `secs`) and `missing` (`scene`,
   `clip`, `mark`, `acts`, `choice` that were deleted since). The desktop and web apps edit and
-  play the steps. `export --out a.html` includes them and opens with the first
+  play the steps. `export --out a.html` (or `.zip`) includes them and opens with the first
   one; `--include guide` exports only the steps with the scenes, clips and
   recorded moves they use, and `guide_steps` in the result is how many went in.
   The guide's MP4 video (captions, narration, music) is made in the app only:
   Guide → Export MP4….
-  Bevy projects do not include them.
+  A Bevy project opens with the guide too; its code can use `Guide` to open or close it.
   `acts` lets characters of that scene demonstrate the step, one entry per
   character: `{"figure": id, "go": entry, "take": {"id": …}, "reach": {"id": …},
   "motion": …}`. They run in that order: walk to an entry of
@@ -317,8 +317,8 @@ parts library, hole specs and custom materials are shared.
   when it is touched. `grip` (`{"along": 0-1, "turn": [x,y,z]}`) adjusts how the
   tool is held, `"left": true` uses the left hand. Characters need arms:
   `figure_build`, or an imported skeleton with usual bone names. They act in the
-  desktop and web apps, in the guide's MP4 and in exported HTML that includes the
-  guide; Bevy projects do not include them yet.
+  desktop and web apps, in the guide's MP4 and in exported HTML and
+  Bevy projects that include the guide.
 
 ## Characters
 

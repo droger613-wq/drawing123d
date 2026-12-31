@@ -107,8 +107,7 @@ impl Api {
         if !(linear > 0.0) {
             return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
         }
-        let (clips, mut content) = content(a, doc)?;
-        content.guide = with_guide(a, content, bevy.is_some())?;
+        let (clips, content) = content(a, doc)?;
         let sequence = a.sequence.then_some("全部段落接續");
         let choice = ScenesChoice { clips, sequence, content, unnamed: unnamed_scene(lang) };
         let plan = doc.scenes_export_plan(choice, &BakeOpts::default()).map_err(|e| ApiError::new(Code::Op, e))?;
@@ -145,14 +144,6 @@ impl Api {
         }
         Ok(out)
     }
-}
-
-/// 只匯出目前的場景時要不要放解說；Bevy 專案還沒有解說。
-pub(crate) fn with_guide(a: &ExportArgs, content: Interactive, bevy: bool) -> Result<bool, ApiError> {
-    if bevy && a.include.as_deref() == Some("guide") {
-        return Err(ApiError::new(Code::Usage, "Bevy 專案還不能放解說；請匯出 .html"));
-    }
-    Ok(content.guide && !bevy)
 }
 
 /// 目前場景的解說步驟。

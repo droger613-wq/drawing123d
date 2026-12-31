@@ -55,7 +55,7 @@ impl AnimCtrlCtx<'_> {
         // 積木試玩會用到開場鏡頭，單獨匯出積木時也一起放
         d.camera = (html && any(&|doc| !doc.interact.camera.is_empty())).then_some(matches!(focus, All | Camera | Logic | Bevy));
         let told = |doc: &Doc| doc.guide.steps.iter().any(|s| s.scene == doc.scenes().active());
-        d.guide = (html && d.bevy.is_none() && any(&told)).then_some(matches!(focus, All | Guide));
+        d.guide = (html && any(&told)).then_some(matches!(focus, All | Guide | Bevy));
         // 剛加完節點時最後一個物件還選著，互動匯出預設不受選取影響
         let still = [d.interact, d.logic, d.physics, d.camera, d.guide].iter().all(|on| *on != Some(true));
         d.only_selected = (!every && !self.selection.is_empty()).then_some(d.bevy.is_none() && still);

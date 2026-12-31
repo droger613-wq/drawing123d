@@ -118,7 +118,8 @@ impl Doc {
         // 沒有放進檔案的物件不標示
         let mark = step.mark.as_ref().and_then(|t| {
             let name = self.scene_view(&step.scene)?.object_name(t)?;
-            Some(json!({ "node": node_of(plan, &object_id(t))?, "name": name }))
+            let object = object_id(t);
+            Some(json!({ "node": node_of(plan, &object)?, "object": object, "name": name }))
         });
         if let Some(mark) = mark {
             out["mark"] = mark;

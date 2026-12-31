@@ -6,6 +6,7 @@ use crate::setup::SceneSetup;
 use bevy::animation::AnimationTargetId;
 use bevy::gltf::GltfAssetLabel;
 use bevy::prelude::*;
+use std::ops::Range;
 
 /// 一段動畫。
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +33,11 @@ pub struct Clips {
     paused: bool,
     /// 換段或重播時加一。
     started: u32,
+    /// 解說播的：只播一次；`ended` 是停在播完的樣子。
+    cued: bool,
+    ended: bool,
+    /// 這個場景裡人物演出的動畫，在 `scene.glb` 裡是哪幾段。
+    acts: Range<usize>,
 }
 
 impl Clips {
@@ -68,15 +74,23 @@ impl Clips {
     }
 
     /// 換成這個場景的動畫。
-    fn enter(&mut self, scene: &SceneSetup, auto: Auto) {
+    fn enter(&mut self, scene: &SceneSetup, auto: bool) {
         self.list = scene.clips.iter().map(|c| Clip { id: c.id.clone(), name: c.name.clone(), repeat: c.repeat }).collect();
         self.files = scene.clips.iter().map(|c| c.file).collect();
-        self.begin((auto.on && !(auto.play && scene.logic) && !self.list.is_empty()).then_some(0));
+        self.acts = scene.acts.clone();
+        self.begin((auto && !self.list.is_empty()).then_some(0));
+    }
+
+    /// 解說換了一步：停在 `clip` 的開頭，`end` 時停在播完的樣子。
+    pub(crate) fn cue(&mut self, clip: Option<&str>, end: bool) {
+        self.begin(clip.and_then(|id| self.list.iter().position(|c| c.id == id)));
+        (self.cued, self.paused, self.ended) = (true, true, end);
     }
 
     fn begin(&mut self, clip: Option<usize>) {
         self.playing = clip;
         self.paused = false;
+        (self.cued, self.ended) = (false, false);
         self.started = self.started.wrapping_add(1);
     }
 }
@@ -89,21 +103,35 @@ pub(crate) struct Auto {
     pub(crate) play: bool,
 }
 
+impl Auto {
+    /// 這個場景要不要自己播；解說時由解說決定。
+    fn plays(self, scene: &SceneSetup, touring: bool) -> bool {
+        self.on && !touring && !(self.play && scene.logic)
+    }
+}
+
 /// 全部場景的動畫。
 #[derive(Resource)]
-struct Graph {
+pub(crate) struct Graph {
     graph: Handle<AnimationGraph>,
     nodes: Vec<AnimationNodeIndex>,
     files: Vec<Handle<AnimationClip>>,
 }
 
+impl Graph {
+    /// `scene.glb` 的第 `file` 段。
+    pub(crate) fn node(&self, file: usize) -> AnimationNodeIndex {
+        self.nodes[file]
+    }
+}
+
 /// 動畫會動到的物件原來的位置，換段時先放回去。
 #[derive(Component)]
-struct Rest(Transform);
+pub(crate) struct Rest(Transform);
 
-pub(crate) fn add(app: &mut App, scene: &SceneSetup, auto: Auto) {
+pub(crate) fn add(app: &mut App, scene: &SceneSetup, auto: Auto, touring: bool) {
     let mut clips = Clips::default();
-    clips.enter(scene, auto);
+    clips.enter(scene, auto.plays(scene, touring));
     app.insert_resource(clips)
         .insert_resource(auto)
         .add_systems(Startup, load)
@@ -112,12 +140,13 @@ pub(crate) fn add(app: &mut App, scene: &SceneSetup, auto: Auto) {
 }
 
 fn enter(enter: Res<Enter>, scenes: Res<Scenes>, auto: Res<Auto>, mut clips: ResMut<Clips>) {
-    clips.enter(scenes.setup(enter.scene), *auto);
+    let scene = scenes.setup(enter.scene);
+    clips.enter(scene, auto.plays(scene, scenes.touring()));
 }
 
 fn load(mut commands: Commands, assets: Res<AssetServer>, scenes: Res<Scenes>, mut graphs: ResMut<Assets<AnimationGraph>>) {
     let files: Vec<Handle<AnimationClip>> =
-        (0..scenes.clip_count()).map(|i| assets.load(GltfAssetLabel::Animation(i).from_asset(SCENE))).collect();
+        (0..scenes.animations()).map(|i| assets.load(GltfAssetLabel::Animation(i).from_asset(SCENE))).collect();
     let (graph, nodes) = AnimationGraph::from_clips(files.iter().cloned());
     commands.insert_resource(Graph { graph: graphs.add(graph), nodes, files });
 }
@@ -136,7 +165,8 @@ fn connect(
     }
     // 只記真的有動畫的，其他物件讓遊戲自己移動
     for (entity, at, target) in &named {
-        if clips.files.iter().filter_map(|i| files.get(graph.files.get(*i)?)).any(|f| f.curves_for_target(*target).is_some()) {
+        let own = clips.files.iter().copied().chain(clips.acts.clone());
+        if own.filter_map(|i| files.get(graph.files.get(i)?)).any(|f| f.curves_for_target(*target).is_some()) {
             commands.entity(entity).insert(Rest(*at));
         }
     }
@@ -144,9 +174,10 @@ fn connect(
     clips.started = clips.started.wrapping_add(1);
 }
 
-fn apply(
+pub(crate) fn apply(
     clips: Res<Clips>,
     graph: Res<Graph>,
+    files: Res<Assets<AnimationClip>>,
     mut started: Local<Option<u32>>,
     mut players: Query<&mut AnimationPlayer, With<AnimationGraphHandle>>,
     mut moved: Query<(&mut Transform, &Rest)>,
@@ -161,20 +192,23 @@ fn apply(
             *at = rest.0;
         }
     }
+    let file = clips.playing.map(|i| clips.files[i]);
     for mut player in &mut players {
         if restart {
             player.stop_all();
-            if let Some(i) = clips.playing {
-                let clip = player.start(graph.nodes[clips.files[i]]);
-                if clips.list[i].repeat {
-                    clip.repeat();
-                }
+        }
+        let (Some(i), Some(file)) = (clips.playing, file) else { continue };
+        let node = graph.nodes[file];
+        if restart {
+            let clip = player.start(node);
+            if clips.ended {
+                clip.seek_to(files.get(&graph.files[file]).map_or(0.0, AnimationClip::duration));
+            } else if clips.list[i].repeat && !clips.cued {
+                clip.repeat();
             }
         }
-        if clips.paused {
-            player.pause_all();
-        } else {
-            player.resume_all();
+        if let Some(clip) = player.animation_mut(node) {
+            if clips.paused { clip.pause() } else { clip.resume() };
         }
     }
 }

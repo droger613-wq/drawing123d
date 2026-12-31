@@ -3,11 +3,12 @@
 use crate::anim_export::{BevyOpts, HtmlOpts, Shapes};
 use crate::scenes_html::{HtmlScene, HtmlScenes};
 use geom::bevy_project::{BevyInput, BevyScene, bevy_project, landing, named};
-use geom::glb::{GlbAnimation, GlbSceneNode, write_glb_figures};
+use geom::figure::Bounds;
+use geom::glb::{GlbAnimation, GlbSceneNode, GlbSkin, write_glb_figures};
 use geom::{ExportFace, ExportItem, geom_key};
 use kernel_api::GeometryKernel;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// 全部場景要用的網格，相同的只留一份。
 #[derive(Default)]
@@ -22,15 +23,19 @@ impl Shared {
     fn new(scenes: &[HtmlScene]) -> Self {
         let mut out = Self::default();
         let mut known: HashMap<String, usize> = HashMap::new();
-        for s in scenes {
-            let one = |item: &ExportItem| {
-                let key = format!("{}|{}|{:?}|{:?}", geom_key(&item.geom), item.color, item.mat, item.custom);
+        for (at, s) in scenes.iter().enumerate() {
+            let skins = s.acts.iter().flat_map(|a| &a.skins);
+            let bent: HashSet<usize> = skins.filter_map(|k| s.nodes.get(k.node)?.mesh).collect();
+            let one = |(i, item): (usize, &ExportItem)| {
+                // 跟著骨頭的網格帶有骨頭的編號，不和別的共用
+                let own = if bent.contains(&i) { format!("{at}/{i}") } else { String::new() };
+                let key = format!("{own}|{}|{}|{:?}|{:?}", geom_key(&item.geom), item.color, item.mat, item.custom);
                 *known.entry(key).or_insert_with(|| {
                     out.meshes.push(item.clone());
                     out.meshes.len() - 1
                 })
             };
-            let map = s.meshes.iter().map(one).collect();
+            let map = s.meshes.iter().enumerate().map(one).collect();
             out.maps.push((map, out.faces.len()));
             out.faces.extend(s.faces.iter().cloned());
         }
@@ -49,6 +54,7 @@ impl Shared {
 struct Joined {
     nodes: Vec<GlbSceneNode>,
     animations: Vec<GlbAnimation>,
+    skins: Vec<GlbSkin>,
     /// 每個場景從第幾個節點開始。
     starts: Vec<usize>,
 }
@@ -62,10 +68,29 @@ impl Joined {
             mesh: n.mesh.map(&mesh),
             ..n
         }));
-        self.animations.extend(scene.animations.iter().cloned().map(|mut a| {
+        self.animate(first, &scene.animations);
+    }
+
+    /// 節點從第 `first` 個開始的場景的動畫。
+    fn animate(&mut self, first: usize, list: &[GlbAnimation]) {
+        self.animations.extend(list.iter().cloned().map(|mut a| {
             a.channels.iter_mut().for_each(|c| c.node += first);
             a
         }));
+    }
+
+    /// 人物的演出；全部場景的段落都加完才加。回傳外掛挑演法用的清單。`boxes` 是這個場景各網格的外框。
+    fn act(&mut self, at: usize, scene: &HtmlScene, boxes: &[Option<Bounds>]) -> Option<Value> {
+        let script = scene.acts.as_ref()?;
+        let first = self.starts[at];
+        let (shows, list) = script.bake(&scene.nodes, boxes);
+        self.animate(first, &shows);
+        self.skins.extend(script.skins.iter().cloned().map(|mut k| {
+            k.node += first;
+            k.joints.iter_mut().for_each(|j| *j += first);
+            k
+        }));
+        Some(list)
     }
 }
 
@@ -83,20 +108,20 @@ pub(crate) fn bevy_scenes<K: GeometryKernel + ?Sized>(
     for (i, s) in scenes.list.iter().enumerate() {
         joined.add(s, |mesh| shared.at(i, mesh));
     }
+    let own = |(i, s): (usize, &HtmlScene)| (0..s.meshes.len() + s.faces.len()).map(|mesh| boxes[shared.at(i, mesh)]).collect();
+    let own: Vec<Vec<Option<Bounds>>> = scenes.list.iter().enumerate().map(own).collect();
+    let acts: Vec<Option<Value>> = scenes.list.iter().enumerate().map(|(i, s)| joined.act(i, s, &own[i])).collect();
     let items = shapes.items(&shared.meshes, &shared.faces);
-    let glb = write_glb_figures(&items, &joined.nodes, &joined.animations, &[], &joined.starts, None)?;
-    let entries = |i: usize, s: &HtmlScene| -> Vec<Value> {
-        let own: Vec<_> = (0..s.meshes.len() + s.faces.len()).map(|mesh| boxes[shared.at(i, mesh)]).collect();
-        s.entries.iter().map(|e| landing(e, &s.nodes, &own)).collect()
-    };
+    let glb = write_glb_figures(&items, &joined.nodes, &joined.animations, &joined.skins, &joined.starts, None)?;
     let list: Vec<BevyScene<'_>> = (scenes.list.iter().enumerate())
         .map(|(i, s)| BevyScene {
             id: &s.id,
             name: &s.name,
             clips: &s.animations,
             camera: s.camera.as_ref(),
-            entries: entries(i, s),
+            entries: s.entries.iter().map(|e| landing(e, &s.nodes, &own[i])).collect(),
             play: s.play.as_ref(),
+            acts: acts[i].as_ref(),
         })
         .collect();
     bevy_project(&BevyInput {
@@ -106,6 +131,7 @@ pub(crate) fn bevy_scenes<K: GeometryKernel + ?Sized>(
         part: bevy.part,
         scenes: &list,
         start: scenes.start,
+        guide: scenes.guide.as_ref(),
         source: &bevy.source,
     })
 }

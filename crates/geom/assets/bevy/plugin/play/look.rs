@@ -1,9 +1,10 @@
 //! 物件在畫面上的樣子：位置、顯示與顏色。只改積木或節點動過的，其他留給遊戲自己動。
 
-use super::space::{from_matrix, to_matrix, to_mm};
 use super::{Game, Measured};
 use crate::parts::{Model, Part};
+use crate::space::{from_matrix, to_matrix, to_mm};
 use bevy::camera::primitives::Aabb;
+use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 use geom::Vec3 as Point;
 use geom::interact::object_id;
@@ -33,6 +34,7 @@ struct Object {
 #[derive(Clone)]
 struct Shape {
     entity: Entity,
+    /// 給複製品用的。
     mesh: Handle<Mesh>,
     /// 原來的材質。
     material: Handle<StandardMaterial>,
@@ -50,13 +52,14 @@ impl Objects {
     }
 }
 
-type Drawn<'a> = (&'a Aabb, &'a GlobalTransform, &'a Mesh3d, &'a MeshMaterial3d<StandardMaterial>);
+type Drawn<'a> = (&'a Aabb, &'a GlobalTransform, &'a Mesh3d, &'a MeshMaterial3d<StandardMaterial>, Has<SkinnedMesh>);
 
 /// 模型放好、量得到大小之後做一次。
 pub(super) fn find_objects(
     parts: Query<(Entity, &Part, &GlobalTransform)>,
     children: Query<&Children>,
     shapes: Query<Drawn>,
+    mut meshes: ResMut<Assets<Mesh>>,
     mut game: NonSendMut<Game>,
     mut commands: Commands,
 ) {
@@ -72,13 +75,14 @@ pub(super) fn find_objects(
                 continue;
             }
             left.extend(children.get(child).into_iter().flatten().copied());
-            let Ok((area, shape_at, mesh, material)) = shapes.get(child) else { continue };
+            let Ok((area, shape_at, mesh, material, skinned)) = shapes.get(child) else { continue };
             out.owner.insert(child, part.id.clone());
             // 開放的面從背面也點得到
             commands.entity(child).insert(RayCastBackfaces);
             let inside = inverse * shape_at.affine();
             let at = Transform::from_matrix(Mat4::from(inside));
-            object.shapes.push(Shape { entity: child, mesh: mesh.0.clone(), material: material.0.clone(), at });
+            let mesh = if skinned { stiff(&mesh.0, &mut meshes) } else { mesh.0.clone() };
+            object.shapes.push(Shape { entity: child, mesh, material: material.0.clone(), at });
             for i in 0..8 {
                 let side = |bit: u8| if i & bit == 0 { -1.0 } else { 1.0 };
                 let corner = Vec3::from(area.center) + Vec3::from(area.half_extents) * Vec3::new(side(1), side(2), side(4));
@@ -96,6 +100,14 @@ pub(super) fn find_objects(
     }
     commands.insert_resource(out);
     commands.remove_resource::<Measured>();
+}
+
+/// 人物的網格換成不跟著骨頭的，複製品才會站在自己的位置。
+fn stiff(mesh: &Handle<Mesh>, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
+    let Some(mut plain) = meshes.get(mesh).cloned() else { return mesh.clone() };
+    plain.remove_attribute(Mesh::ATTRIBUTE_JOINT_INDEX);
+    plain.remove_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT);
+    meshes.add(plain)
 }
 
 /// 遊戲自己移動的物件告訴物理，才撞得到別的東西。

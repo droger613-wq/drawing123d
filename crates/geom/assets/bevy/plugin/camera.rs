@@ -7,6 +7,7 @@ use bevy::camera::ScalingMode;
 use bevy::camera::primitives::Aabb;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder};
+use bevy::math::Affine3A;
 use bevy::prelude::*;
 use std::collections::HashSet;
 use std::f32::consts::{PI, TAU};
@@ -136,7 +137,7 @@ fn measure(
     let (mut low, mut high) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     for part in model.iter().flat_map(|m| children.iter_descendants(m)) {
         match meshes.get(part) {
-            Ok(Some((bounds, at))) => grow(&mut low, &mut high, bounds, at),
+            Ok(Some((bounds, at))) => grow(&mut low, &mut high, bounds, &at.affine()),
             // 還沒算好，下一幀再來
             Ok(None) => return,
             Err(_) => {}
@@ -170,11 +171,12 @@ fn measure(
     }
 }
 
-fn grow(low: &mut Vec3, high: &mut Vec3, bounds: &Aabb, at: &GlobalTransform) {
+/// 範圍加上放在 `at` 的 `bounds`。
+pub(crate) fn grow(low: &mut Vec3, high: &mut Vec3, bounds: &Aabb, at: &Affine3A) {
     for i in 0..8 {
         let side = |bit: u8| if i & bit == 0 { -1.0 } else { 1.0 };
         let corner = Vec3::from(bounds.center) + Vec3::from(bounds.half_extents) * Vec3::new(side(1), side(2), side(4));
-        let p = at.transform_point(corner);
+        let p = at.transform_point3(corner);
         *low = low.min(p);
         *high = high.max(p);
     }

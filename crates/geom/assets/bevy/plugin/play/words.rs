@@ -1,16 +1,13 @@
 //! 「顯示文字」的內容與積木問的問題，疊在畫面上方中央。
 
 use super::{Game, Tap, Taps};
+use crate::text::{ACCENT, INK, PAPER, font};
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{AutoFocus, InputFocus};
 use bevy::prelude::*;
-use bevy::text::{EditableText, FontSource, TextCursorStyle};
+use bevy::text::{EditableText, TextCursorStyle};
 use bevy::ui_widgets::TextInput;
-
-const INK: Color = Color::srgb(0.15, 0.19, 0.25);
-pub(super) const PAPER: Color = Color::srgba(1.0, 1.0, 1.0, 0.94);
-pub(super) const ACCENT: Color = Color::srgb(0.10, 0.37, 0.71);
 
 #[derive(Component)]
 pub(super) struct TextBox;
@@ -24,11 +21,6 @@ pub(super) struct Question {
 
 #[derive(Component)]
 pub(super) struct Column;
-
-/// 字型用系統的，中文才顯示得出來。
-pub(super) fn font(size: f32) -> TextFont {
-    TextFont { font: FontSource::sans_serif(), font_size: FontSize::Px(size), ..default() }
-}
 
 fn panel() -> impl Bundle {
     let node = Node {
