@@ -76,10 +76,9 @@ fn the_guide_is_offered_with_its_scenes() {
     let first = app.doc().scenes().list()[0].id.clone();
     let step = geom::guide::GuideStep { id: "a".into(), scene: first, text: "看外觀".into(), ..Default::default() };
     app.exec(Command::SetGuide { guide: geom::guide::Guide { steps: vec![step], ..Default::default() } });
-    for (focus, on) in [(ExportFocus::All, true), (ExportFocus::Guide, true), (ExportFocus::Logic, false)] {
+    for (focus, on) in [(ExportFocus::All, true), (ExportFocus::Guide, true), (ExportFocus::Bevy, true), (ExportFocus::Logic, false)] {
         assert_eq!(dialog(&mut app, true, focus).guide, Some(on));
     }
-    assert_eq!(dialog(&mut app, true, ExportFocus::Bevy).guide, None);
     let mut d = dialog(&mut app, true, ExportFocus::Guide);
     assert_eq!((d.scenes, d.clips[0].2), (Some(true), false));
     // 目前的場景沒有步驟

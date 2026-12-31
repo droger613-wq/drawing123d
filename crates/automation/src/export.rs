@@ -341,8 +341,7 @@ impl Api {
         if crate::export_scenes::all_scenes(a, ext, doc)? {
             return self.export_scenes(a, path, doc, lang, style, opts);
         }
-        let (with_clips, mut content) = html_content(a, html, doc)?;
-        content.guide = crate::export_scenes::with_guide(a, content, bevy)?;
+        let (with_clips, content) = html_content(a, html, doc)?;
         let clip_ids: Vec<String> = if !with_clips {
             Vec::new()
         } else if (html && a.clips.is_empty()) || a.clips.iter().any(|c| c == "all") {
@@ -400,7 +399,7 @@ impl Api {
         let guide = crate::export_scenes::current_guide(a, content, doc, &mut plan)?;
         let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Drawing123D").to_owned();
         let scenes = if bevy {
-            let one = doc.one_scene_plan(plan.clone(), content, crate::export_scenes::unnamed_scene(lang));
+            let one = doc.one_scene_plan(plan.clone(), content, guide.clone(), crate::export_scenes::unnamed_scene(lang));
             Some(crate::export_scenes::html_scenes(&mut self.kernel, one, true)?)
         } else {
             None
@@ -454,6 +453,9 @@ impl Api {
             "clips": clips,
             "diagnostics": plan.diags,
         });
+        if let Some(obj) = out.as_object_mut().filter(|_| html) {
+            obj.insert("guide_steps".into(), json!(crate::export_scenes::guide_steps(guide.as_ref())));
+        }
         if let (Some(bevy), Some(obj)) = (&opts, out.as_object_mut()) {
             obj.insert("format".into(), json!("bevy"));
             obj.insert("model_only".into(), json!(bevy.part == BevyPart::Model));
@@ -468,7 +470,6 @@ impl Api {
             obj.insert("style".into(), json!(style.code()));
             let nodes = plan.interact.as_ref().and_then(|v| v["nodes"].as_array()).map_or(0, Vec::len);
             obj.insert("interact_nodes".into(), json!(nodes));
-            obj.insert("guide_steps".into(), json!(crate::export_scenes::guide_steps(guide.as_ref())));
             let logic = plan.interact.as_ref().is_some_and(|v| v.get("logic").is_some());
             obj.insert("logic".into(), json!(logic));
             let physics = plan.interact.as_ref().is_some_and(|v| v.get("physics").is_some());

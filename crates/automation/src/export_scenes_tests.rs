@@ -108,8 +108,18 @@ fn the_guide_goes_along_or_alone() {
     // 只匯出目前的場景：只有這個場景的步驟
     let out = export(&dir, "one.html", include("guide", Some("current"))).unwrap();
     assert_eq!((&out["guide_steps"], &config(&dir, "one.html")["guide"]["steps"][0]["text"]), (&json!(1), &json!("回家")));
-    assert_eq!(refused("g.zip", include("guide", None)), Code::Usage, "Bevy 專案還不能放");
-    export(&dir, "all.zip", include("all", None)).unwrap();
+
+    // Bevy 專案也一樣；只放解說時不附執行積木的程式
+    for (what, scenes, steps) in [("guide", None, 2), ("all", None, 2), ("guide", Some("current"), 1)] {
+        assert_eq!(export(&dir, "g.zip", include(what, scenes)).unwrap()["guide_steps"], json!(steps), "{what}");
+        let guide: Value = serde_json::from_slice(&packed(&dir, "g.zip", "drawing123d/src/guide.json")).unwrap();
+        let last = &guide["steps"][steps - 1];
+        assert_eq!((&last["text"], &last["mark"]["object"]), (&json!("回家"), &hero["id"]));
+        assert_eq!(guide["acts"].as_array().unwrap().len(), steps, "每個場景一份");
+        let manifest = String::from_utf8(packed(&dir, "g.zip", "drawing123d/Cargo.toml")).unwrap();
+        let features = if what == "all" { "default = [\"play\", \"guide\"]" } else { "default = [\"guide\"]" };
+        assert!(manifest.contains(features), "{manifest}");
+    }
 }
 
 /// zip 裡的一個檔案。

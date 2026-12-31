@@ -21,6 +21,20 @@ fn upstairs(mut scenes: ResMut<drawing123d::Scenes>) {
 
 名稱或 id 都可以。每次換場景，舊的 `Model` 連同裡面的東西都會拿掉，新的放好後再發一次 `ModelReady`；`Clips` 也只有那個場景的動畫。
 
+## 解說
+
+有解說時一打開就從解說開始，按右上角的「結束解說」進到遊戲。方向鍵上一步、下一步，空白鍵自動播放，Esc 結束。遊戲在解說時停住，結束後重新開始。自己的程式用 `Guide` 控制：
+
+```rust
+fn help(keys: Res<ButtonInput<KeyCode>>, mut guide: ResMut<drawing123d::Guide>) {
+    if keys.just_pressed(KeyCode::F1) {
+        guide.open();
+    }
+}
+```
+
+`active()` 是不是正在解說、`step()` 第幾步，`next()`、`back()`、`choose()`、`auto()`、`close()` 和畫面上的按鈕一樣。不要從解說開始就把 `Drawing123dPlugin` 的 `guide` 設成 `false`。沒有解說的專案沒有 `Guide`。
+
 ## 哪裡可以改
 
 | 位置 | 內容 |
@@ -38,4 +52,4 @@ fn upstairs(mut scenes: ResMut<drawing123d::Scenes>) {
 
 ## 目前匯出的內容
 
-全部場景、模型、材質、物件名稱與階層、動畫、開場鏡頭（錄了移動的會播放）與操作限制，可以拖動的節點、物理，以及積木（包括聲音、文字、複製物件、換場景、鏡頭、畫面上的搖桿與按鈕）。
+全部場景、模型、材質、物件名稱與階層、動畫、開場鏡頭（錄了移動的會播放）與操作限制，可以拖動的節點、物理、積木（包括聲音、文字、複製物件、換場景、鏡頭、畫面上的搖桿與按鈕）和解說（包括人物的示範、標示、選項、旁白與配樂）。

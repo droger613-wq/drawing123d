@@ -7,6 +7,7 @@
 
 mod bundle;
 mod english;
+mod guide;
 mod landing;
 
 pub use landing::landing;
@@ -17,6 +18,7 @@ use crate::interact::PlayData;
 use crate::viewer_html::ViewerLang;
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use std::ops::Range;
 
 /// 匯出哪些部分。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +41,8 @@ pub struct BevyScene<'a> {
     pub entries: Vec<Value>,
     /// 節點與積木；每個場景都沒有時不附執行互動的程式。
     pub play: Option<&'a PlayData>,
+    /// 解說裡人物的演法，由 `Script::bake` 產生；動畫照場景的順序接在全部的 `clips` 後面。
+    pub acts: Option<&'a Value>,
 }
 
 pub struct BevyInput<'a> {
@@ -50,6 +54,8 @@ pub struct BevyInput<'a> {
     pub scenes: &'a [BevyScene<'a>],
     /// 從第幾個場景開始。
     pub start: usize,
+    /// 解說步驟，由 `Doc::guide_viewer` 產生。
+    pub guide: Option<&'a Value>,
     /// 原來的專案檔。
     pub source: &'a str,
 }
@@ -70,13 +76,32 @@ const PLUGIN: [(&str, &str); 6] = [
     ("drawing123d/src/camera.rs", asset!("plugin/camera.rs")),
 ];
 
+/// 有互動或解說時才附的程式。
+const SHARED: [(&str, &str); 3] = [
+    ("drawing123d/src/space.rs", asset!("plugin/space.rs")),
+    ("drawing123d/src/speaker.rs", asset!("plugin/speaker.rs")),
+    ("drawing123d/src/text.rs", asset!("plugin/text.rs")),
+];
+
+/// 有解說時才附的程式。
+const GUIDE: [(&str, &str); 9] = [
+    ("drawing123d/src/guide.rs", asset!("plugin/guide.rs")),
+    ("drawing123d/src/guide/acts.rs", asset!("plugin/guide/acts.rs")),
+    ("drawing123d/src/guide/boxes.rs", asset!("plugin/guide/boxes.rs")),
+    ("drawing123d/src/guide/mark.rs", asset!("plugin/guide/mark.rs")),
+    ("drawing123d/src/guide/panel.rs", asset!("plugin/guide/panel.rs")),
+    ("drawing123d/src/guide/run.rs", asset!("plugin/guide/run.rs")),
+    ("drawing123d/src/guide/script.rs", asset!("plugin/guide/script.rs")),
+    ("drawing123d/src/guide/shot.rs", asset!("plugin/guide/shot.rs")),
+    ("drawing123d/src/guide/voice.rs", asset!("plugin/guide/voice.rs")),
+];
+
 /// 有節點或積木時才附的程式。
-const PLAY: [(&str, &str); 6] = [
+const PLAY: [(&str, &str); 5] = [
     ("drawing123d/src/play.rs", asset!("plugin/play.rs")),
     ("drawing123d/src/play/look.rs", asset!("plugin/play/look.rs")),
     ("drawing123d/src/play/pad.rs", asset!("plugin/play/pad.rs")),
-    ("drawing123d/src/play/space.rs", asset!("plugin/play/space.rs")),
-    ("drawing123d/src/play/speaker.rs", asset!("plugin/play/speaker.rs")),
+    ("drawing123d/src/play/sounds.rs", asset!("plugin/play/sounds.rs")),
     ("drawing123d/src/play/words.rs", asset!("plugin/play/words.rs")),
 ];
 
@@ -85,6 +110,7 @@ pub fn bevy_project(input: &BevyInput) -> Result<Vec<u8>, String> {
         "generator": concat!("Drawing123D ", env!("CARGO_PKG_VERSION")),
         "start": input.start,
         "scenes": scenes(input.scenes),
+        "animations": guide::act_files(input.scenes).last().map_or(0, |files| files.end),
     });
     let own_words = |text: &str| in_lang(text, input.lang);
     let code = |(name, text): &(&str, &str)| text_file(name, &own_words(text));
@@ -93,17 +119,27 @@ pub fn bevy_project(input: &BevyInput) -> Result<Vec<u8>, String> {
     files.push(("drawing123d/src/scene.glb".into(), input.glb.to_vec()));
     files.push(text_file("drawing123d/source.d123", input.source));
     let plays: Vec<Option<&PlayData>> = input.scenes.iter().map(|s| s.play).collect();
-    let on = plays.iter().any(Option::is_some);
+    let play = plays.iter().any(Option::is_some);
+    let on = play || input.guide.is_some();
     if on {
+        files.extend(SHARED.iter().map(code));
+        files.extend(bundle::files(input.lang, play).iter().map(|(name, text)| text_file(name, text)));
+    }
+    if let Some(steps) = input.guide {
+        files.extend(GUIDE.iter().map(code));
+        files.push(text_file("drawing123d/src/guide.json", &guide::guide_json(steps, input.scenes, input.lang).to_string()));
+    }
+    if play {
         let data = serde_json::to_string(&plays).map_err(|e| e.to_string())?;
         files.push(text_file("drawing123d/src/play.json", &data));
         files.extend(PLAY.iter().map(code));
-        files.extend(bundle::files(input.lang).iter().map(|(name, text)| text_file(name, text)));
     }
+    let features = [("\"play\"", play), ("\"guide\"", input.guide.is_some())];
+    let features: Vec<&str> = features.iter().filter(|f| f.1).map(|f| f.0).collect();
     let manifest = own_words(asset!("plugin/plugin.toml"))
-        .replace("{{features}}", if on { "\"play\"" } else { "" })
+        .replace("{{features}}", &features.join(", "))
         .replace("{{bevy}}", if on { ", \"system_font_discovery\"" } else { "" })
-        .replace("{{crates}}\n", &if on { own_words(bundle::DEPS) } else { String::new() })
+        .replace("{{crates}}\n", &if on { own_words(&bundle::deps(play)) } else { String::new() })
         .replace("{{content}}", &content_mark(files.iter().map(|(_, data)| data.as_slice())));
     files.push(text_file("drawing123d/Cargo.toml", &manifest));
     if input.part == BevyPart::Project {
@@ -172,7 +208,7 @@ fn package_name(title: &str) -> String {
 /// 沒有東西會動的段落不在 GLB 裡，所以也不列；`file` 是在 GLB 裡的第幾段。
 fn scenes(list: &[BevyScene]) -> Vec<Value> {
     let mut file = 0..;
-    let one = |s: &BevyScene| {
+    let one = |(s, acts): (&BevyScene, Range<usize>)| {
         let clips = s.clips.iter().filter(|a| !a.channels.is_empty()).zip(&mut file);
         json!({
             "id": s.id,
@@ -180,10 +216,11 @@ fn scenes(list: &[BevyScene]) -> Vec<Value> {
             "clips": clips.map(|(a, file)| clip(a, file)).collect::<Vec<_>>(),
             "camera": s.camera.cloned().unwrap_or(json!({})),
             "entries": s.entries,
+            "acts": acts,
             "logic": s.play.is_some_and(|p| p.logic.is_some()),
         })
     };
-    list.iter().map(one).collect()
+    list.iter().zip(guide::act_files(list)).map(one).collect()
 }
 
 fn clip(a: &GlbAnimation, file: usize) -> Value {

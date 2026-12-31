@@ -1,6 +1,6 @@
-//! 互動要用的程式：桌面試玩用的同一份原始碼，附在匯出的專案裡。
+//! 互動與解說要用的程式：桌面試玩用的同一份原始碼，附在匯出的專案裡。
 //!
-//! 只在有節點或積木時附上。`geom` 只附計算姿態的部分，其餘的套件整個附上；
+//! 只有解說時附 [`SHARED`] 那幾個，有節點或積木時全部附上。`geom` 只附計算姿態的部分，其餘的套件整個附上；
 //! 新增檔案時要加到這裡，`tests.rs` 會和資料夾比對。
 
 use super::{content_mark, in_lang};
@@ -70,20 +70,31 @@ pub(super) const CRATES: [Bundled; 5] = [
         name: "sound",
         manifest: asset!("crates/sound.toml"),
         files: files!("sound":
-            "assets/sounds.json" "src/lib.rs" "src/mixer.rs" "src/synth.rs"
+            "assets/sounds.json" "src/adpcm.rs" "src/lib.rs" "src/mixer.rs" "src/synth.rs"
         ),
     },
 ];
 
 /// `geom` 只附一部分，另外寫一份開頭。
 const GEOM_LIB: &str = asset!("crates/geom.rs");
-/// 主要的套件多了哪些相依。
-pub(super) const DEPS: &str = asset!("crates/deps.toml");
+/// 解說也要用的套件。
+const SHARED: [&str; 2] = ["geom", "sound"];
 
-/// 每個套件的（位置, 內容）。
-pub(super) fn files(lang: ViewerLang) -> Vec<(String, String)> {
+fn wanted(play: bool) -> impl Iterator<Item = &'static Bundled> {
+    CRATES.iter().filter(move |c| play || SHARED.contains(&c.name))
+}
+
+/// 主要的套件多了哪些相依；`sim` 由 `play` 用。
+pub(super) fn deps(play: bool) -> String {
+    let own = wanted(play).filter(|c| c.name != "sim");
+    let list: String = own.map(|c| format!("drawing123d-{0} = {{ path = \"crates/{0}\" }}\n", c.name)).collect();
+    list + asset!("crates/deps.toml")
+}
+
+/// 每個套件的（位置, 內容）；`play` 是有節點或積木。
+pub(super) fn files(lang: ViewerLang, play: bool) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for c in &CRATES {
+    for c in wanted(play) {
         let mut files: Vec<(&str, String)> =
             c.files.iter().map(|(at, text)| (*at, in_lang(without_tests(text), lang))).collect();
         if c.name == "geom" {

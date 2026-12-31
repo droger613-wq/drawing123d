@@ -1,8 +1,7 @@
-//! 積木的聲音：波形與混音在 `crates/sound`，這裡接上 Bevy 的聲音輸出。
+//! 積木與解說的聲音：波形與混音在 `crates/sound`，這裡接上 Bevy 的聲音輸出。
 
 use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::prelude::*;
-use logic_run::Sound;
 use sound::Mixer;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -11,7 +10,7 @@ use std::time::Duration;
 const RATE: u32 = 44_100;
 
 #[derive(Resource)]
-pub(super) struct Speaker {
+pub(crate) struct Speaker {
     mixer: Arc<Mutex<Mixer>>,
     /// 算過的波形；沒有這個名稱是 `None`。
     waves: HashMap<String, Option<Arc<[f32]>>>,
@@ -21,7 +20,10 @@ pub(super) struct Speaker {
 #[derive(Asset, TypePath, Clone)]
 struct Mixed(Arc<Mutex<Mixer>>);
 
-pub(super) fn add(app: &mut App) {
+pub(crate) fn add(app: &mut App) {
+    if app.world().contains_resource::<Speaker>() {
+        return;
+    }
     let mixer = Arc::new(Mutex::new(Mixer::new(RATE)));
     app.add_audio_source::<Mixed>().insert_resource(Speaker { mixer, waves: HashMap::new() }).add_systems(Startup, listen);
 }
@@ -35,40 +37,32 @@ fn lock(mixer: &Mutex<Mixer>) -> MutexGuard<'_, Mixer> {
 }
 
 impl Speaker {
-    /// 換場景時全部停下來，音量也回到原來的。
-    pub(super) fn reset(&mut self) {
-        let mut mixer = lock(&self.mixer);
-        mixer.stop(true, true);
-        mixer.volume(Some(1.0), Some(1.0));
+    /// 全部停下來，音量也回到原來的。
+    pub(crate) fn reset(&mut self) {
+        self.stop(true, true);
+        self.volume(Some(1.0), Some(1.0));
     }
 
-    pub(super) fn run(&mut self, orders: &[Sound]) {
-        // 指的是（音效, 音樂）
-        let heard = |what: &str| (what != "music", what != "sound");
-        for order in orders {
-            match order {
-                Sound::Play { sound } => self.start(sound, false),
-                Sound::Music { sound } => self.start(sound, true),
-                Sound::Stop { what } => {
-                    let (sound, music) = heard(what);
-                    lock(&self.mixer).stop(sound, music);
-                }
-                Sound::Volume { what, percent } => {
-                    let (sound, music) = heard(what);
-                    let volume = (*percent / 100.0) as f32;
-                    lock(&self.mixer).volume(sound.then_some(volume), music.then_some(volume));
-                }
-            }
-        }
+    pub(crate) fn stop(&mut self, sound: bool, music: bool) {
+        lock(&self.mixer).stop(sound, music);
     }
 
-    fn start(&mut self, name: &str, music: bool) {
-        if !self.waves.contains_key(name) {
-            self.waves.insert(name.to_owned(), sound::render(name).map(Into::into));
-        }
-        let Some(Some(wave)) = self.waves.get(name) else { return };
+    /// 音量 0 到 1；沒給的不變。
+    pub(crate) fn volume(&mut self, sound: Option<f32>, music: Option<f32>) {
+        lock(&self.mixer).volume(sound, music);
+    }
+
+    /// 播放內建的聲音。
+    pub(crate) fn start(&mut self, name: &str, music: bool) {
+        self.start_with(name, music, || sound::render(name));
+    }
+
+    /// 播放 `make` 做出來的波形；同一個 `name` 只做一次。
+    pub(crate) fn start_with(&mut self, name: &str, music: bool, make: impl FnOnce() -> Option<Vec<f32>>) {
+        let wave = self.waves.entry(name.to_owned()).or_insert_with(|| make().map(Into::into));
+        let Some(wave) = wave.clone() else { return };
         let mut mixer = lock(&self.mixer);
-        if music { mixer.play_music(wave.clone()) } else { mixer.play(wave.clone()) }
+        if music { mixer.play_music(wave) } else { mixer.play(wave) }
     }
 }
 

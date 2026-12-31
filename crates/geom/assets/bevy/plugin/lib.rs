@@ -1,18 +1,28 @@
-//! 由 Drawing123D 產生：模型、動畫、鏡頭，以及節點與積木。
+//! 由 Drawing123D 產生：模型、動畫、鏡頭、節點與積木，以及解說。
 //!
 //! 重新匯出時整個 `drawing123d` 資料夾會換掉，自己的程式請寫在外面的 `src`。
-#![cfg_attr(not(feature = "play"), allow(dead_code))]
+#![cfg_attr(not(all(feature = "play", feature = "guide")), allow(dead_code))]
 
 mod camera;
 mod clips;
+#[cfg(feature = "guide")]
+mod guide;
 mod parts;
 #[cfg(feature = "play")]
 mod play;
 mod scenes;
 mod setup;
+#[cfg(any(feature = "play", feature = "guide"))]
+mod space;
+#[cfg(any(feature = "play", feature = "guide"))]
+mod speaker;
+#[cfg(any(feature = "play", feature = "guide"))]
+mod text;
 
 pub use camera::ModelCamera;
 pub use clips::{Clip, Clips};
+#[cfg(feature = "guide")]
+pub use guide::Guide;
 pub use parts::{Model, ModelReady, Part};
 pub use scenes::{Scene, Scenes};
 
@@ -32,26 +42,41 @@ pub struct Drawing123dPlugin {
     pub autoplay: bool,
     /// 執行節點與積木。
     pub play: bool,
+    /// 一打開就從解說開始，看完再進到遊戲；沒有解說時不用管。
+    pub guide: bool,
 }
 
 impl Default for Drawing123dPlugin {
     fn default() -> Self {
-        Self { camera: true, light: true, autoplay: true, play: true }
+        Self { camera: true, light: true, autoplay: true, play: true, guide: true }
     }
 }
 
 impl Plugin for Drawing123dPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "scene.glb");
-        let setup::Setup { start, scenes } = setup::Setup::read();
+        #[cfg_attr(not(feature = "guide"), allow(unused_mut))]
+        let mut setup = setup::Setup::read();
+        #[cfg(feature = "guide")]
+        let guide = self.guide.then(Guide::read);
+        #[cfg(feature = "guide")]
+        if let Some(guide) = &guide {
+            setup.start = guide.opening();
+        }
+        let (touring, start) = (cfg!(feature = "guide") && self.guide, setup.start);
+        let scene = &setup.scenes[start];
         let play = self.play && cfg!(feature = "play");
-        clips::add(app, &scenes[start], clips::Auto { on: self.autoplay, play });
-        camera::add(app, scenes[start].camera.clone(), self.camera, self.light);
-        scenes::add(app, scenes, start);
+        clips::add(app, scene, clips::Auto { on: self.autoplay, play }, touring);
+        camera::add(app, scene.camera.clone(), self.camera, self.light);
+        scenes::add(app, setup, touring);
         parts::add(app);
         #[cfg(feature = "play")]
         if play {
             play::add(app, start);
+        }
+        #[cfg(feature = "guide")]
+        if let Some(guide) = guide {
+            guide::add(app, guide);
         }
     }
 }

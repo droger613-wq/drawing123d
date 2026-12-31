@@ -4,14 +4,15 @@
 
 mod look;
 mod pad;
-mod space;
-mod speaker;
+mod sounds;
 mod words;
 
 use crate::camera::{self, Hands, Measured, ModelCamera, looking};
 use crate::clips::Clips;
 use crate::parts::Model;
 use crate::scenes::{self, Enter, Scenes};
+use crate::space::{from_matrix, from_mm, to_direction, to_mm};
+use crate::speaker::{self, Speaker};
 use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 use geom::Vec3 as Point;
@@ -23,8 +24,6 @@ use pad::Pad;
 use play::Player;
 use play::physics::PlayPhysics;
 use play::physics_data::PhysicsData;
-use space::{from_matrix, from_mm, to_direction, to_mm};
-use speaker::Speaker;
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
@@ -71,7 +70,7 @@ pub(crate) fn add(app: &mut App, start: usize) {
         .insert_resource(Plays(plays))
         .init_resource::<Taps>()
         .init_resource::<Pad>()
-        .add_systems(Startup, (words::spawn, |game: NonSend<Game>, mut commands: Commands| pad::spawn(game.player.pad(), &mut commands)))
+        .add_systems(Startup, (words::spawn, spawn_pad))
         .add_systems(Update, enter.run_if(resource_exists_and_changed::<Enter>))
         .add_systems(Update, look::find_objects.run_if(resource_exists::<Measured>))
         .add_systems(Update, (pad::touch, press, words::answer, words::keys).chain().before(camera::control).run_if(running))
@@ -85,7 +84,13 @@ pub(crate) fn add(app: &mut App, start: usize) {
         );
 }
 
-/// 找到物件了，而且不是正在換場景。
+fn spawn_pad(game: NonSend<Game>, scenes: Res<Scenes>, mut commands: Commands) {
+    if !scenes.touring() {
+        pad::spawn(game.player.pad(), &mut commands);
+    }
+}
+
+/// 找到物件了，而且不是正在換場景或解說。
 fn running(objects: Option<Res<Objects>>, scenes: Res<Scenes>) -> bool {
     objects.is_some() && scenes::playing(&scenes)
 }
@@ -97,15 +102,19 @@ fn enter(
     mut game: NonSendMut<Game>,
     mut pad: ResMut<Pad>,
     speaker: Option<ResMut<Speaker>>,
+    scenes: Res<Scenes>,
     old: Query<Entity, With<pad::Shown>>,
     mut commands: Commands,
 ) {
     *game = Game::new(&plays.0[enter.scene], Some(&enter));
     *pad = Pad::default();
     old.iter().for_each(|e| commands.entity(e).despawn());
-    pad::spawn(game.player.pad(), &mut commands);
-    if let Some(mut speaker) = speaker {
-        speaker.reset();
+    // 解說時有自己的按鈕與聲音
+    if !scenes.touring() {
+        pad::spawn(game.player.pad(), &mut commands);
+        if let Some(mut speaker) = speaker {
+            speaker.reset();
+        }
     }
     commands.remove_resource::<Objects>();
     commands.remove_resource::<Measured>();
@@ -307,7 +316,7 @@ fn step(
         warn!("積木 {} 出錯：{}", fault.block, fault.message);
     }
     if let Some(speaker) = &mut speaker {
-        speaker.run(&game.player.out().sounds);
+        sounds::run(speaker, &game.player.out().sounds);
     }
     if let Some(go) = &game.player.out().scene
         && !scenes.travel(&go.entry, go.secs as f32, go.vars.clone())
