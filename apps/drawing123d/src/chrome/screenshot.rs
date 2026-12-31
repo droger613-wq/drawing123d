@@ -30,6 +30,7 @@ pub(super) struct ShotDialog {
     /// true = 單張圖 CPU 路徑追蹤擬真渲染（0.36.0）；false = GPU 截圖。
     pub(super) cpu: bool,
     pub(super) spp: u32,
+    pub(super) denoise: bool,
 }
 
 /// 單張 CPU 擬真渲染背景工作（桌面；WASM 同步算完直接下載）。
@@ -228,6 +229,8 @@ impl ChromeCtx<'_> {
                         }
                     }
                 });
+                ui.checkbox(&mut d.denoise, i18n.t("dialog.mp4.denoise"))
+                    .on_hover_text(i18n.t("dialog.mp4.denoise_tip"));
                 ui.label(
                     egui::RichText::new(i18n.t(if cfg!(target_arch = "wasm32") {
                         "dialog.shot.cpu_note_web"
@@ -326,6 +329,7 @@ impl ChromeCtx<'_> {
             width: d.width,
             height: d.height,
             spp: d.spp,
+            denoise: d.denoise,
             dir,
             up,
         };

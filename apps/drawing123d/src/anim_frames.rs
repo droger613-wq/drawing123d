@@ -39,6 +39,7 @@ pub(crate) struct FramesDialog {
     mp4: bool,
     /// CPU 路徑追蹤每像素取樣數（MP4 用）。
     spp: u32,
+    denoise: bool,
     /// 全部段落接續匯出（0.38.1），預設跟接續播放一致。
     sequence: bool,
 }
@@ -179,6 +180,7 @@ impl<'a> AnimCtrlCtx<'a> {
             current,
             mp4: false,
             spp: 16,
+            denoise: true,
             sequence: !self.state.play_next_off,
         });
     }
@@ -412,6 +414,7 @@ impl<'a> AnimCtrlCtx<'a> {
             width: d.width,
             height: d.height,
             spp: d.spp,
+            denoise: d.denoise,
             dir,
             up,
             control: Some(ctl.clone()),
@@ -880,6 +883,10 @@ fn frames_dialog_grid(ui: &mut egui::Ui, d: &mut FramesDialog, i18n: &i18n::I18n
                             }
                         }
                     });
+                    ui.end_row();
+                    ui.label("");
+                    ui.checkbox(&mut d.denoise, i18n.t("dialog.mp4.denoise"))
+                        .on_hover_text(i18n.t("dialog.mp4.denoise_tip"));
                     ui.end_row();
                 }
             });

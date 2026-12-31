@@ -2,6 +2,7 @@
 //! 環境漸層、ACES 色調映射。與 raster 共用 Scene 與正交取景，固定種子可重現。
 //! 0.39.x：依核心數按列分執行緒，每個樣本種子只看像素與樣本，結果與單執行緒相同。
 
+use crate::denoise::{Layers, Pixel, gloss};
 use crate::raster::{Scene, TriMat};
 
 pub(crate) type P3 = [f64; 3];
@@ -77,10 +78,18 @@ fn env(d: P3) -> P3 {
     [0.35+0.45*t, 0.38+0.45*t, 0.42+0.46*t]
 }
 pub(crate) fn srgb(c: u8) -> f64 { let c=c as f64/255.0; if c<=0.04045 {c/12.92} else {((c+0.055)/1.055).powf(2.4)} }
+/// 一條射線看到的東西，拆成直接的光和反彈來的光（降噪只處理後者）。
+#[derive(Default)]
+struct Seen { direct: P3, indirect: P3, normal: P3, albedo: P3, depth: f64, gloss: f32, hit: bool }
+
 fn trace(scene:&Scene, root:&Node, o:P3, d:P3, light:P3, depth:usize, rng:&mut Rng) -> P3 {
+    let s = look(scene,root,o,d,light,depth,rng);
+    add(s.direct,s.indirect)
+}
+fn look(scene:&Scene, root:&Node, o:P3, d:P3, light:P3, depth:usize, rng:&mut Rng) -> Seen {
     let mut best = None;
     intersect(scene,root,o,d,&mut best);
-    let Some((t,i)) = best else { return env(d) };
+    let Some((t,i)) = best else { return Seen { direct: env(d), ..Default::default() } };
     let (v,color,mat): &([P3;3],[u8;3],TriMat) = &scene.triangles[i];
     let mut n = norm(cross(sub(v[1],v[0]),sub(v[2],v[0])));
     if dot(n,d) > 0.0 { n = mul(n,-1.0); }
@@ -94,7 +103,9 @@ fn trace(scene:&Scene, root:&Node, o:P3, d:P3, light:P3, depth:usize, rng:&mut R
     let lit = if shadow_best.is_none() { dot(n,light).max(0.0)*1.6 } else { 0.0 };
     let mut out = [0.0;3];
     for k in 0..3 { out[k] = base[k]*(1.0-metal)*(lit + 0.25) + mat.emissive[k] as f64; }
-    if depth == 0 { return out; }
+    let albedo = if metal > 0.5 { base } else { mul(base,1.0-metal) };
+    let mut seen = Seen { direct: out, indirect: [0.0;3], normal: n, albedo, depth: t, gloss: gloss(metal > 0.5, rough as f32), hit: true };
+    if depth == 0 { return seen; }
     // 反彈：金屬鏡面（粗糙擾動）或漫反射半球
     let refl = sub(d, mul(n, 2.0*dot(d,n)));
     let jitter = |rng:&mut Rng| (rng.next()-0.5)*2.0;
@@ -107,14 +118,11 @@ fn trace(scene:&Scene, root:&Node, o:P3, d:P3, light:P3, depth:usize, rng:&mut R
         let phi = 2.0*std::f64::consts::PI*r1; let sr = r2.sqrt();
         norm(add(add(mul(t1,phi.cos()*sr), mul(t2,phi.sin()*sr)), mul(n,(1.0-r2).sqrt())))
     };
-    if dot(bounce,n) <= 0.0 { return out; }
+    if dot(bounce,n) <= 0.0 { return seen; }
     let incoming = trace(scene,root,add(p,mul(n,1e-4)),bounce,light,depth-1,rng);
     let weight = if metal > 0.5 { 0.9 } else { 0.55 };
-    for k in 0..3 {
-        let albedo = if metal > 0.5 { base[k] } else { base[k]*(1.0-metal) };
-        out[k] += incoming[k]*albedo*weight;
-    }
-    out
+    for k in 0..3 { seen.indirect[k] = incoming[k]*albedo[k]*weight; }
+    seen
 }
 fn aces(x:f64)->f64{(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14)).clamp(0.0,1.0)}
 pub(crate) fn to_srgb(c:f64)->u8{let c=aces(c*1.05);let s=if c<=0.0031308{c*12.92}else{1.055*c.powf(1.0/2.4)-0.055};(s*255.0).round().clamp(0.0,255.0) as u8}
@@ -155,21 +163,14 @@ pub fn render_pathtraced_threads(scene:&Scene, dir:P3, up:P3, width:u32, height:
     let (w,h) = (width as usize, height as usize);
     let mut rgba = vec![255u8; w*h*4];
     if scene.triangles.is_empty() { return rgba; }
-    let Cam { f, r, u, center, scale, dmax, light } = camera(scene, dir, up, w, h, fit);
-    let root = build(scene,(0..scene.triangles.len()).collect(),0);
-    let spp = spp.clamp(1,256);
-    // 一列像素：每個樣本的亂數種子只看 (像素, 樣本)，分執行緒不影響結果
+    let shot = Shot::new(scene, camera(scene, dir, up, w, h, fit), w, h, spp);
+    let spp = shot.spp;
     let shade_row = |py: usize, row: &mut [u8]| {
         for px in 0..w {
             let mut acc=[0.0;3];
             for s in 0..spp {
-                let mut rng = Rng(0x9e3779b97f4a7c15 ^ ((py*w+px) as u64).wrapping_mul(0xbf58476d1ce4e5b9) ^ (s as u64).wrapping_mul(0x94d049bb133111eb));
-                let jx = if spp>1 { rng.next()-0.5 } else { 0.0 };
-                let jy = if spp>1 { rng.next()-0.5 } else { 0.0 };
-                let sx = center[0] + (px as f64+0.5+jx - w as f64/2.0)/scale;
-                let sy = center[1] + (h as f64/2.0 - (py as f64+0.5+jy))/scale;
-                let origin = add(add(mul(r,sx),mul(u,sy)),mul(dir,dmax+1000.0));
-                let c = trace(scene,&root,origin,f,light,3,&mut rng);
+                let seen = shot.sample(px, py, s);
+                let c = add(seen.direct,seen.indirect);
                 for k in 0..3 { acc[k]+=c[k]/spp as f64; }
             }
             let i=px*4;
@@ -178,6 +179,58 @@ pub fn render_pathtraced_threads(scene:&Scene, dir:P3, up:P3, width:u32, height:
     };
     for_rows_parallel(&mut rgba, w*4, threads.clamp(1, h.max(1)), &shade_row);
     rgba
+}
+
+/// 降噪要用的分層結果，樣本與 [`render_pathtraced`] 完全相同。
+#[allow(clippy::too_many_arguments)]
+pub fn render_layers(scene:&Scene, dir:P3, up:P3, width:u32, height:u32, fit:Option<[[f64;2];2]>, spp:u32, threads:usize) -> Layers {
+    let (w,h) = (width as usize, height as usize);
+    let cam = camera(scene, dir, up, w, h, fit);
+    let axes = [cam.r, cam.u, dir].map(|a| a.map(|v| v as f32));
+    let scale = cam.scale as f32;
+    let shot = Shot::new(scene, cam, w, h, spp);
+    let mut pixels = vec![Pixel::default(); w*h];
+    for_rows_parallel(&mut pixels, w, threads.clamp(1, h.max(1)), &|py, row: &mut [Pixel]| {
+        for (px, out) in row.iter_mut().enumerate() {
+            for s in 0..shot.spp { shot.sample(px, py, s).add_to(out); }
+        }
+    });
+    Layers { width: w, spp: shot.spp, axes, scale, pixels }
+}
+
+impl Seen {
+    fn add_to(&self, p: &mut Pixel) {
+        let light = self.indirect[0]*0.2126 + self.indirect[1]*0.7152 + self.indirect[2]*0.0722;
+        let put = |to: &mut [f32;4], v: P3, w: f64| {
+            for k in 0..3 { to[k] += v[k] as f32; }
+            to[3] += w as f32;
+        };
+        put(&mut p.direct, self.direct, light*light);
+        put(&mut p.indirect, self.indirect, self.depth);
+        put(&mut p.normal, self.normal, f64::from(u8::from(self.hit)));
+        put(&mut p.albedo, self.albedo, f64::from(self.gloss));
+    }
+}
+
+/// 算一張圖要用的東西。
+struct Shot<'a> { scene: &'a Scene, root: Node, cam: Cam, w: usize, h: usize, spp: u32 }
+
+impl<'a> Shot<'a> {
+    fn new(scene:&'a Scene, cam:Cam, w:usize, h:usize, spp:u32) -> Self {
+        Self { scene, root: build(scene,(0..scene.triangles.len()).collect(),0), cam, w, h, spp: spp.clamp(1,256) }
+    }
+
+    /// 一個樣本；亂數種子只看 (像素, 樣本)，分執行緒不影響結果。
+    fn sample(&self, px: usize, py: usize, s: u32) -> Seen {
+        let Cam { f, r, u, center, scale, dmax, light } = &self.cam;
+        let mut rng = Rng(0x9e3779b97f4a7c15 ^ ((py*self.w+px) as u64).wrapping_mul(0xbf58476d1ce4e5b9) ^ (s as u64).wrapping_mul(0x94d049bb133111eb));
+        let jx = if self.spp>1 { rng.next()-0.5 } else { 0.0 };
+        let jy = if self.spp>1 { rng.next()-0.5 } else { 0.0 };
+        let sx = center[0] + (px as f64+0.5+jx - self.w as f64/2.0)/scale;
+        let sy = center[1] + (self.h as f64/2.0 - (py as f64+0.5+jy))/scale;
+        let origin = add(add(mul(*r,sx),mul(*u,sy)),mul(*f,-(dmax+1000.0)));
+        look(self.scene,&self.root,origin,*f,*light,3,&mut rng)
+    }
 }
 
 /// 可用的算繪執行緒數（不超過列數）。WASM 沒有執行緒，固定 1。
@@ -195,15 +248,16 @@ pub fn worker_count(rows: usize) -> usize {
 
 /// 把影像按列輪流分給 `threads` 條執行緒（第 t 條做第 t、t+n、t+2n… 列），
 /// 上下複雜度不同的畫面也平均。`threads` 為 1 時不開執行緒。
-pub(crate) fn for_rows_parallel<F>(buf: &mut [u8], row_len: usize, threads: usize, f: &F)
+pub(crate) fn for_rows_parallel<T, F>(buf: &mut [T], row_len: usize, threads: usize, f: &F)
 where
-    F: Fn(usize, &mut [u8]) + Sync,
+    T: Send,
+    F: Fn(usize, &mut [T]) + Sync,
 {
     if threads <= 1 || row_len == 0 {
         for (y, row) in buf.chunks_mut(row_len.max(1)).enumerate() { f(y, row); }
         return;
     }
-    let mut buckets: Vec<Vec<(usize, &mut [u8])>> = (0..threads).map(|_| Vec::new()).collect();
+    let mut buckets: Vec<Vec<(usize, &mut [T])>> = (0..threads).map(|_| Vec::new()).collect();
     for (y, row) in buf.chunks_mut(row_len).enumerate() { buckets[y % threads].push((y, row)); }
     #[cfg(not(target_arch = "wasm32"))]
     std::thread::scope(|s| {

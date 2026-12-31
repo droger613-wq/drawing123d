@@ -4153,6 +4153,8 @@ note = "Path-traces each frame from the current camera direction (real shadows, 
 note_web = "Path-traces each frame on the CPU from the current camera direction and downloads an MP4. The page will freeze while rendering, so try a small size and low sample count on a short clip first."
 spp = "Samples per pixel"
 spp_tip = "More samples means a cleaner image and slower rendering; 16 is normal quality, 64+ is near-final"
+denoise = "Remove noise"
+denoise_tip = "Cleans up speckles after rendering while keeping edges, shadows and reflections sharp, so fewer samples are enough"
 start = "Export"
 progress_title = "Rendering MP4 (realistic)"
 

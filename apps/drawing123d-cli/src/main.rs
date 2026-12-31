@@ -218,6 +218,7 @@ fn dispatch_output(api: &mut Api, m: &clap::ArgMatches, name: &str) -> ApiResult
                 render: m.get_flag("render"),
                 engine: m.get_one::<String>("engine").cloned(),
                 spp: m.get_one::<u32>("spp").copied(),
+                denoise: Some(!m.get_flag("no_denoise")),
                 force: m.get_flag("force"),
             })
             .map(|(data, _)| data)
@@ -252,6 +253,7 @@ fn dispatch_anim(api: &mut Api, m: &clap::ArgMatches, name: &str) -> ApiResult {
                     format: m.get_one::<String>("format").cloned(),
                     engine: m.get_one::<String>("engine").cloned(),
                     spp: m.get_one::<u32>("spp").copied(),
+                    denoise: Some(!m.get_flag("no_denoise")),
                     sequence: m.get_flag("sequence"),
                 })
             })

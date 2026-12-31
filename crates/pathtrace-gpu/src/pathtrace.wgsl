@@ -9,7 +9,7 @@ struct Params {
     light: vec4<f32>,   // xyz 指向光源
     center: vec4<f32>,  // xy 畫面中心在 (r, u) 的投影
     dims: vec4<u32>,    // 寬、高、本批起始樣本、本批樣本數
-    info: vec4<u32>,    // 總樣本數、節點數、三角形數、0
+    info: vec4<u32>,    // 總樣本數、節點數、三角形數、要不要記降噪用的分層
 };
 
 struct Node {
@@ -23,7 +23,17 @@ struct Node {
 @group(0) @binding(1) var<storage, read> nodes: array<Node>;
 @group(0) @binding(2) var<storage, read> tris: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read> mats: array<vec4<f32>>;
+// 不降噪時只有 accum（全部的光）；要降噪時分成四層，意義同 automation/src/denoise.rs 的 Pixel
 @group(0) @binding(4) var<storage, read_write> accum: array<vec4<f32>>;
+@group(0) @binding(5) var<storage, read_write> indirect: array<vec4<f32>>;
+@group(0) @binding(6) var<storage, read_write> normals: array<vec4<f32>>;
+@group(0) @binding(7) var<storage, read_write> albedos: array<vec4<f32>>;
+
+// 第一個打到的表面
+var<private> first_light: vec3<f32>;
+var<private> first_normal: vec4<f32>;
+var<private> first_albedo: vec4<f32>;
+var<private> first_depth: f32;
 
 var<private> rng_state: u32;
 
@@ -130,7 +140,19 @@ fn safe_norm(v: vec3<f32>) -> vec3<f32> {
     return v / l;
 }
 
+// 同 denoise.rs 的 gloss
+fn gloss(metal: bool, rough: f32) -> f32 {
+    if (!metal) { return 0.0; }
+    if (rough < 0.1) { return 4.0; }
+    return 1.0;
+}
+
+// 回傳反彈來的光；第一個表面直接的光放在 first_light
 fn trace(o0: vec3<f32>, d0: vec3<f32>) -> vec3<f32> {
+    first_light = vec3<f32>(0.0);
+    first_normal = vec4<f32>(0.0);
+    first_albedo = vec4<f32>(0.0);
+    first_depth = 0.0;
     var o = o0;
     var d = d0;
     var col = vec3<f32>(0.0);
@@ -140,7 +162,11 @@ fn trace(o0: vec3<f32>, d0: vec3<f32>) -> vec3<f32> {
     for (var depth = 3i; depth >= 0i; depth = depth - 1i) {
         let h = intersect(o, d, false);
         if (!h.ok) {
-            col = col + thr * env(d);
+            if (depth == 3i) {
+                first_light = env(d);
+            } else {
+                col = col + thr * env(d);
+            }
             break;
         }
         let v0 = tris[h.i * 3u].xyz;
@@ -160,12 +186,26 @@ fn trace(o0: vec3<f32>, d0: vec3<f32>) -> vec3<f32> {
         if (!intersect(po, light, true).ok) {
             lit = max(dot(n, light), 0.0) * 1.6;
         }
-        col = col + thr * (base * (1.0 - metal) * (lit + 0.25) + m1.xyz);
+        let direct = base * (1.0 - metal) * (lit + 0.25) + m1.xyz;
+        let is_metal = metal > 0.5;
+        var albedo = base * (1.0 - metal);
+        var weight = 0.55;
+        if (is_metal) {
+            albedo = base;
+            weight = 0.9;
+        }
+        if (depth == 3i) {
+            first_light = direct;
+            first_normal = vec4<f32>(n, 1.0);
+            first_albedo = vec4<f32>(albedo, gloss(is_metal, rough));
+            first_depth = h.t;
+        } else {
+            col = col + thr * direct;
+        }
         if (depth == 0i) { break; }
         // 反彈：金屬鏡面（粗糙擾動）或漫反射半球
         let refl = d - n * (2.0 * dot(d, n));
         var bounce: vec3<f32>;
-        let is_metal = metal > 0.5;
         if (is_metal) {
             let j = vec3<f32>(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5) * 2.0;
             bounce = safe_norm(refl + j * (rough * 0.5));
@@ -181,12 +221,6 @@ fn trace(o0: vec3<f32>, d0: vec3<f32>) -> vec3<f32> {
             bounce = safe_norm(t1 * (cos(phi) * sr) + t2 * (sin(phi) * sr) + n * sqrt(1.0 - r2));
         }
         if (dot(bounce, n) <= 0.0) { break; }
-        var albedo = base * (1.0 - metal);
-        var weight = 0.55;
-        if (is_metal) {
-            albedo = base;
-            weight = 0.9;
-        }
         thr = thr * albedo * weight;
         o = po;
         d = bounce;
@@ -202,7 +236,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let pix = gid.y * w + gid.x;
     let spp = P.info.x;
     let scale = P.cam_r.w;
-    var acc = vec3<f32>(0.0);
+    var direct = vec4<f32>(0.0);
+    var bounced = vec4<f32>(0.0);
+    var normal = vec4<f32>(0.0);
+    var albedo = vec4<f32>(0.0);
     for (var s = 0u; s < P.dims.w; s = s + 1u) {
         let si = P.dims.z + s;
         rng_state = pcg(pix ^ pcg(si * 2654435769u + 2246822507u));
@@ -215,7 +252,19 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let sx = P.center.x + (f32(gid.x) + 0.5 + jx - f32(w) * 0.5) / scale;
         let sy = P.center.y + (f32(h) * 0.5 - (f32(gid.y) + 0.5 + jy)) / scale;
         let origin = P.cam_r.xyz * sx + P.cam_u.xyz * sy + P.cam_d.xyz * P.cam_u.w;
-        acc = acc + trace(origin, -P.cam_d.xyz);
+        let c = trace(origin, -P.cam_d.xyz);
+        let l = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+        direct = direct + vec4<f32>(first_light, l * l);
+        bounced = bounced + vec4<f32>(c, first_depth);
+        normal = normal + first_normal;
+        albedo = albedo + first_albedo;
     }
-    accum[pix] = accum[pix] + vec4<f32>(acc, 0.0);
+    if (P.info.w == 0u) {
+        accum[pix] = accum[pix] + vec4<f32>(direct.xyz + bounced.xyz, 0.0);
+        return;
+    }
+    accum[pix] = accum[pix] + direct;
+    indirect[pix] = indirect[pix] + bounced;
+    normals[pix] = normals[pix] + normal;
+    albedos[pix] = albedos[pix] + albedo;
 }

@@ -124,6 +124,9 @@ pub struct SnapshotArgs {
     /// 路徑追蹤每像素取樣數，預設 16，上限 256。
     #[serde(default)]
     pub spp: Option<u32>,
+    /// 擬真算繪後降噪，預設開。
+    #[serde(default)]
+    pub denoise: Option<bool>,
     #[serde(default)]
     pub force: bool,
 }
@@ -158,6 +161,9 @@ pub struct FramesArgs {
     /// 路徑追蹤每像素取樣數，預設 16，上限 256。
     #[serde(default)]
     pub spp: Option<u32>,
+    /// 擬真算繪後降噪，預設開。
+    #[serde(default)]
+    pub denoise: Option<bool>,
     /// 全部段落接續匯出（0.38.1）：全部段落依清單順序合併成一段
     /// （跳過 0 秒空段落）逐格輸出，`clip` 可給 all。
     #[serde(default)]

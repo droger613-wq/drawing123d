@@ -4,6 +4,7 @@ pub mod analysis;
 pub mod args;
 pub mod batch;
 pub mod catalog;
+pub mod denoise;
 mod deviation;
 pub mod collision;
 pub mod error;
