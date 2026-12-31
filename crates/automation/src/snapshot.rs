@@ -254,7 +254,9 @@ pub(crate) fn xform(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {
 #[cfg(test)]
 mod tests {
     use crate::args::{RunArgs, SnapshotArgs};
+    use super::{parse_color, push_solid, Doc, Scene};
     use crate::{project, test_dir, Api, Code, Paths};
+    use kernel_api::GeometryKernel;
     use serde_json::json;
     use std::path::Path;
 
@@ -305,7 +307,7 @@ mod tests {
         let dir = test_dir("snapshot-preset-color");
         box_project(&dir);
         let mut api = Api::new(Paths::rooted(&dir).unwrap());
-        let mut loaded = crate::project::load(&api.paths, "box.d123").unwrap();
+        let mut loaded = project::load(&api.paths, "box.d123").unwrap();
         let color_with = |overlay: bool, api: &mut Api, doc: &mut Doc| {
             let id = doc.flatten_display(false)[0].id.to_owned();
             let red = geom::MaterialSpec { preset: "painted-red".into(), overlay, custom: None };
