@@ -3,8 +3,9 @@
 //! automation 不能依賴 wgpu，所以 GPU 版由上層（桌面主程式、CLI）在啟動時
 //! 用 [`install_gpu_tracer`] 掛進來；沒掛（例如網頁版）時 auto 直接走 CPU。
 
-use crate::pathtrace::render_pathtraced;
-use crate::pathtrace_prep::{TracePrep, prepare};
+use crate::denoise::denoise;
+use crate::pathtrace::{render_layers, render_pathtraced, worker_count};
+use crate::pathtrace_prep::{TracePrep, prepare, tonemap_sum};
 use crate::raster::Scene;
 use crate::{ApiError, Code};
 use std::sync::OnceLock;
@@ -29,6 +30,22 @@ pub enum EngineChoice {
     Real(RealEngine),
 }
 
+/// 擬真算繪的品質。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Quality {
+    /// 每像素取樣數（1..=256）。
+    pub spp: u32,
+    /// 算完後降噪（[`crate::denoise`]）。
+    pub denoise: bool,
+}
+
+impl Quality {
+    /// 省略時取樣 16 次、有降噪。
+    pub fn new(spp: Option<u32>, denoise: Option<bool>) -> Self {
+        Self { spp: spp.unwrap_or(16).clamp(1, 256), denoise: denoise.unwrap_or(true) }
+    }
+}
+
 /// 可用的 engine 名稱（錯誤提示用）。
 pub const ENGINE_NAMES: &str = "raster、auto、gpu、cpu";
 
@@ -46,7 +63,7 @@ pub fn parse_engine(name: &str) -> Option<EngineChoice> {
 pub trait GpuTracer: Send + Sync {
     /// 算一張圖，回傳 RGBA8。`allow_software` 為 false 時，只有軟體模擬的
     /// 介面卡（llvmpipe、WARP 等）要回錯誤，讓 auto 改用 CPU。
-    fn render(&self, prep: &TracePrep, spp: u32, allow_software: bool) -> Result<Vec<u8>, String>;
+    fn render(&self, prep: &TracePrep, quality: Quality, allow_software: bool) -> Result<Vec<u8>, String>;
     /// 已選到的介面卡名稱（初始化前或失敗為 None）。
     fn adapter_name(&self) -> Option<String>;
 }
@@ -80,18 +97,25 @@ pub fn render_realistic(
     width: u32,
     height: u32,
     fit: Option<[[f64; 2]; 2]>,
-    spp: u32,
+    quality: Quality,
     engine: RealEngine,
 ) -> Result<Rendered, String> {
-    let spp = spp.clamp(1, 256);
-    let cpu = || render_pathtraced(scene, dir, up, width, height, fit, spp);
+    let Quality { spp, denoise: clean } = Quality::new(Some(quality.spp), Some(quality.denoise));
+    let cpu = || {
+        if !clean || scene.triangles.is_empty() {
+            return render_pathtraced(scene, dir, up, width, height, fit, spp);
+        }
+        let threads = worker_count(height as usize);
+        let layers = render_layers(scene, dir, up, width, height, fit, spp, threads);
+        tonemap_sum(&denoise(layers, threads), spp)
+    };
     if engine == RealEngine::Cpu {
         return Ok(Rendered { rgba: cpu(), used: "cpu", fallback: None });
     }
     let gpu_try = || -> Result<Vec<u8>, String> {
         let gpu = GPU.get().ok_or_else(|| "這個版本沒有 GPU 擬真算繪".to_owned())?;
         match prepare(scene, dir, up, width, height, fit) {
-            Some(prep) => gpu.render(&prep, spp, engine == RealEngine::Gpu),
+            Some(prep) => gpu.render(&prep, Quality { spp, denoise: clean }, engine == RealEngine::Gpu),
             None => Ok(vec![255u8; width as usize * height as usize * 4]),
         }
     };
@@ -121,10 +145,10 @@ pub(crate) fn render_real_api(
     width: u32,
     height: u32,
     fit: Option<[[f64; 2]; 2]>,
-    spp: u32,
+    quality: Quality,
     engine: RealEngine,
 ) -> Result<Rendered, ApiError> {
-    render_realistic(scene, dir, up, width, height, fit, spp, engine).map_err(|e| {
+    render_realistic(scene, dir, up, width, height, fit, quality, engine).map_err(|e| {
         ApiError::new(Code::Usage, format!("GPU 擬真算繪不可用：{e}")).with_hint("改用 auto 或 cpu")
     })
 }
@@ -150,10 +174,10 @@ mod tests {
             lines: vec![],
             render: true,
         };
-        let r = render_realistic(&scene, [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], 32, 32, None, 2, RealEngine::Auto).unwrap();
+        let r = render_realistic(&scene, [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], 32, 32, None, Quality::new(Some(2), None), RealEngine::Auto).unwrap();
         assert_eq!(r.used, "cpu");
         assert!(r.fallback.is_some());
         assert_eq!(r.rgba.len(), 32 * 32 * 4);
-        assert!(render_realistic(&scene, [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], 32, 32, None, 2, RealEngine::Gpu).is_err());
+        assert!(render_realistic(&scene, [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], 32, 32, None, Quality::new(Some(2), None), RealEngine::Gpu).is_err());
     }
 }

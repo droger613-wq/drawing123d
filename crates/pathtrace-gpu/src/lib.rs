@@ -3,14 +3,16 @@
 //! - 場景由 automation 攤平（[`automation::pathtrace_prep`]，CPU 建 BVH），這裡只上傳與執行。
 //! - 每次送出一批樣本就等 GPU 做完，單批控制在約 200 萬條相機射線，避免 Windows
 //!   顯示卡逾時重置（TDR，預設 2 秒）。
-//! - 色調映射在 CPU 端做，與 CPU 版共用同一個函式。
+//! - 降噪與色調映射在 CPU 端做，與 CPU 版共用同一個函式。
 //! - 啟動時 [`install`] 掛進 automation；第一次算圖才建立裝置。失敗時 automation 的
 //!   auto 模式自動改用 CPU。
 //!
 //! 只給桌面與 CLI 用；網頁版預設 WebGL2 沒有 compute shader，不掛。
 
+use automation::denoise::{Layers, Pixel, denoise};
+use automation::pathtrace::worker_count;
 use automation::pathtrace_prep::{TracePrep, tonemap_sum};
-use automation::render_engine::GpuTracer;
+use automation::render_engine::{GpuTracer, Quality};
 use std::sync::{Mutex, OnceLock};
 use wgpu::util::DeviceExt;
 
@@ -60,14 +62,20 @@ pub fn install() -> bool {
 }
 
 impl GpuTracer for WgpuTracer {
-    fn render(&self, prep: &TracePrep, spp: u32, allow_software: bool) -> Result<Vec<u8>, String> {
+    fn render(&self, prep: &TracePrep, quality: Quality, allow_software: bool) -> Result<Vec<u8>, String> {
         let ctx = self.ctx.get_or_init(init).as_ref().map_err(|e| e.clone())?;
         if ctx.software && !allow_software {
             return Err(format!("只有軟體模擬的 GPU（{}），改用 CPU", ctx.name));
         }
         let _guard = self.busy.lock().map_err(|_| "GPU 算繪鎖損壞".to_owned())?;
-        let sum = render_sum(ctx, prep, spp.clamp(1, 256))?;
-        Ok(tonemap_sum(&sum, spp.clamp(1, 256)))
+        let quality = Quality { spp: quality.spp.clamp(1, 256), ..quality };
+        let mut sums = render_sums(ctx, prep, quality)?;
+        let sum = if quality.denoise {
+            denoise(layers(prep, quality.spp, &sums), worker_count(prep.height as usize))
+        } else {
+            sums.swap_remove(0)
+        };
+        Ok(tonemap_sum(&sum, quality.spp))
     }
 
     fn adapter_name(&self) -> Option<String> {
@@ -133,6 +141,9 @@ fn init() -> Result<Ctx, String> {
             storage(2, true),
             storage(3, true),
             storage(4, false),
+            storage(5, false),
+            storage(6, false),
+            storage(7, false),
         ],
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -154,7 +165,18 @@ fn init() -> Result<Ctx, String> {
     Ok(Ctx { device, queue, pipeline, layout, name, software })
 }
 
-fn render_sum(ctx: &Ctx, prep: &TracePrep, spp: u32) -> Result<Vec<[f32; 4]>, String> {
+/// 四層總和併成降噪要的樣子。
+fn layers(prep: &TracePrep, spp: u32, sums: &[Vec<[f32; 4]>]) -> Layers {
+    let pixels = (0..sums[0].len())
+        .map(|i| Pixel { direct: sums[0][i], indirect: sums[1][i], normal: sums[2][i], albedo: sums[3][i] })
+        .collect();
+    Layers { width: prep.width as usize, spp, axes: [prep.cam_r, prep.cam_u, prep.dir], scale: prep.scale, pixels }
+}
+
+/// 每層每像素的總和：不降噪只有一層（全部的光），要降噪有四層（同 [`Pixel`] 的順序）。
+fn render_sums(ctx: &Ctx, prep: &TracePrep, quality: Quality) -> Result<Vec<Vec<[f32; 4]>>, String> {
+    let spp = quality.spp;
+    let used = if quality.denoise { 4 } else { 1 };
     let Ctx { device, queue, pipeline, layout, .. } = ctx;
     let (w, h) = (prep.width, prep.height);
     let pixels = w as u64 * h as u64;
@@ -185,11 +207,14 @@ fn render_sum(ctx: &Ctx, prep: &TracePrep, spp: u32) -> Result<Vec<[f32; 4]>, St
     let node_buf = init("d123_pt_nodes", bytemuck::cast_slice(&nodes), ro);
     let tri_buf = init("d123_pt_tris", bytemuck::cast_slice(&prep.tris), ro);
     let mat_buf = init("d123_pt_mats", bytemuck::cast_slice(&prep.mats), ro);
-    let accum = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("d123_pt_accum"),
-        size: accum_size,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
+    // 用不到的層也要綁，給最小的
+    let sums: [wgpu::Buffer; 4] = std::array::from_fn(|i| {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d123_pt_accum"),
+            size: if i < used { accum_size } else { 16 },
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        })
     });
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("d123_pt_readback"),
@@ -205,14 +230,17 @@ fn render_sum(ctx: &Ctx, prep: &TracePrep, spp: u32) -> Result<Vec<[f32; 4]>, St
             wgpu::BindGroupEntry { binding: 1, resource: node_buf.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 2, resource: tri_buf.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 3, resource: mat_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 4, resource: accum.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 4, resource: sums[0].as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 5, resource: sums[1].as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 6, resource: sums[2].as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 7, resource: sums[3].as_entire_binding() },
         ],
     });
     let per_batch = (RAYS_PER_BATCH / pixels.max(1)).clamp(1, spp as u64) as u32;
     let mut done = 0u32;
     while done < spp {
         let n = per_batch.min(spp - done);
-        let params = params_for(prep, spp, done, n);
+        let params = params_for(prep, quality, done, n);
         queue.write_buffer(&params_buf, 0, bytemuck::bytes_of(&params));
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("d123_pt_batch") });
         {
@@ -225,16 +253,21 @@ fn render_sum(ctx: &Ctx, prep: &TracePrep, spp: u32) -> Result<Vec<[f32; 4]>, St
         device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| format!("GPU 等待失敗：{e}"))?;
         done += n;
     }
-    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("d123_pt_copy") });
-    enc.copy_buffer_to_buffer(&accum, 0, &readback, 0, accum_size);
-    queue.submit([enc.finish()]);
     if let Some(e) = pollster::block_on(scope.pop()) {
         return Err(format!("GPU 算繪失敗：{e}"));
     }
-    read_back(device, &readback)
+    sums[..used]
+        .iter()
+        .map(|sum| {
+            let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("d123_pt_copy") });
+            enc.copy_buffer_to_buffer(sum, 0, &readback, 0, accum_size);
+            queue.submit([enc.finish()]);
+            read_back(device, &readback)
+        })
+        .collect()
 }
 
-fn params_for(p: &TracePrep, spp: u32, start: u32, count: u32) -> Params {
+fn params_for(p: &TracePrep, quality: Quality, start: u32, count: u32) -> Params {
     let v4 = |v: [f32; 3], w: f32| [v[0], v[1], v[2], w];
     Params {
         cam_r: v4(p.cam_r, p.scale),
@@ -243,7 +276,7 @@ fn params_for(p: &TracePrep, spp: u32, start: u32, count: u32) -> Params {
         light: v4(p.light, 0.0),
         center: [p.center[0], p.center[1], 0.0, 0.0],
         dims: [p.width, p.height, start, count],
-        info: [spp, p.nodes.len() as u32, p.tri_count() as u32, 0],
+        info: [quality.spp, p.nodes.len() as u32, p.tri_count() as u32, u32::from(quality.denoise)],
     }
 }
 

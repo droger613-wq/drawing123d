@@ -5,7 +5,7 @@
 //! 並只補缺的格。設定不同時另開 `資料夾-2` 等新資料夾，舊檔保持原狀。
 
 use crate::args::FramesArgs;
-use crate::render_engine::{EngineChoice, RealEngine, engine_arg, render_real_api};
+use crate::render_engine::{EngineChoice, Quality, RealEngine, engine_arg, render_real_api};
 use crate::raster::{Scene, render_framed, screen_extent};
 use crate::snapshot::{encode_png, push_sketch, push_solid, sketch_polylines, xform};
 use crate::views::view;
@@ -222,7 +222,7 @@ impl Api {
             fit,
         } = *job;
         let (engine, choice) = engine_arg(a.engine.as_deref(), "auto")?;
-        let spp = a.spp.unwrap_or(16).clamp(1, 256);
+        let quality = Quality::new(a.spp, a.denoise);
         let mut jpegs = Vec::new();
         let mut used = "raster";
         let mut fallback = None;
@@ -234,7 +234,7 @@ impl Api {
             }
             let rgba = match choice {
                 EngineChoice::Real(e) => {
-                    let r = render_real_api(&scene, dir, up, width, height, fit, spp, e)?;
+                    let r = render_real_api(&scene, dir, up, width, height, fit, quality, e)?;
                     (used, fallback) = (r.used, r.fallback.or(fallback));
                     r.rgba
                 }
@@ -249,7 +249,7 @@ impl Api {
         project::write_atomic(&path, &mp4)?;
         return Ok(json!({
             "out": path.display().to_string(),
-            "format": "mp4", "engine": engine, "engine_used": used, "gpu_fallback": fallback, "spp": spp,
+            "format": "mp4", "engine": engine, "engine_used": used, "gpu_fallback": fallback, "spp": quality.spp, "denoise": quality.denoise,
             "clip_id": clip.id, "clip_name": clip.name, "fps": fps.label(),
             "frame_count": plan.frame_count, "width": width, "height": height,
             "view": view_name, "bytes": mp4.len(),
@@ -300,8 +300,7 @@ impl Api {
             }
             let rgba = match engine_arg(a.engine.as_deref(), "raster")?.1 {
                 EngineChoice::Real(e) => {
-                    let spp = a.spp.unwrap_or(16).clamp(1, 256);
-                    render_real_api(&scene, dir, up, width, height, fit, spp, e)?.rgba
+                    render_real_api(&scene, dir, up, width, height, fit, Quality::new(a.spp, a.denoise), e)?.rgba
                 }
                 EngineChoice::Raster => render_framed(&scene, dir, up, width, height, fit),
             };
@@ -391,8 +390,10 @@ impl Api {
         let clip_json =
             serde_json::to_vec(clip).map_err(|e| ApiError::new(Code::Internal, e.to_string()))?;
         let settings = format!(
-            "view={view_name};render={};size={width}x{height};fps={}/{};renderer={RENDERER};version={}",
+            "view={view_name};render={};engine={:?};{:?};size={width}x{height};fps={}/{};renderer={RENDERER};version={}",
             a.render,
+            a.engine,
+            Quality::new(a.spp, a.denoise),
             fps.num,
             fps.den,
             env!("CARGO_PKG_VERSION"),
@@ -427,6 +428,7 @@ pub struct Mp4Options {
     pub height: u32,
     /// CPU 路徑追蹤每像素取樣數（1..=256）。
     pub spp: u32,
+    pub denoise: bool,
     /// 從目標指向相機的方向與畫面上方（同 `views::view`）。
     pub dir: [f64; 3],
     pub up: [f64; 3],
@@ -529,7 +531,7 @@ pub fn render_mp4_doc<K: GeometryKernel>(
         return Err(ApiError::new(Code::Usage, "沒有可見的物件可以畫"));
     }
 
-    let spp = opts.spp.clamp(1, 256);
+    let quality = Quality { spp: opts.spp, denoise: opts.denoise };
     let mut jpegs = Vec::new();
     for i in 0..plan.frame_count {
         if cancelled() {
@@ -546,7 +548,7 @@ pub fn render_mp4_doc<K: GeometryKernel>(
                 push_solid(&mut scene, m, &f, doc);
             }
         }
-        let rgba = render_real_api(&scene, opts.dir, opts.up, width, height, fit, spp, RealEngine::Auto)?.rgba;
+        let rgba = render_real_api(&scene, opts.dir, opts.up, width, height, fit, quality, RealEngine::Auto)?.rgba;
         jpegs.push(
             geom::mp4::encode_jpeg(&rgba, width, height)
                 .map_err(|e| ApiError::new(Code::Internal, e))?,
@@ -916,6 +918,7 @@ mod tests {
                 width: 160,
                 height: 120,
                 spp: 1,
+                denoise: true,
                 dir: dir_v,
                 up,
                 control: None,

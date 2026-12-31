@@ -1,7 +1,8 @@
 use super::*;
-use automation::render_engine::GpuTracer;
-use automation::pathtrace::render_pathtraced_threads;
-use automation::pathtrace_prep::{image_diff, prepare};
+use automation::render_engine::{GpuTracer, Quality};
+use automation::denoise::denoise;
+use automation::pathtrace::{render_layers, render_pathtraced_threads};
+use automation::pathtrace_prep::{image_diff, prepare, tonemap_sum};
 use automation::raster::{Scene, TriMat};
 use std::io::Write;
 use std::time::Instant;
@@ -25,6 +26,10 @@ fn 著色器能通過_naga_解析與驗證() {
 fn uniform_與節點排列和著色器一致() {
     assert_eq!(std::mem::size_of::<Params>(), 112);
     assert_eq!(std::mem::size_of::<GpuNode>(), 32);
+}
+
+fn raw(spp: u32) -> Quality {
+    Quality { spp, denoise: false }
 }
 
 /// 地板＋金屬球＋紅色方塊，約 2,300 個三角形。
@@ -71,7 +76,7 @@ fn gpu_與_cpu_畫面比對並量速度() {
     let tracer = WgpuTracer::default();
     let prep = prepare(&scene, ISO, ISO_UP, w, h, None).unwrap();
     let t = Instant::now();
-    let gpu = match tracer.render(&prep, spp, true) {
+    let gpu = match tracer.render(&prep, raw(spp), true) {
         Ok(img) => img,
         Err(e) => {
             log(&format!("SKIP 沒有可用的 GPU：{e}"));
@@ -80,7 +85,7 @@ fn gpu_與_cpu_畫面比對並量速度() {
     };
     let gpu_first = t.elapsed();
     let t = Instant::now();
-    let gpu2 = tracer.render(&prep, spp, true).unwrap();
+    let gpu2 = tracer.render(&prep, raw(spp), true).unwrap();
     let gpu_warm = t.elapsed();
     assert_eq!(gpu, gpu2, "同一個 GPU 兩次結果應相同（固定種子）");
 
@@ -116,12 +121,12 @@ fn gpu_大圖速度() {
     let (w, h, spp) = (1280u32, 720u32, 16u32);
     let tracer = WgpuTracer::default();
     let prep = prepare(&scene, ISO, ISO_UP, w, h, None).unwrap();
-    if let Err(e) = tracer.render(&prep, 1, true) {
+    if let Err(e) = tracer.render(&prep, raw(1), true) {
         log(&format!("SKIP 沒有可用的 GPU：{e}"));
         return;
     }
     let t = Instant::now();
-    let img = tracer.render(&prep, spp, true).unwrap();
+    let img = tracer.render(&prep, raw(spp), true).unwrap();
     let secs = t.elapsed().as_secs_f64();
     assert_eq!(img.len(), (w * h * 4) as usize);
     let samples = w as f64 * h as f64 * spp as f64;
@@ -137,8 +142,33 @@ fn 不允許軟體_gpu_時回錯誤讓_auto_改用_cpu() {
     let tracer = WgpuTracer::default();
     let scene = test_scene();
     let prep = prepare(&scene, ISO, ISO_UP, 64, 64, None).unwrap();
-    match tracer.render(&prep, 1, false) {
+    match tracer.render(&prep, raw(1), false) {
         Ok(_) => log("有硬體 GPU，auto 會用 GPU"),
         Err(e) => log(&format!("auto 會改用 CPU：{e}")),
+    }
+}
+
+/// 降噪後離「算很多次」的圖更近，而且 GPU 與 CPU 看起來一樣。
+#[test]
+fn 降噪後更接近算很多次的圖() {
+    let scene = test_scene();
+    let (w, h, spp) = (100u32, 75u32, 4u32);
+    let truth = render_pathtraced_threads(&scene, ISO, ISO_UP, w, h, None, 128, 8);
+    let noisy = render_pathtraced_threads(&scene, ISO, ISO_UP, w, h, None, spp, 8);
+    let clean = tonemap_sum(&denoise(render_layers(&scene, ISO, ISO_UP, w, h, None, spp, 8), 8), spp);
+    let (before, _) = image_diff(&noisy, &truth, 64);
+    let (after, bad) = image_diff(&clean, &truth, 64);
+    log(&format!("降噪 {w}x{h} spp={spp}：平均差 {before:.2} → {after:.2}/255，差>64 像素={:.2}%", bad * 100.0));
+    assert!(after < before * 0.8, "降噪前 {before:.2}、降噪後 {after:.2}");
+
+    let tracer = WgpuTracer::default();
+    let prep = prepare(&scene, ISO, ISO_UP, w, h, None).unwrap();
+    match tracer.render(&prep, Quality { spp, denoise: true }, true) {
+        Ok(gpu) => {
+            let (mean, _) = image_diff(&gpu, &truth, 64);
+            log(&format!("GPU 降噪後平均差 {mean:.2}/255"));
+            assert!(mean < before * 0.8, "GPU 降噪後 {mean:.2}");
+        }
+        Err(e) => log(&format!("SKIP 沒有可用的 GPU：{e}")),
     }
 }

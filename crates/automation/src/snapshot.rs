@@ -1,7 +1,7 @@
 //! `snapshot`：不需要顯示卡，把文件的目前視角畫成 PNG。
 
 use crate::args::SnapshotArgs;
-use crate::render_engine::{EngineChoice, RealEngine, engine_arg, render_real_api};
+use crate::render_engine::{EngineChoice, Quality, RealEngine, engine_arg, render_real_api};
 use crate::raster::{render, Scene, TriMat};
 use crate::views::view;
 use crate::{project, Api, ApiError, Code};
@@ -51,7 +51,7 @@ impl Api {
         let (engine, choice) = engine_arg(a.engine.as_deref(), "raster")?;
         let real = match choice { EngineChoice::Real(e) => Some(e), EngineChoice::Raster => None };
         let cpu = real.is_some();
-        let spp = a.spp.unwrap_or(16).clamp(1, 256);
+        let quality = Quality::new(a.spp, a.denoise);
         let mut scene = Scene { triangles: Vec::new(), lines: Vec::new(), render: a.render || cpu };
         let mut objects = 0usize;
 
@@ -69,7 +69,7 @@ impl Api {
 
         let (rgba, used, fallback) = match real {
             Some(e) => {
-                let r = render_real_api(&scene, dir, up, width, height, None, spp, e)?;
+                let r = render_real_api(&scene, dir, up, width, height, None, quality, e)?;
                 (r.rgba, r.used, r.fallback)
             }
             None => (render(&scene, dir, up, width, height), "raster", None),
@@ -89,7 +89,8 @@ impl Api {
             "engine": engine,
             "engine_used": used,
             "gpu_fallback": fallback,
-            "spp": if cpu { Some(spp) } else { None },
+            "spp": cpu.then_some(quality.spp),
+            "denoise": cpu.then_some(quality.denoise),
         });
         Ok((result, png))
     }
@@ -100,6 +101,7 @@ pub struct StillOptions {
     pub width: u32,
     pub height: u32,
     pub spp: u32,
+    pub denoise: bool,
     pub dir: [f64; 3],
     pub up: [f64; 3],
 }
@@ -132,7 +134,7 @@ pub fn render_png_doc<K: GeometryKernel>(
         opts.width,
         opts.height,
         None,
-        opts.spp.clamp(1, 256),
+        Quality { spp: opts.spp, denoise: opts.denoise },
         RealEngine::Auto,
     )?;
     encode_png(&r.rgba, opts.width, opts.height)
@@ -296,6 +298,7 @@ mod tests {
         assert_eq!(v["engine"], "cpu");
         assert_eq!(v["engine_used"], "cpu");
         assert_eq!(v["spp"], 2);
+        assert_eq!(v["denoise"], true, "預設降噪");
         // auto：automation 測試沒有掛 GPU，退回 CPU 並說明原因
         let (v, _) = api
             .snapshot(&SnapshotArgs {

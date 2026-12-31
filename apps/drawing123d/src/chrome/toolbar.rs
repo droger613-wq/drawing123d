@@ -636,6 +636,7 @@ impl ChromeCtx<'_> {
             keep_aspect: true,
             cpu: false,
             spp: 16,
+            denoise: true,
         });
         ctx.request_repaint();
     }
