@@ -1,5 +1,5 @@
 // GPU 路徑追蹤（compute shader）：與 automation/src/pathtrace.rs 的 CPU 版同一套
-// 光照模型——BVH 加速、平行光直接光＋陰影、漫反射／金屬反射反彈 3 次、環境漸層。
+// 光照模型——BVH 加速、平行光直接光＋陰影、漫反射／金屬反射、玻璃、亮光漆、環境漸層。
 // 每次 dispatch 只算一批樣本，累加到 accum；色調映射在 CPU 端做（與 CPU 版共用）。
 
 struct Params {
@@ -99,8 +99,7 @@ struct Hit {
     ok: bool,
 };
 
-// shadow 為 true（陰影）時打到任何東西就回
-fn intersect(o: vec3<f32>, d: vec3<f32>, shadow: bool) -> Hit {
+fn intersect(o: vec3<f32>, d: vec3<f32>) -> Hit {
     var best = Hit(1e30, 0u, false);
     var stack: array<u32, 64>;
     var sp = 1u;
@@ -117,7 +116,6 @@ fn intersect(o: vec3<f32>, d: vec3<f32>, shadow: bool) -> Hit {
                 let t = hit_tri(ti, o, d);
                 if (t > 0.0 && t < best.t) {
                     best = Hit(t, ti, true);
-                    if (shadow) { return best; }
                 }
             }
         } else if (sp + 2u <= 64u) {
@@ -140,90 +138,267 @@ fn safe_norm(v: vec3<f32>) -> vec3<f32> {
     return v / l;
 }
 
-// 同 denoise.rs 的 gloss
+fn vmax(v: vec3<f32>) -> f32 {
+    return max(v.x, max(v.y, v.z));
+}
+
+// ---- 以下與 automation/src/light_path.rs 同一套規則，改一邊要一起改另一邊 ----
+
+const BOUNCES = 3u;
+const PASSES = 8u;
+const SIDES = 3u;
+const GLASS = 1.5;
+
+struct Surface {
+    p: vec3<f32>,
+    n: vec3<f32>,       // 朝向射線來的那一側
+    front: bool,        // 從外面打到（不是從玻璃裡面出去）
+    base: vec3<f32>,
+    metalness: f32,
+    emissive: vec3<f32>,
+    rough: f32,
+    opacity: f32,
+    coat: f32,
+    coat_rough: f32,
+};
+
+struct Side {
+    o: vec3<f32>,
+    d: vec3<f32>,
+    weight: vec3<f32>,
+};
+
+// 玻璃和漆面上的倒影另外走的射線
+var<private> sides: array<Side, 3>;
+var<private> side_count: u32;
+// 還沒走到從相機看過去的第一個表面
+var<private> first: bool;
+
+fn surface_at(h: Hit, o: vec3<f32>, d: vec3<f32>) -> Surface {
+    let v0 = tris[h.i * 3u].xyz;
+    let v1 = tris[h.i * 3u + 1u].xyz;
+    let v2 = tris[h.i * 3u + 2u].xyz;
+    let m0 = mats[h.i * 3u];
+    let m1 = mats[h.i * 3u + 1u];
+    let m2 = mats[h.i * 3u + 2u];
+    var n = safe_norm(cross(v1 - v0, v2 - v0));
+    let front = dot(n, d) <= 0.0;
+    if (!front) { n = -n; }
+    return Surface(o + d * h.t, n, front, m0.xyz, m0.w, m1.xyz, m1.w, m2.x, m2.y, m2.z);
+}
+
+fn is_glass(opacity: f32, metalness: f32) -> bool {
+    return opacity < 0.99 && metalness <= 0.5;
+}
+
+fn glass_tint(base: vec3<f32>, opacity: f32) -> vec3<f32> {
+    return pow(max(base, vec3<f32>(1e-6)), vec3<f32>(opacity));
+}
+
+fn glass_body(opacity: f32) -> f32 {
+    return max(opacity * 2.0 - 1.0, 0.0);
+}
+
+// 這一點照得到多少光：被擋住是 0，隔著玻璃會變暗、染色
+fn sun(o: vec3<f32>) -> vec3<f32> {
+    let d = P.light.xyz;
+    var light = vec3<f32>(1.0);
+    var stack: array<u32, 64>;
+    var sp = 1u;
+    stack[0] = 0u;
+    loop {
+        if (sp == 0u) { break; }
+        sp = sp - 1u;
+        let ni = stack[sp];
+        let n = nodes[ni];
+        if (!ray_box(n, o, d, 1e30)) { continue; }
+        if (n.count > 0u) {
+            for (var k = 0u; k < n.count; k = k + 1u) {
+                let ti = n.a + k;
+                if (hit_tri(ti, o, d) > 0.0) {
+                    let m0 = mats[ti * 3u];
+                    let opacity = mats[ti * 3u + 2u].x;
+                    if (!is_glass(opacity, m0.w)) { return vec3<f32>(0.0); }
+                    light = light * glass_tint(m0.xyz, opacity) * (0.96 * (1.0 - glass_body(opacity)));
+                }
+            }
+            if (vmax(light) <= 0.0) { return light; }
+        } else if (sp + 2u <= 64u) {
+            stack[sp] = n.a;
+            stack[sp + 1u] = ni + 1u;
+            sp = sp + 2u;
+        }
+    }
+    return light;
+}
+
+fn lit(s: Surface) -> vec3<f32> {
+    let light = P.light.xyz;
+    let facing = max(dot(s.n, light), 0.0) * 1.6;
+    return s.base * (1.0 - s.metalness) * (sun(s.p + s.n * P.cam_d.w) * facing + 0.25) + s.emissive;
+}
+
+fn fresnel(c: f32) -> f32 {
+    return 0.04 + 0.96 * pow(1.0 - clamp(c, 0.0, 1.0), 5.0);
+}
+
+fn scatter(d: vec3<f32>, rough: f32) -> vec3<f32> {
+    if (rough <= 0.0) { return d; }
+    let x = rnd() - 0.5;
+    let y = rnd() - 0.5;
+    let z = rnd() - 0.5;
+    return safe_norm(d + vec3<f32>(x, y, z) * rough);
+}
+
 fn gloss(metal: bool, rough: f32) -> f32 {
     if (!metal) { return 0.0; }
     if (rough < 0.1) { return 4.0; }
     return 1.0;
 }
 
-// 回傳反彈來的光；第一個表面直接的光放在 first_light
-fn trace(o0: vec3<f32>, d0: vec3<f32>) -> vec3<f32> {
+// 表面一部分反光、一部分繼續往下走。第一層兩邊都算（倒影另外走一條）；之後隨機選一邊。
+// 回傳要不要繼續往下走，不要就是改走倒影。
+fn split(o: vec3<f32>, d: vec3<f32>, shine: f32, left: ptr<function, vec3<f32>>) -> bool {
+    if (!first) { return rnd() >= shine; }
+    if (side_count < SIDES) {
+        sides[side_count] = Side(o, d, *left * shine);
+        side_count = side_count + 1u;
+        *left = *left * (1.0 - shine);
+    }
+    return true;
+}
+
+fn note(n: vec3<f32>, far: f32, albedo: vec3<f32>, kind: f32) {
+    first_normal = vec4<f32>(n, 1.0);
+    first_albedo = vec4<f32>(albedo, kind);
+    first_depth = far;
+    first = false;
+}
+
+fn bounce(s: Surface, d: vec3<f32>) -> vec3<f32> {
+    let n = s.n;
+    if (s.metalness > 0.5) { return scatter(reflect(d, n), s.rough); }
+    var a = vec3<f32>(1.0, 0.0, 0.0);
+    if (abs(n.z) < 0.9) { a = vec3<f32>(0.0, 0.0, 1.0); }
+    let t1 = safe_norm(cross(a, n));
+    let t2 = cross(n, t1);
+    let phi = 6.283185307179586 * rnd();
+    let r2 = rnd();
+    let flat_dir = t1 * cos(phi) + t2 * sin(phi);
+    return safe_norm(flat_dir * sqrt(r2) + n * sqrt(1.0 - r2));
+}
+
+// 沿路收集光。first 為真時，第一個表面（含）以前的光加進 first_light，回傳之後反彈來的
+fn walk(o0: vec3<f32>, d0: vec3<f32>, left0: vec3<f32>) -> vec3<f32> {
+    var o = o0;
+    var d = d0;
+    var left = left0;
+    var sum = vec3<f32>(0.0);
+    var bounces = BOUNCES;
+    var passes = PASSES;
+    var far = 0.0;
+    let eps = P.cam_d.w;
+    loop {
+        var h = Hit(1e30, 0u, false);
+        if (passes > 0u) { h = intersect(o, d); }
+        if (!h.ok) {
+            if (first) {
+                first_light = first_light + left * env(d);
+            } else {
+                sum = sum + left * env(d);
+            }
+            return sum;
+        }
+        far = far + h.t;
+        let s = surface_at(h, o, d);
+        let outside = s.p + s.n * eps;
+        let facing = -dot(d, s.n);
+        if (is_glass(s.opacity, s.metalness)) {
+            passes = passes - 1u;
+            var eta = GLASS;
+            if (s.front) { eta = 1.0 / GLASS; }
+            let k = 1.0 - eta * eta * (1.0 - facing * facing);
+            if (k < 0.0) { // 全反射
+                o = outside;
+                d = reflect(d, s.n);
+                continue;
+            }
+            var rough = s.rough;
+            if (rough < 0.1) { rough = 0.0; }
+            if (s.front) {
+                let mirror = scatter(reflect(d, s.n), rough);
+                if (!split(outside, mirror, fresnel(facing), &left)) {
+                    o = outside;
+                    d = mirror;
+                    continue;
+                }
+                let body = glass_body(s.opacity);
+                if (body > 0.0) {
+                    let glow = left * (lit(s) + s.base * env(s.n) * 0.55) * body;
+                    if (first) {
+                        first_light = first_light + glow;
+                    } else {
+                        sum = sum + glow;
+                    }
+                }
+                left = left * (1.0 - body);
+            }
+            left = left * glass_tint(s.base, s.opacity);
+            let bent = safe_norm(d * eta + s.n * (eta * facing - sqrt(k)));
+            d = scatter(bent, rough);
+            o = s.p - s.n * eps;
+            // 磨砂玻璃本身就是要降噪的表面，後面的東西本來就是糊的
+            if (first && s.front && rough > 0.0) { note(s.n, far, left, -1.0); }
+            continue;
+        }
+        if (s.coat > 0.0) {
+            let mirror = scatter(reflect(d, s.n), s.coat_rough);
+            if (!split(outside, mirror, s.coat * fresnel(facing), &left)) {
+                if (bounces == 0u) { return sum; }
+                bounces = bounces - 1u;
+                o = outside;
+                d = mirror;
+                continue;
+            }
+        }
+        let direct = left * lit(s);
+        let is_metal = s.metalness > 0.5;
+        var albedo = s.base * (1.0 - s.metalness);
+        var weight = 0.55;
+        if (is_metal) {
+            albedo = s.base;
+            weight = 0.9;
+        }
+        if (first) {
+            first_light = first_light + direct;
+            note(s.n, far, left * albedo, gloss(is_metal, s.rough));
+        } else {
+            sum = sum + direct;
+        }
+        if (bounces == 0u) { return sum; }
+        bounces = bounces - 1u;
+        let next = bounce(s, d);
+        if (dot(next, s.n) <= 0.0) { return sum; }
+        left = left * albedo * weight;
+        o = outside;
+        d = next;
+    }
+    return sum;
+}
+
+// 回傳反彈來的光；直接的光與倒影放在 first_light
+fn trace(o: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     first_light = vec3<f32>(0.0);
     first_normal = vec4<f32>(0.0);
     first_albedo = vec4<f32>(0.0);
     first_depth = 0.0;
-    var o = o0;
-    var d = d0;
-    var col = vec3<f32>(0.0);
-    var thr = vec3<f32>(1.0);
-    let light = P.light.xyz;
-    let eps = P.cam_d.w;
-    for (var depth = 3i; depth >= 0i; depth = depth - 1i) {
-        let h = intersect(o, d, false);
-        if (!h.ok) {
-            if (depth == 3i) {
-                first_light = env(d);
-            } else {
-                col = col + thr * env(d);
-            }
-            break;
-        }
-        let v0 = tris[h.i * 3u].xyz;
-        let v1 = tris[h.i * 3u + 1u].xyz;
-        let v2 = tris[h.i * 3u + 2u].xyz;
-        var n = safe_norm(cross(v1 - v0, v2 - v0));
-        if (dot(n, d) > 0.0) { n = -n; }
-        let p = o + d * h.t;
-        let m0 = mats[h.i * 2u];
-        let m1 = mats[h.i * 2u + 1u];
-        let base = m0.xyz;
-        let metal = m0.w;
-        let rough = m1.w;
-        let po = p + n * eps;
-        // 直接光＋陰影
-        var lit = 0.0;
-        if (!intersect(po, light, true).ok) {
-            lit = max(dot(n, light), 0.0) * 1.6;
-        }
-        let direct = base * (1.0 - metal) * (lit + 0.25) + m1.xyz;
-        let is_metal = metal > 0.5;
-        var albedo = base * (1.0 - metal);
-        var weight = 0.55;
-        if (is_metal) {
-            albedo = base;
-            weight = 0.9;
-        }
-        if (depth == 3i) {
-            first_light = direct;
-            first_normal = vec4<f32>(n, 1.0);
-            first_albedo = vec4<f32>(albedo, gloss(is_metal, rough));
-            first_depth = h.t;
-        } else {
-            col = col + thr * direct;
-        }
-        if (depth == 0i) { break; }
-        // 反彈：金屬鏡面（粗糙擾動）或漫反射半球
-        let refl = d - n * (2.0 * dot(d, n));
-        var bounce: vec3<f32>;
-        if (is_metal) {
-            let j = vec3<f32>(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5) * 2.0;
-            bounce = safe_norm(refl + j * (rough * 0.5));
-        } else {
-            var a = vec3<f32>(1.0, 0.0, 0.0);
-            if (abs(n.z) < 0.9) { a = vec3<f32>(0.0, 0.0, 1.0); }
-            let t1 = safe_norm(cross(a, n));
-            let t2 = cross(n, t1);
-            let r1 = rnd();
-            let r2 = rnd();
-            let phi = 6.283185307179586 * r1;
-            let sr = sqrt(r2);
-            bounce = safe_norm(t1 * (cos(phi) * sr) + t2 * (sin(phi) * sr) + n * sqrt(1.0 - r2));
-        }
-        if (dot(bounce, n) <= 0.0) { break; }
-        thr = thr * albedo * weight;
-        o = po;
-        d = bounce;
+    side_count = 0u;
+    first = true;
+    let col = walk(o, d, vec3<f32>(1.0));
+    first = false;
+    for (var i = 0u; i < side_count; i = i + 1u) {
+        let s = sides[i];
+        first_light = first_light + walk(s.o, s.d, s.weight);
     }
     return col;
 }

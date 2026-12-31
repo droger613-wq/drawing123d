@@ -50,7 +50,7 @@ fn test_scene() -> Scene {
     quad(&mut t, [x0, y1, 0.0], [x0, y0, 0.0], [x0, y0, z1], [x0, y1, z1], red, diffuse);
     quad(&mut t, [x1, y1, 0.0], [x0, y1, 0.0], [x0, y1, z1], [x1, y1, z1], red, diffuse);
     // 金屬球，半徑 18，中心 (-15, 10, 18)
-    let metal = TriMat { metalness: 1.0, roughness: 0.25, emissive: [0.0; 3] };
+    let metal = TriMat { metalness: 1.0, roughness: 0.25, ..Default::default() };
     let (n_lat, n_lon) = (24usize, 48usize);
     let pt = |i: usize, j: usize| {
         let th = std::f64::consts::PI * i as f64 / n_lat as f64;
@@ -170,6 +170,32 @@ fn 降噪後更接近算很多次的圖() {
             let (apart, bad) = image_diff(&gpu, &clean, 64);
             log(&format!("GPU 降噪後平均差 {mean:.2}/255，與 CPU 差 {apart:.2}/255"));
             assert!(mean < before && apart < 2.0 && bad < 0.02, "GPU 降噪後 {mean:.2}，與 CPU 差 {apart:.2}、{bad:.3}");
+        }
+        Err(e) => log(&format!("SKIP 沒有可用的 GPU：{e}")),
+    }
+}
+
+/// 玻璃與亮光漆：GPU 與 CPU 要一樣。
+#[test]
+fn 玻璃和亮光漆兩邊一致() {
+    let mut scene = test_scene();
+    for (_, color, mat) in &mut scene.triangles {
+        match color {
+            [200, 40, 40] => *mat = TriMat { roughness: 0.03, opacity: 0.35, ..Default::default() },
+            [190, 190, 185] => *mat = TriMat { clearcoat: 1.0, ..Default::default() },
+            _ => *mat = TriMat { roughness: 0.6, opacity: 0.6, ..Default::default() },
+        }
+    }
+    let (w, h, spp) = (100u32, 75u32, 64u32);
+    let cpu = render_pathtraced_threads(&scene, ISO, ISO_UP, w, h, None, spp, 8);
+    let plain = render_pathtraced_threads(&test_scene(), ISO, ISO_UP, w, h, None, 4, 8);
+    assert!(image_diff(&cpu, &plain, 64).0 > 1.0, "材質要看得出差別");
+    let prep = prepare(&scene, ISO, ISO_UP, w, h, None).unwrap();
+    match WgpuTracer::default().render(&prep, raw(spp), true) {
+        Ok(gpu) => {
+            let (mean, bad) = image_diff(&gpu, &cpu, 40);
+            log(&format!("玻璃與漆：GPU 與 CPU 平均差 {mean:.2}/255，差>40 像素={:.2}%", bad * 100.0));
+            assert!(mean < 2.0 && bad < 0.02, "平均差 {mean:.2}，差很多的像素 {bad:.3}");
         }
         Err(e) => log(&format!("SKIP 沒有可用的 GPU：{e}")),
     }

@@ -33,7 +33,7 @@ pub struct Layers {
     pub pixels: Vec<Pixel>,
 }
 
-/// 反光的程度：一般表面 0、霧面金屬 1、鏡面 [`MIRROR`]。
+/// 反光的程度：一般表面 0、霧面金屬 1、鏡面 [`MIRROR`]；磨砂玻璃用 [`FROST`]。
 pub fn gloss(metal: bool, rough: f32) -> f32 {
     match (metal, rough < 0.1) {
         (false, _) => 0.0,
@@ -43,6 +43,8 @@ pub fn gloss(metal: bool, rough: f32) -> f32 {
 }
 
 const MIRROR: f32 = 4.0;
+/// 磨砂玻璃：和一般表面一樣磨，但不和旁邊的一般表面混在一起。
+pub(crate) const FROST: f32 = -1.0;
 /// 一般表面磨幾輪；金屬只磨第一輪，倒影才不會糊。
 const PASSES: usize = 4;
 /// 差多少倍亂度以內算是雜點。

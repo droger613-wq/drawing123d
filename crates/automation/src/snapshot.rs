@@ -144,25 +144,45 @@ pub fn render_png_doc<K: GeometryKernel>(
 pub(crate) fn push_solid(scene: &mut Scene, m: &DisplayMesh, f: &FlatSolid<'_>, doc: &Doc) {
     let world = f.world.to_cols_array();
     let color = parse_color(&f.color);
-    // 材質數值（渲染模式用）：自訂材質優先，否則 preset，否則預設
-    let mat = match doc.resolve_custom(f.mat) {
-        Some(c) => TriMat { metalness: c.metallic, roughness: c.roughness, emissive: c.emissive },
-        None => match f.mat {
-            Some(m) => { let p = geom::material::material_preset(&m.preset); TriMat { metalness: p.metalness, roughness: p.roughness, emissive: [0.0; 3] } }
-            None => TriMat::default(),
-        },
-    };
+    let mat = tri_mat(f, doc);
     let pos = |i: u32| {
         let i = i as usize * 3;
         xform(&world, [m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64])
     };
     for t in m.indices.chunks_exact(3) {
-        scene.triangles.push(([pos(t[0]), pos(t[1]), pos(t[2])], color, mat));
+        // 鏡射過的物件三角形繞向會反，玻璃要靠繞向分裡外
+        let (b, c) = if f.world.determinant() < 0.0 { (t[2], t[1]) } else { (t[1], t[2]) };
+        scene.triangles.push(([pos(t[0]), pos(b), pos(c)], color, mat));
     }
     if scene.render { return; }
     for seg in m.edges.chunks_exact(6) {
         let p = |k: usize| xform(&world, [seg[k] as f64, seg[k + 1] as f64, seg[k + 2] as f64]);
         scene.lines.push(([p(0), p(3)], EDGE_COLOR));
+    }
+}
+
+/// 材質數值（渲染模式用）：自訂材質優先，否則 preset，否則預設。
+fn tri_mat(f: &FlatSolid<'_>, doc: &Doc) -> TriMat {
+    if let Some(c) = doc.resolve_custom(f.mat) {
+        // 鏤空（Mask）只有全有全無，這裡當不透明
+        let opacity = if matches!(c.alpha_mode, geom::AlphaMode::Blend) { c.opacity() } else { 1.0 };
+        return TriMat {
+            metalness: c.metallic,
+            roughness: c.roughness,
+            emissive: c.emissive,
+            opacity,
+            clearcoat: c.clearcoat,
+            coat_roughness: c.clearcoat_roughness,
+        };
+    }
+    let Some(m) = f.mat else { return TriMat::default() };
+    let p = geom::material::material_preset(&m.preset);
+    TriMat {
+        metalness: p.metalness,
+        roughness: p.roughness,
+        opacity: p.opacity,
+        clearcoat: p.clearcoat,
+        ..Default::default()
     }
 }
 

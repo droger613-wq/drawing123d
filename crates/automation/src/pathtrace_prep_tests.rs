@@ -7,7 +7,7 @@ fn grid_scene(n: usize) -> Scene {
     for i in 0..n {
         for j in 0..n {
             let (x, y, z) = (i as f64 * 3.0 + 500.0, j as f64 * 3.0 - 200.0, (i + j) as f64 * 0.5);
-            let mat = TriMat { metalness: (i % 2) as f32, roughness: 0.4, emissive: [0.0; 3] };
+            let mat = TriMat { metalness: (i % 2) as f32, roughness: 0.4, ..Default::default() };
             triangles.push(([[x, y, z], [x + 2.0, y, z], [x + 2.0, y + 2.0, z + 1.0]], [200, 120, 40], mat));
             triangles.push(([[x, y, z], [x + 2.0, y + 2.0, z + 1.0], [x, y + 2.0, z + 1.0]], [40, 120, 200], TriMat::default()));
         }
@@ -28,7 +28,7 @@ fn 每個三角形只出現在一個葉節點且範圍連續() {
     let s = grid_scene(12);
     let p = prepare(&s, ISO, [0.0, 0.0, 1.0], 64, 48, None).unwrap();
     assert_eq!(p.tri_count(), s.triangles.len());
-    assert_eq!(p.mats.len(), s.triangles.len() * 2);
+    assert_eq!(p.mats.len(), s.triangles.len() * 3);
     let mut covered = vec![0u32; p.tri_count()];
     for n in &p.nodes {
         if n.count > 0 {
