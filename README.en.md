@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.51.2). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.60.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -228,6 +228,18 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Push/Pull (P)**: pull a closed sketch region directly, without leaving the sketch after drawing a rectangle.
 - **Shortcuts**: Space select, L line, R rectangle, C circle, A arc, F offset, P push/pull, E eraser, M move, Q rotate, S scale, T measure, B paint bucket, O orbit, H pan, Z zoom, Shift+Z zoom to fit.
 - **Not done yet**: stage three of Architectural CAD mode has not started.
+
+## 0.60.0 Scenes, guides and characters
+
+- **Scenes**: one file can hold several scenes (living room, kitchen, second floor) that share the same models, so a change shows up everywhere. Connect them with entrances and trigger areas; an object that walks in moves to the next scene.
+- **Guides**: explain a model with one table row per step: a view, a caption, an animation and a part to highlight, plus choices, narration and music. Watch it in the app, export it as HTML, or record it as an MP4 video.
+- **Characters**: import a GLB with bones, or add bones to a character you built, then make motions such as walking or waving. In a guide, characters can walk somewhere, reach out and pick up tools.
+- **Everything in one export**: HTML files and Bevy projects can include every scene, the guide and the characters.
+- **Bevy projects**: game code can change scenes, open the guide, play character motions and read custom properties.
+- **Custom properties**: fill in names and values for an object in the Properties panel, such as weight or score.
+- **Examples**: `examples/` has a sample file and instructions for each feature.
+- **Fix**: exported HTML was blank when a file had sound blocks but no guide.
+- **Compatibility**: files that use scenes, guides, characters or custom properties cannot be opened by 0.51.2 or earlier; older files open as before.
 
 ## 0.51.2 New camera control
 
