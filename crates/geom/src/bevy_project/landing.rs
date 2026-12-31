@@ -47,6 +47,6 @@ mod tests {
         // 上一層在 100，所以在它裡面是 -100；換成公尺、Y 朝上
         let place: M4 = serde_json::from_value(out["land"]["place"].clone()).unwrap();
         assert!(math::dist(math::origin(&place), [-0.1, 0.03, -0.2]) < 1e-9, "{place:?}");
-        assert!(landing(&json!({ "id": "e", "at": [0.0; 3], "turn": 0.0, "node": null }), &nodes, &boxes).get("land").is_none());
+        assert!(landing(&json!({ "id": "e", "at": [0.0, 0.0, 0.0], "turn": 0.0, "node": null }), &nodes, &boxes).get("land").is_none());
     }
 }
