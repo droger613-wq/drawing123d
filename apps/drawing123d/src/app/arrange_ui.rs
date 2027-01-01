@@ -209,7 +209,11 @@ impl App {
     }
 
     pub(crate) fn pattern_type(&mut self, text: &str) {
-        self.with_arrange_ctx(|c| c.pattern_type(text));
+        self.with_arrange_ctx(|c| {
+            if !c.construct_type(text) {
+                c.pattern_type(text);
+            }
+        });
     }
 
     pub(crate) fn resize_confirm(&mut self) {

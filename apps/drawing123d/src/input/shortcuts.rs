@@ -35,6 +35,19 @@ fn take_typed_number(ctx: &Context) -> Option<String> {
     })
 }
 
+/// 剛複製完時打的 `x5`、`*5`、`/5`：取走本幀的文字事件。
+fn take_copy_count(ctx: &Context) -> Option<String> {
+    ctx.input_mut(|i| {
+        let starts = i.events.iter().any(|e| matches!(e, Event::Text(t) if t.starts_with(['x', 'X', '*', '/', '×', '÷'])));
+        if !starts {
+            return None;
+        }
+        let mut out = String::new();
+        i.events.retain(|e| if let Event::Text(t) = e { out.push_str(&normalize_ime_digits(t)); false } else { true });
+        Some(out)
+    })
+}
+
 impl InputCtx<'_> {
     // ---------- 快速鍵 ----------
 
@@ -59,6 +72,10 @@ impl InputCtx<'_> {
             return ShortcutStep::Done;
         }
         if help_open {
+            return ShortcutStep::Done;
+        }
+        if self.core.copy_series && let Some(text) = take_copy_count(ctx) {
+            self.queue(InputExit::CopySeriesType(text));
             return ShortcutStep::Done;
         }
         if let Some(text) = take_typed_number(ctx) {
@@ -103,6 +120,8 @@ impl InputCtx<'_> {
                 self.queue(InputExit::FitAll { now });
             }
             KeyAction::SketchTool(tool) => self.queue(InputExit::SetSketchTool(tool)),
+            KeyAction::LockAxis(a) => self.queue(InputExit::SketchLock(Some(a))),
+            KeyAction::LockAlong => self.queue(InputExit::SketchLock(None)),
         }
     }
 
@@ -276,6 +295,8 @@ impl InputCtx<'_> {
             }
         } else if self.core.feature.is_some() {
             self.queue(InputExit::FeatureTypeMain(text.to_owned()));
+        } else if self.core.copy_series {
+            self.queue(InputExit::CopySeriesType(text.to_owned()));
         } else if self.core.gizmo_enabled
             && let Some(op) = &self.state.last_op
             && op.rev == self.core.doc_rev

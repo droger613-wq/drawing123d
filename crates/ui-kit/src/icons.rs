@@ -72,6 +72,11 @@ impl Icons {
             paint_motion(ui, rect, alpha);
             return;
         }
+        // 輔助線與量角器是建築CAD模式新增的工具，圖集裡沒有。
+        if name == "construct" || name == "construct-angle" {
+            paint_construct(ui, rect, name == "construct-angle", alpha);
+            return;
+        }
         // 「橡皮擦」是建築CAD模式新增的工具，圖集裡沒有。
         if name == "eraser" {
             paint_eraser(ui, rect, alpha);
@@ -318,6 +323,31 @@ fn paint_eraser(ui: &Ui, rect: Rect, alpha: f32) {
     }
     let y = rect.top() + u * 0.90;
     ui.painter().line_segment([pos2(rect.left() + u * 0.40, y), pos2(rect.left() + u * 0.94, y)], stroke);
+}
+
+/// 輔助線：一條邊和旁邊平行的虛線；量角器版把虛線轉開並加一段弧。
+fn paint_construct(ui: &Ui, rect: Rect, angled: bool, alpha: f32) {
+    let u = rect.width().min(rect.height());
+    let at = |x: f32, y: f32| pos2(rect.left() + x * u, rect.top() + y * u);
+    let solid = Stroke::new((u * 0.07).max(1.0), Color32::from_rgb(29, 58, 95).gamma_multiply(alpha));
+    let dash = Stroke::new((u * 0.06).max(1.0), Color32::from_rgb(122, 92, 190).gamma_multiply(alpha));
+    let accent = Stroke::new((u * 0.06).max(1.0), Color32::from_rgb(243, 156, 44).gamma_multiply(alpha));
+    let (edge, line) = if angled {
+        ([at(0.12, 0.84), at(0.92, 0.84)], [at(0.12, 0.84), at(0.78, 0.12)])
+    } else {
+        ([at(0.10, 0.70), at(0.66, 0.92)], [at(0.34, 0.10), at(0.92, 0.33)])
+    };
+    ui.painter().line_segment(edge, solid);
+    ui.painter().extend(egui::Shape::dashed_line(&line, dash, u * 0.13, u * 0.08));
+    if angled {
+        let arc = (0..=8).map(|i| {
+            let t = i as f32 / 8.0 * 0.83;
+            at(0.12 + 0.46 * t.cos(), 0.84 - 0.46 * t.sin())
+        });
+        ui.painter().add(egui::Shape::line(arc.collect(), accent));
+    } else {
+        ui.painter().line_segment([at(0.40, 0.78), at(0.60, 0.26)], accent);
+    }
 }
 
 fn paint_all_tools(ui: &Ui, rect: Rect, alpha: f32) {

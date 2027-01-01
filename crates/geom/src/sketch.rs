@@ -7,6 +7,7 @@ use std::f64::consts::{PI, TAU};
 mod axis_snap;
 mod curve;
 mod edit;
+pub mod infer;
 mod mesh_chain;
 use edit::*;
 pub use curve::*;

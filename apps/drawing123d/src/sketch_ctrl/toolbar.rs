@@ -34,6 +34,7 @@ impl SketchSession {
                 ui.horizontal_wrapped(|ui| {
                     self.toolbar_title_tools(ui, entity_count, region_count, i18n);
                     self.toolbar_tool_params(ui, i18n);
+                    super::infer::lock_buttons(self, ui, i18n);
                     self.toolbar_actions(ui, region_count, i18n, &mut act);
                 });
                 self.toolbar_constraint_rows(ui, selected, constraints, i18n, &mut act);

@@ -42,6 +42,11 @@ pub enum AnnotationKind {
         offset: Vec3,
         text: String,
     },
+    /// 輔助線：通過 `p`、方向 `dir`（單位長），沒有盡頭。
+    Construct {
+        p: Vec3,
+        dir: Vec3,
+    },
     /// 不認得的內容原樣保留，存檔時寫回。
     #[serde(untagged)]
     Other(serde_json::Value),
@@ -262,6 +267,7 @@ impl AnnotationKind {
                 }
                 finite(&[*p, *offset])
             }
+            Self::Construct { p, dir } => finite(&[*p, *dir]) && v(*dir).length() > 1e-9,
             Self::Other(_) => false,
         };
         if ok { Ok(()) } else { Err("標註數值不正確".into()) }
@@ -274,11 +280,16 @@ impl AnnotationKind {
             Self::Radius { .. } => "半徑標註",
             Self::Angle { .. } => "角度標註",
             Self::Note { .. } => "文字註解",
+            Self::Construct { .. } => "輔助線",
             Self::Other(_) => "標註",
         }
     }
 
-    /// 畫面上的線段與文字（mm 顯示）；不認得的標註回傳 `None`。
+    pub fn is_construct(&self) -> bool {
+        matches!(self, Self::Construct { .. })
+    }
+
+    /// 畫面上的線段與文字（mm 顯示）；輔助線與不認得的標註回傳 `None`。
     pub fn shape(&self) -> Option<Shape> {
         self.shape_with_unit(LengthUnit::Mm)
     }
@@ -314,7 +325,7 @@ impl AnnotationKind {
                 let tip = a(v(*p) + v(*offset));
                 Shape { segments: vec![[*p, tip]], dot: Some(*p), label: tip, text: text.clone() }
             }
-            Self::Other(_) => return None,
+            Self::Construct { .. } | Self::Other(_) => return None,
         })
     }
 }

@@ -626,7 +626,7 @@ fn moving_a_box_along_an_axis_snaps_its_corner_to_a_sketch_line_end() {
     assert!((t.point - Vec3::new(40.0, -10.0, 0.0)).length() < 1e-3, "目標點應是線端點，實際 {:?}", t.point);
 
     // 按住 Alt 不吸附：維持游標算出的位移
-    app.gizmo.update_drag(&app.camera, s1[0], s1[1], W, H, DragMods { alt: true, shift: false }, &app.snap.cfg, &[]);
+    app.gizmo.update_drag(&app.camera, s1[0], s1[1], W, H, DragMods { alt: true, shift: false, copy: false }, &app.snap.cfg, &[]);
     let d = app.gizmo.drag.as_ref().expect("拖拉中");
     assert!((d.delta_vec[0] - 28.5).abs() < 0.05 && d.feature_snap.is_none(), "Alt 不吸附，實際 {:?}", d.delta_vec);
 }

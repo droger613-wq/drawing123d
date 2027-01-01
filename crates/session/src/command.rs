@@ -724,7 +724,10 @@ pub enum Command {
     RemoveAnnotation {
         id: String,
     },
+    /// 清除尺寸與文字標註；輔助線留著。
     ClearAnnotations,
+    /// 清除全部輔助線。
+    ClearConstruct,
     /// 建立自由曲面（控制點為世界座標）；`capped` 為真時必須能封口成實體。單筆 Undo。
     AddNurbs {
         surface: geom::nurbs::NurbsSurfaceData,

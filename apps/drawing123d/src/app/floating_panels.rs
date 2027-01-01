@@ -65,6 +65,9 @@ impl App {
             }
             self.exec_gizmo(cmd);
         }
+        if let Some(stage) = vp_rect_for_prompt {
+            self.copy_series_ui(ctx, stage);
+        }
         self.remember_focus(&ctx);
     }
 }

@@ -304,6 +304,8 @@ pub(crate) struct App {
     pub(crate) chrome: chrome::ChromeState,
     pub(crate) panels: panels::PanelState,
     pub(crate) input: input::InputState,
+    /// 剛做完、還能改份數的移動複製。
+    pub(crate) copy_series: Option<super::copy_series::CopySeries>,
     pub(crate) arrange: Option<arrange_ctrl::Arrange>,
     pub(crate) annotation_prefs: measure_ctrl::AnnotationPrefs,
     /// 介面語系。預設 zh-TW；啟動時 `main` 再套用使用者上次的選擇。
@@ -402,6 +404,7 @@ impl App {
             chrome: Default::default(),
             panels: Default::default(),
             input: Default::default(),
+            copy_series: None,
             arrange: None,
             annotation_prefs: Default::default(),
             i18n,

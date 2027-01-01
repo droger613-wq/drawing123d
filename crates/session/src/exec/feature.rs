@@ -54,6 +54,7 @@ impl Session {
             Command::AddAnnotation { .. } |
             Command::RemoveAnnotation { .. } |
             Command::ClearAnnotations |
+            Command::ClearConstruct |
             Command::AddNurbs { .. } |
             Command::SetNurbs { .. }
         ) {
@@ -440,13 +441,22 @@ impl Session {
                 Ok("已刪除標註".into())
             }
             Command::ClearAnnotations => {
-                if self.doc.annotations.is_empty() {
+                if self.doc.annotations.iter().all(|a| a.kind.is_construct()) {
                     return Err("目前沒有標註".into());
                 }
                 self.history.push(&self.doc.to_data());
-                self.doc.annotations.clear();
+                self.doc.annotations.retain(|a| a.kind.is_construct());
                 self.dirty = true;
                 Ok("已清除全部標註".into())
+            }
+            Command::ClearConstruct => {
+                if !self.doc.annotations.iter().any(|a| a.kind.is_construct()) {
+                    return Err("目前沒有輔助線".into());
+                }
+                self.history.push(&self.doc.to_data());
+                self.doc.annotations.retain(|a| !a.kind.is_construct());
+                self.dirty = true;
+                Ok("已清除全部輔助線".into())
             }
             Command::AddNurbs { surface, capped } => {
                 surface.validate()?;

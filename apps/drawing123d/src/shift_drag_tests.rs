@@ -13,8 +13,8 @@ use viewport_egui::DragMods;
 
 const W: f32 = 1000.0;
 const H: f32 = 700.0;
-const FREE: DragMods = DragMods { alt: true, shift: false };
-const SHIFT: DragMods = DragMods { alt: false, shift: true };
+const FREE: DragMods = DragMods { alt: true, shift: false, copy: false };
+const SHIFT: DragMods = DragMods { alt: false, shift: true, copy: false };
 
 fn at(camera: &Camera, p: Vec3) -> [f32; 2] {
     camera.world_to_screen(p, W, H).expect("要在畫面內")

@@ -118,6 +118,18 @@ sketch_center = "圓心"
 sketch_edge = "邊線"
 sketch_grid = "格點"
 
+[panel.copy]
+toggle = "移動時複製"
+toggle_tip = "用把手移動或旋轉時留下原件；不勾選也可以在拖拉時按住 {mod}"
+distance = "距離"
+angle = "角度"
+times = "複本"
+times_unit = "份"
+outward = "往外排"
+outward_tip = "照同樣的間距繼續往外放（直接打 x5 也可以）"
+between = "中間等分"
+between_tip = "在原件和最遠那一份之間等分（直接打 /5 也可以）"
+
 [tool.align]
 label = "對齊"
 tip = "對齊所選物體的位置，需選兩個以上"
@@ -125,6 +137,14 @@ tip = "對齊所選物體的位置，需選兩個以上"
 [tool.angle]
 label = "角度標註"
 tip = "角度標註：點選角頂點與兩邊端點，拉出角度弧線"
+
+[tool.construct]
+label = "輔助線"
+tip = "輔助線：點一條邊拉出平行的參考線（可輸入距離），或點兩點連成一條；畫圖時會吸附，不會變成模型"
+
+[tool.construct_angle]
+label = "量角器"
+tip = "量角器：點頂點、點第一邊，再轉出夾一個角度的輔助線（可輸入角度）"
 
 [tool.cat.combine]
 label = "合併"
@@ -992,6 +1012,10 @@ dir_same = "第二個方向要和第一個不同"
 path_short = "這條線太短，無法當路徑"
 count_min = "數量至少要 2 才會產生複本"
 
+[err.copy_series]
+times = "複本要在 1 到 500 份之間"
+over_turn = "複本繞超過一圈會疊在一起，請減少份數或角度"
+
 [err.arrange]
 align_need_two = "對齊需要選取至少兩個實體或群組"
 snap_need_two = "貼齊需要至少兩個物體"
@@ -1181,7 +1205,26 @@ context = "已選 {count} 個圖元・可加的約束"
 context_none = "沒有可加的關係；量尺寸請用智慧尺寸（D）"
 context_existing = "已有："
 
+[panel.sketch.infer]
+x = "沿紅軸（X）"
+y = "沿綠軸（Y）"
+z = "沿藍軸（Z）"
+plane = "沿草圖方向"
+parallel = "平行"
+perpendicular = "垂直"
+square = "正方形"
+
+[panel.sketch.lock]
+x = "鎖紅軸"
+y = "鎖綠軸"
+z = "鎖藍軸"
+parallel = "鎖平行"
+perpendicular = "鎖垂直"
+tip = "下一點只沿這個方向走，再按一次放開（鍵盤 {key}；也可按住 Shift 鎖住目前的推斷線）"
+
 [err.sketch]
+lock_axis = "這個平面上沒有這個方向，或目前的工具不能鎖定方向"
+lock_along = "先把游標移到一條直線上，再鎖定平行或垂直"
 need_plane = "草圖只能畫在平面上，請點一個平面（或點空白處用水平面）"
 rect_zero = "矩形寬高不可為零"
 circle_small = "圓形半徑過小"
@@ -1386,6 +1429,16 @@ cancelled = "已取消匯入"
 done = "已匯入「{file}」（{w}×{h} mm）— {reason}"
 
 [panel.measure]
+construct_distance = "距離"
+construct_angle = "角度"
+construct_place = "放置"
+delete_construct_tip = "刪除這條輔助線"
+hint_construct_start = "點一條邊拉平行線，或點一個端點連成線"
+hint_construct_pull = "移到要的位置點一下，或輸入距離按 Enter"
+hint_construct_second = "點第二點"
+hint_construct_vertex = "點頂點"
+hint_construct_arm = "點第一邊上的一點"
+hint_construct_turn = "轉到要的角度點一下，或輸入角度按 Enter"
 title_radius = "半徑／直徑標註"
 label = "標籤"
 label_hint = "選填，如 總長"
@@ -1418,6 +1471,7 @@ hint_angle_4 = "步驟 4／4：移動滑鼠拉出弧線位置，點擊放置"
 hint_note = "點選模型、草圖或格面放置註解"
 
 [err.measure]
+construct_direction = "游標還沒離開起點，無法決定輔助線的位置"
 need_circle = "請點選圓、圓弧、圓柱或球面"
 arm_at_vertex = "第一邊端點不可與頂點重合"
 arms_collinear = "兩邊方向重疊，請選擇不同方向上的點"
@@ -1553,6 +1607,8 @@ running = "正在執行網格{op}…"
 holes_warning = "；注意：有 {count} 個面無法網格化，畫面可能有破洞"
 
 [msg.measure]
+status_construct = "輔助線：點邊拉出平行線（可輸入距離），或點兩點連成線；Esc 結束。"
+status_construct_angle = "量角器：點頂點、第一邊，再轉出角度（可輸入）；Esc 結束。"
 status_measure = "測量：點兩點量距離與夾角（吸附端點、中點、邊線、圓心、面中心）；可釘選為標註；Esc 結束。"
 status_dim = "距離標註：點選起點與終點建立永久尺寸標註；Esc 結束。"
 status_radius = "半徑／直徑標註：點選圓、圓弧、圓柱或球面，再拉出引線點擊放置；Esc 結束。"
@@ -1754,7 +1810,7 @@ body = "左鍵點面、邊、端點或物體；{mod}／Shift 加選；雙擊邊�
 [help.move]
 title = "移動／旋轉"
 body = "直接拖拉物體可沿格面移動（Shift 走直線、Alt 不吸附）；旋轉時按住 Shift 每次轉 90°。{mod}+T 或 M 顯示操作把手：箭頭沿軸移動、圓鈕旋轉、小方塊在平面上拖曳；點一下箭頭可輸入精確值，拖拉完直接打數字可修改剛才的值。"
-body_arch = "直接拖拉物體可沿格面移動（Shift 走直線、Alt 不吸附）；旋轉時按住 Shift 每次轉 90°。按 M 顯示移動把手：箭頭沿軸移動、小方塊在平面上拖曳；按 Q 顯示旋轉把手。點一下箭頭可輸入精確值，拖拉完直接打數字可修改剛才的值。"
+body_arch = "直接拖拉物體可沿格面移動（Shift 走直線、Alt 不吸附）；旋轉時按住 Shift 每次轉 90°。按 M 顯示移動把手：箭頭沿軸移動、小方塊在平面上拖曳；按 Q 顯示旋轉把手。點一下箭頭可輸入精確值，拖拉完直接打數字可修改剛才的值。拖把手時按住 {mod}（或勾左下角「移動時複製」）會留下原件：放開後打數字改距離，打 x5 往外排五份，打 /5 在中間等分。"
 
 [help.scale]
 title = "縮放"
@@ -1860,7 +1916,7 @@ body = "右下角可設定格點吸附（mm）與角度吸附（度）；數值�
 [help.shortcuts]
 title = "快速鍵"
 body = "{mod}+Z 復原、{mod}+Y 重做、{mod}+N 開新檔、{mod}+O 開啟、{mod}+S 儲存（加 Shift 另存）、{mod}+E 匯出 STL、{mod}+A 全選、{mod}+D 再製、{mod}+G 群組、{mod}+Shift+G 解除群組、{mod}+T／M 移動／旋轉、Delete 刪除、H 隱藏、Shift+H 全部顯示、F 全部置中、S 縮放、A 對齊、I 測量、T 貼齊、U 擠出、V 旋轉成形、P 推拉面、E 圓角、C 倒角、K 微調邊緣、J 薄殼、F1 說明、Esc 取消。"
-body_arch = "空白鍵 選取、L 聚合線、R 矩形、C 圓、A 圓弧、F 偏移、P 推拉面、M 移動、Q 旋轉、S 縮放、E 橡皮擦、B 顏料桶、T 測量、O 環繞、H 平移、Z 縮放視圖、Shift+Z 全部置中、草圖中 D 標尺寸。{mod}+Z 復原、{mod}+Y 重做、{mod}+N 開新檔、{mod}+O 開啟、{mod}+S 儲存（加 Shift 另存）、{mod}+E 匯出 STL、{mod}+A 全選、{mod}+D 再製、{mod}+G 群組、{mod}+Shift+G 解除群組、Delete 刪除、Shift+H 全部顯示、F1 說明、Esc 取消。"
+body_arch = "空白鍵 選取、L 聚合線、R 矩形、C 圓、A 圓弧、F 偏移、P 推拉面、M 移動、Q 旋轉、S 縮放、E 橡皮擦、B 顏料桶、T 測量、O 環繞、H 平移、Z 縮放視圖、Shift+Z 全部置中、草圖中 D 標尺寸，畫圖時 → ← ↑ 鎖紅綠藍軸、↓ 鎖平行或垂直、按住 Shift 鎖住目前的推斷線。{mod}+Z 復原、{mod}+Y 重做、{mod}+N 開新檔、{mod}+O 開啟、{mod}+S 儲存（加 Shift 另存）、{mod}+E 匯出 STL、{mod}+A 全選、{mod}+D 再製、{mod}+G 群組、{mod}+Shift+G 解除群組、Delete 刪除、Shift+H 全部顯示、F1 說明、Esc 取消。"
 
 [help.copy_pattern]
 title = "複製與陣列"
@@ -1869,7 +1925,7 @@ body = "{mod}+C 複製、{mod}+V 貼上（每次位移 10 mm）、{mod}+D 再製
 [help.measure]
 title = "測量與標註"
 body = "按 I 或「測量/標註」：點兩點量距離與面夾角（吸附端點、中點、邊線、圓心、面中心與草圖線），圓與圓弧顯示半徑／直徑；結果可釘選為標註。距離、半徑／直徑、角度標註與文字註解會隨專案存檔，點標籤上的 × 刪除；標註固定在世界座標，不會跟著物體移動。"
-body_arch = "按 T 或選單「工具 → 測量/標註」：點兩點量距離與面夾角（吸附端點、中點、邊線、圓心、面中心與草圖線），圓與圓弧顯示半徑／直徑；結果可釘選為標註。標註與文字註解會隨專案存檔，點標籤上的 × 刪除；標註固定在世界座標，不會跟著物體移動。"
+body_arch = "按 T 或選單「工具 → 測量/標註」：點兩點量距離與面夾角（吸附端點、中點、邊線、圓心、面中心與草圖線），圓與圓弧顯示半徑／直徑；結果可釘選為標註。標註與文字註解會隨專案存檔，點標籤上的 × 刪除；標註固定在世界座標，不會跟著物體移動。\n「輔助線」點一條邊拉出平行線、或點兩點連成線；「量角器」點頂點與第一邊再轉出角度；都可以輸入數值。畫圖時會吸附輔助線和它們的交點。"
 
 [help.smart_scale]
 title = "智慧縮放"
@@ -2456,6 +2512,7 @@ guide_act_twice = "同一個解說步驟裡，每個人物只能安排一次"
 guide_act_grip = "工具的握法不正確"
 
 [msg.core_feature]
+construct_cleared = "已清除全部輔助線"
 label_diameter = "直徑標註"
 label_annotation = "標註"
 label_direction = "方向"
@@ -2478,6 +2535,7 @@ undone = "已復原"
 redone = "已重做"
 
 [err.core_feature]
+no_construct = "目前沒有輔助線"
 no_host = "沒有可以{a}的實體：請把草圖放在實體的面上，或改用「新建實體」"
 mesh_no_feature = "網格物件無法直接套用 B-rep 特徵，請先用「修改」→「網格轉實體」"
 no_editable = "找不到可編輯的實體物件"

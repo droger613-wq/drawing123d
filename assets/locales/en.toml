@@ -118,6 +118,18 @@ sketch_center = "Center"
 sketch_edge = "Edge"
 sketch_grid = "Grid"
 
+[panel.copy]
+toggle = "Copy while moving"
+toggle_tip = "Leave the original in place when moving or rotating with the handles; you can also hold {mod} while dragging"
+distance = "Distance"
+angle = "Angle"
+times = "Copies"
+times_unit = "×"
+outward = "Outward"
+outward_tip = "Keep placing copies at the same spacing (or just type x5)"
+between = "Divide"
+between_tip = "Space copies evenly between the original and the farthest one (or just type /5)"
+
 [tool.align]
 label = "Align"
 tip = "Align the selected objects' positions; select two or more"
@@ -125,6 +137,14 @@ tip = "Align the selected objects' positions; select two or more"
 [tool.angle]
 label = "Angle dimension"
 tip = "Angle dimension: click the vertex and both endpoints, then drag out the angle arc"
+
+[tool.construct]
+label = "Guide line"
+tip = "Guide line: click an edge and pull out a parallel reference line (type a distance), or click two points. Sketching snaps to it; it never becomes part of the model"
+
+[tool.construct_angle]
+label = "Protractor"
+tip = "Protractor: click the vertex and the first arm, then turn out a guide line at an angle (type the angle)"
 
 [tool.cat.combine]
 label = "Combine"
@@ -992,6 +1012,10 @@ dir_same = "The second direction must differ from the first"
 path_short = "This line is too short to be a path"
 count_min = "Count must be at least 2 to create copies"
 
+[err.copy_series]
+times = "The number of copies must be between 1 and 500"
+over_turn = "Copies past a full turn would overlap; use fewer copies or a smaller angle"
+
 [err.arrange]
 align_need_two = "Align needs at least two solids or groups selected"
 snap_need_two = "Snap needs at least two objects"
@@ -1181,7 +1205,26 @@ context = "{count} selected · relations you can add"
 context_none = "No relations to add; use Smart dimension (D) for sizes"
 context_existing = "Existing:"
 
+[panel.sketch.infer]
+x = "On red axis (X)"
+y = "On green axis (Y)"
+z = "On blue axis (Z)"
+plane = "Along sketch direction"
+parallel = "Parallel"
+perpendicular = "Perpendicular"
+square = "Square"
+
+[panel.sketch.lock]
+x = "Lock red"
+y = "Lock green"
+z = "Lock blue"
+parallel = "Lock parallel"
+perpendicular = "Lock perpendicular"
+tip = "The next point only moves along this direction; press again to release (key {key}; holding Shift also locks the current inference line)"
+
 [err.sketch]
+lock_axis = "This plane has no such direction, or the current tool cannot lock a direction"
+lock_along = "Move the cursor over a straight line first, then lock parallel or perpendicular"
 need_plane = "Sketches can only go on a flat face: click a flat face (or empty space for the ground plane)"
 rect_zero = "Rectangle width and height cannot be zero"
 circle_small = "Circle radius is too small"
@@ -1386,6 +1429,16 @@ cancelled = "Import cancelled"
 done = "Imported \"{file}\" ({w}×{h} mm) — {reason}"
 
 [panel.measure]
+construct_distance = "Distance"
+construct_angle = "Angle"
+construct_place = "Place"
+delete_construct_tip = "Delete this guide line"
+hint_construct_start = "Click an edge to pull out a parallel line, or click an endpoint to start a line"
+hint_construct_pull = "Click where you want it, or type a distance and press Enter"
+hint_construct_second = "Click the second point"
+hint_construct_vertex = "Click the vertex"
+hint_construct_arm = "Click a point on the first arm"
+hint_construct_turn = "Turn to the angle and click, or type an angle and press Enter"
 title_radius = "Radius / Diameter Dimension"
 label = "Label"
 label_hint = "Optional, e.g. Total length"
@@ -1418,6 +1471,7 @@ hint_angle_4 = "Step 4/4: move the mouse to pull the arc, then click to place it
 hint_note = "Click a model, sketch or grid face to place the note"
 
 [err.measure]
+construct_direction = "The cursor is still at the start, so the guide line has no position yet"
 need_circle = "Click a circle, arc, cylinder or sphere"
 arm_at_vertex = "The first arm end cannot coincide with the vertex"
 arms_collinear = "The two arms point the same way; pick points in different directions"
@@ -1553,6 +1607,8 @@ running = "Running mesh {op}…"
 holes_warning = "; note: {count} faces could not be meshed, the view may have holes"
 
 [msg.measure]
+status_construct = "Guide line: click an edge to pull out a parallel (type a distance), or click two points; Esc to finish."
+status_construct_angle = "Protractor: click the vertex and the first arm, then turn out the angle (or type it); Esc to finish."
 status_measure = "Measure: click two points for distance and angle (snaps to endpoints, midpoints, edges, centers, face centers); pin as dimension; Esc to finish."
 status_dim = "Dimension: click a start and end point to create a permanent dimension; Esc to finish."
 status_radius = "Radius / diameter: click a circle, arc, cylinder or sphere, then pull the leader and click to place; Esc to finish."
@@ -1754,7 +1810,7 @@ body = "Left-click a face, edge, vertex or object; hold {mod} or Shift to add to
 [help.move]
 title = "Move / Rotate"
 body = "Drag an object to move it along the grid faces (hold Shift to go straight, Alt to turn off snapping). Hold Shift while rotating to turn 90° at a time. {mod}+T or M shows the handles: arrows move along an axis, round knobs rotate, small squares drag within a plane. Click an arrow once to type an exact value; after a drag, type a number directly to change the value you just set."
-body_arch = "Drag an object to move it along the grid faces (hold Shift to go straight, Alt to turn off snapping). Hold Shift while rotating to turn 90° at a time. M shows the move handles: arrows move along an axis, small squares drag within a plane. Q shows the rotate handles. Click an arrow once to type an exact value; after a drag, type a number directly to change the value you just set."
+body_arch = "Drag an object to move it along the grid faces (hold Shift to go straight, Alt to turn off snapping). Hold Shift while rotating to turn 90° at a time. M shows the move handles: arrows move along an axis, small squares drag within a plane. Q shows the rotate handles. Click an arrow once to type an exact value; after a drag, type a number directly to change the value you just set. Hold {mod} while dragging a handle (or tick Copy while moving at the bottom left) to leave the original in place: afterwards type a number to change the distance, x5 for five copies outward, or /5 to divide the space evenly."
 
 [help.scale]
 title = "Scale"
@@ -1860,7 +1916,7 @@ body = "Set grid snap (mm) and angle snap (degrees) in the bottom-right corner. 
 [help.shortcuts]
 title = "Shortcuts"
 body = "{mod}+Z undo, {mod}+Y redo, {mod}+N new, {mod}+O open, {mod}+S save (add Shift for Save As), {mod}+E export STL, {mod}+A select all, {mod}+D duplicate, {mod}+G group, {mod}+Shift+G ungroup, {mod}+T / M move / rotate, Delete delete, H hide, Shift+H show all, F fit all, S scale, A align, I measure, T snap to face, U extrude, V revolve, P push/pull, E fillet, C chamfer, K edge tweak, J shell, F1 help, Esc cancel."
-body_arch = "Space select, L polyline, R rectangle, C circle, A arc, F offset, P push/pull, M move, Q rotate, S scale, E eraser, B paint, T measure, O orbit, H pan, Z zoom view, Shift+Z fit all, D dimension while sketching. {mod}+Z undo, {mod}+Y redo, {mod}+N new, {mod}+O open, {mod}+S save (add Shift for Save As), {mod}+E export STL, {mod}+A select all, {mod}+D duplicate, {mod}+G group, {mod}+Shift+G ungroup, Delete delete, Shift+H show all, F1 help, Esc cancel."
+body_arch = "Space select, L polyline, R rectangle, C circle, A arc, F offset, P push/pull, M move, Q rotate, S scale, E eraser, B paint, T measure, O orbit, H pan, Z zoom view, Shift+Z fit all, D dimension while sketching; while drawing, → ← ↑ lock the red, green and blue axes, ↓ locks parallel or perpendicular, and holding Shift locks the current inference line. {mod}+Z undo, {mod}+Y redo, {mod}+N new, {mod}+O open, {mod}+S save (add Shift for Save As), {mod}+E export STL, {mod}+A select all, {mod}+D duplicate, {mod}+G group, {mod}+Shift+G ungroup, Delete delete, Shift+H show all, F1 help, Esc cancel."
 
 [help.copy_pattern]
 title = "Copy and pattern"
@@ -1869,7 +1925,7 @@ body = "{mod}+C copy, {mod}+V paste (each paste shifts 10 mm), {mod}+D duplicate
 [help.measure]
 title = "Measure and annotate"
 body = "Press I or “Measure/Annotate”: click two points to measure a distance or the angle between faces (snapping to endpoints, midpoints, edges, centers, face centers and sketch lines). Circles and arcs show radius / diameter. Results can be pinned as annotations. Distance, radius / diameter and angle annotations and text notes are saved with the project; click the × on a label to delete it. Annotations stay fixed in world coordinates and do not follow objects."
-body_arch = "Press T or use Tools → Measure/Annotate: click two points to measure a distance or the angle between faces (snapping to endpoints, midpoints, edges, centers, face centers and sketch lines). Circles and arcs show radius / diameter. Results can be pinned as annotations. Annotations and text notes are saved with the project; click the × on a label to delete it. They stay fixed in world coordinates and do not follow objects."
+body_arch = "Press T or use Tools → Measure/Annotate: click two points to measure a distance or the angle between faces (snapping to endpoints, midpoints, edges, centers, face centers and sketch lines). Circles and arcs show radius / diameter. Results can be pinned as annotations. Annotations and text notes are saved with the project; click the × on a label to delete it. They stay fixed in world coordinates and do not follow objects.\nGuide line: click an edge to pull out a parallel, or click two points. Protractor: click the vertex and first arm, then turn out an angle. Both accept typed values, and sketching snaps to guide lines and their crossings."
 
 [help.smart_scale]
 title = "Smart scale"
@@ -2456,6 +2512,7 @@ guide_act_twice = "Each character can only be used once in a guide step"
 guide_act_grip = "The way the tool is held is not valid"
 
 [msg.core_feature]
+construct_cleared = "All guide lines cleared"
 label_diameter = "Diameter dimension"
 label_annotation = "Annotation"
 label_direction = "Direction"
@@ -2478,6 +2535,7 @@ undone = "Undone"
 redone = "Redone"
 
 [err.core_feature]
+no_construct = "There are no guide lines"
 no_host = "No solid for {a}: put the sketch on a solid face, or choose \"New solid\""
 mesh_no_feature = "Features cannot be applied to a mesh; use Modify → Mesh to solid first"
 no_editable = "No editable solid was found"

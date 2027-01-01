@@ -189,6 +189,8 @@ pub struct SketchSession {
     pub show_inferred: bool,
     /// 約束診斷快取（key 是圖元＋約束的雜湊），每幀由 `refresh_diag` 更新。
     pub diag: Option<(u64, geom::sketch_diagnosis::SketchDiagnosis)>,
+    /// 推斷線與方向鎖定。
+    pub(crate) infer: super::infer::InferState,
     id_seq: u64,
 }
 
@@ -227,6 +229,7 @@ impl SketchSession {
             show_advanced: false,
             show_inferred: false,
             diag: None,
+            infer: Default::default(),
             id_seq: 1,
         }
     }
@@ -236,6 +239,7 @@ impl SketchSession {
     pub fn set_tool(&mut self, t: SketchTool) {
         self.tool = t;
         self.draft_pts.clear();
+        self.infer_reset();
         self.offset_pending_id = None;
         self.dim_first = None;
         self.pending_dim = None;
@@ -273,6 +277,7 @@ impl SketchSession {
             true
         } else if !self.draft_pts.is_empty() || self.offset_pending_id.is_some() {
             self.draft_pts.clear();
+            self.infer_reset();
             self.offset_pending_id = None;
             true
         } else if self.tool != SketchTool::Select {
@@ -327,8 +332,9 @@ impl SketchSession {
                 let wp = world.transform_point3(DVec3::new(sp.p[0], sp.p[1], 0.0)).as_vec3();
                 hit = SketchSnapHit { local: sp.p, world: wp, kind: sp.kind };
             }
-            self.hover_snap = Some(hit);
+            self.hover_snap = Some(self.infer_hover(hit, raw, world, entities, world_per_px));
         } else {
+            self.infer_hide();
             let wp = world.transform_point3(DVec3::new(raw[0], raw[1], 0.0)).as_vec3();
             self.hover_snap = Some(SketchSnapHit { local: raw, world: wp, kind: SketchSnapKind::Free });
         }
@@ -355,6 +361,7 @@ impl SketchSession {
         let p = snap.local;
         let ents = &sketch.entities;
         let tol = (world_per_px as f64 * 10.0).max(1.0);
+        self.infer_placed(p);
 
         match self.tool {
             SketchTool::Select => self.click_select(sketch, p, tol, add_select),

@@ -107,6 +107,8 @@ pub(crate) struct InputCore<'a> {
     pub(crate) sketch: Option<SketchCore>,
     pub(crate) feature: Option<FeatureCore>,
     pub(crate) gizmo_enabled: bool,
+    /// 剛用把手複製完，還能改距離與份數。
+    pub(crate) copy_series: bool,
     pub(crate) gizmo_dragging: bool,
     pub(crate) gizmo_prompt_open: bool,
     pub(crate) gizmo_custom_pivot: Option<DVec3>,
@@ -158,6 +160,10 @@ pub(crate) enum InputExit {
     SketchCancelStep,
     ExitSketch,
     SetSketchTool(SketchTool),
+    /// 鎖定座標軸方向；`None` 是平行／垂直輪流切換。
+    SketchLock(Option<u8>),
+    /// 剛複製完時打的距離、角度或 `x5`、`/5`。
+    CopySeriesType(String),
     ExitFeature,
     CommitFeature,
     FeatureTypeMain(String),

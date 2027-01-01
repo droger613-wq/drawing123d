@@ -171,6 +171,8 @@ pub struct DragMods {
     pub alt: bool,
     /// 只走直線；旋轉時每次 90°。
     pub shift: bool,
+    /// 留下原件，移動的是複本（Ctrl，Mac 為 Cmd）。
+    pub copy: bool,
 }
 
 pub enum ViewportEvent {
@@ -827,7 +829,7 @@ fn handle_pointer_events(
     let primary_pressed = ui.input(|i| i.pointer.button_pressed(PointerButton::Primary));
     let primary_down = ui.input(|i| i.pointer.primary_down());
     let primary_released = ui.input(|i| i.pointer.button_released(PointerButton::Primary));
-    let mods = ui.input(|i| DragMods { alt: i.modifiers.alt, shift: i.modifiers.shift });
+    let mods = ui.input(|i| DragMods { alt: i.modifiers.alt, shift: i.modifiers.shift, copy: i.modifiers.command });
     let hover_pos = ui.input(|i| i.pointer.hover_pos());
     let dragging = drag_move_events(
         ui, rect, params, primary_down, primary_released, mods, events);

@@ -6,6 +6,7 @@
 pub mod anim;
 pub mod anim_export;
 pub mod annot;
+pub mod construction;
 pub mod pattern;
 
 mod edit;
