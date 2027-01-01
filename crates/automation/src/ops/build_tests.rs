@@ -25,13 +25,13 @@ impl House {
         info["objects"].as_array().unwrap().iter().find(|o| !o[key].is_null()).cloned().unwrap_or_else(|| panic!("{info}"))
     }
 
-    /// 體積，單位 10⁶ mm³。
+    /// 體積，單位 10⁶ mm³，到小數一位。
     fn volume(&mut self, key: &str) -> f64 {
         let id = self.object(key)["id"].as_str().unwrap().to_owned();
         let flat = self.s.doc.flatten(false);
         let f = flat.iter().find(|f| f.id == id).unwrap();
         let out = self.api.kernel.mesh(&f.geom).unwrap();
-        (topology::world_volume(&out.mesh, &f.world) / 1e6).round()
+        (topology::world_volume(&out.mesh, &f.world) / 1e5).round() / 10.0
     }
 
     fn wall_volume(&mut self) -> f64 {
@@ -51,13 +51,13 @@ fn a_room_with_a_door_and_windows() {
         {"op": "add_opening", "wall": wall, "kind": "window", "segment": 2},
     ]))
     .unwrap();
-    let holes = (900.0 * 2100.0 + 1200.0 * 1200.0) * 150.0 / 1e6;
-    assert_eq!(h.wall_volume(), (9000.0 - holes).round());
+    // 門 0.9×2.1、窗 1.2×1.2，共 3.33 平方公尺
+    assert_eq!(h.wall_volume(), 9000.0 - 499.5);
     let door = h.object("opening");
     assert_eq!((&door["opening"]["kind"], &door["opening"]["along"]), (&json!("door"), &json!(1000.0)));
     h.run(json!([{"op": "edit_opening", "id": door["id"], "width": 1500, "along": 2000}, {"op": "edit_wall", "id": wall, "thickness": 200}])).unwrap();
-    let holes = (1500.0 * 2100.0 + 1200.0 * 1200.0) * 200.0 / 1e6;
-    assert_eq!(h.wall_volume(), (12000.0 - holes).round());
+    // 門 1.5×2.1、窗 1.2×1.2，共 4.59 平方公尺
+    assert_eq!(h.wall_volume(), 12000.0 - 918.0);
     h.run(json!([{"op": "delete", "ids": [door["id"]]}])).unwrap();
     assert_eq!(h.wall_volume(), 12000.0 - 288.0);
     for bad in [
@@ -83,7 +83,7 @@ fn walls_and_slabs_from_a_sketch() {
     ]))
     .unwrap();
     // 線是外牆面：(5×3 − 4.8×2.8) 平方公尺
-    assert_eq!(h.wall_volume(), ((15.0 - 4.8 * 2.8) * 2500.0_f64).round());
+    assert_eq!(h.wall_volume(), 3900.0);
     assert_eq!(h.volume("slab"), 1800.0);
     assert!(h.run(json!([{"op": "add_slab", "points": [[0,0],[10,0]]}])).is_err());
 }
