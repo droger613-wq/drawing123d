@@ -544,71 +544,7 @@ impl<'a> AnalysisCtx<'a> {
 
     /// 存檔的剖面清單：儲存目前剖面、點選套用、改名、更新為目前位置、刪除。
     /// 舊入口（軸向、位置、查詢、滑桿、顯示、匯出 SVG／DXF、結果）都在上面不動。
-    fn saved_sections_ui(&mut self, ui: &mut egui::Ui) {
-        let (title, hint, save, empty, apply, update, update_tip, delete, editing_note) = (
-            self.tr("analysis.section_saved").to_owned(),
-            self.tr("analysis.section_saved_hint").to_owned(),
-            self.tr("analysis.section_save").to_owned(),
-            self.tr("analysis.section_saved_empty").to_owned(),
-            self.tr("analysis.section_apply").to_owned(),
-            self.tr("analysis.section_update").to_owned(),
-            self.tr("analysis.section_update_tip").to_owned(),
-            self.tr("analysis.section_delete").to_owned(),
-            self.tr("analysis.section_saved_editing").to_owned(),
-        );
-        let editing = self.core.editing;
-        let list = self.doc().sections().to_vec();
-        if self.state.saved_seen != list {
-            self.state.saved_names = list.iter().map(|s| s.name.clone()).collect();
-            self.state.saved_seen = list.clone();
-        }
-        ui.separator();
-        ui.label(RichText::new(title).strong());
-        ui.label(RichText::new(hint).weak().size(11.5));
-        ui.horizontal(|ui| {
-            if ui.add_enabled(!editing, egui::Button::new(save)).clicked() {
-                let edit = SectionEdit::Add { name: None, axis: self.state.section_axis, offset: self.state.section_z };
-                self.exits.push(AnalysisExit::Section(edit));
-            }
-            if editing {
-                ui.label(RichText::new(editing_note).weak().size(11.5));
-            }
-        });
-        if list.is_empty() {
-            ui.label(RichText::new(empty).weak().size(11.5));
-        }
-        for (i, s) in list.iter().enumerate() {
-            ui.horizontal_wrapped(|ui| {
-                let at = format!("▶ {} = {:.0} mm", ["X", "Y", "Z"][s.axis], s.offset);
-                if ui.button(at).on_hover_text(apply.as_str()).clicked() {
-                    self.state.section_axis = s.axis;
-                    self.state.section_z = s.offset;
-                    self.state.section_view = true;
-                    let msg = self.core.i18n.t_args("analysis.section_applied", &[("name", &s.name)]);
-                    self.exits.push(AnalysisExit::SetOk(msg));
-                }
-                let name = egui::TextEdit::singleline(&mut self.state.saved_names[i])
-                    .desired_width(110.0)
-                    .id_salt(("saved_section", &s.id));
-                let field = ui.add_enabled(!editing, name);
-                if field.lost_focus() && self.state.saved_names[i] != s.name {
-                    let edit = SectionEdit::Rename { id: s.id.clone(), name: self.state.saved_names[i].clone() };
-                    self.exits.push(AnalysisExit::Section(edit));
-                }
-                if ui.add_enabled(!editing, egui::Button::new(update.as_str())).on_hover_text(update_tip.as_str()).clicked() {
-                    let edit = SectionEdit::Update {
-                        id: s.id.clone(),
-                        axis: Some(self.state.section_axis),
-                        offset: Some(self.state.section_z),
-                    };
-                    self.exits.push(AnalysisExit::Section(edit));
-                }
-                if ui.add_enabled(!editing, egui::Button::new("✕")).on_hover_text(delete.as_str()).clicked() {
-                    self.exits.push(AnalysisExit::Section(SectionEdit::Delete { id: s.id.clone() }));
-                }
-            });
-        }
-    }
+    fn saved_sections_ui(&mut self, _ui: &mut egui::Ui) {}
 
     pub(crate) fn analysis_windows_ui(&mut self, ctx: &egui::Context) {
         if self.state.section_open {
@@ -653,8 +589,7 @@ impl<'a> AnalysisCtx<'a> {
                             export = Some("dxf");
                         }
                     });
-                    // CI 定位中：暫時停用
-                    let _ = &self.state.saved_seen;
+                    self.saved_sections_ui(ui);
                     if let Some(sec) = &self.state.section_result {
                         ui.label(
                             RichText::new(self.tr_args(
