@@ -1,5 +1,6 @@
 //! 場景節點型別（Solid/Group/Sketch/Assembly/SceneNode）、攤平型別，
 //! 以及 Doc 的命名、查詢與新增節點方法。
+use crate::face_link::{FaceLink, RegionFill};
 use geom::{BoolOp, Geom, MaterialSpec, SketchEntity, Transform, Vec2, Vec3};
 use geom::sketch_constraints::SketchConstraint;
 use glam::DMat4;
@@ -139,6 +140,14 @@ pub struct SketchNode {
     pub face_contours: Option<Vec<Vec<Vec2>>>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "hostId")]
     pub host_id: Option<String>,
+    /// 線條會不會在交點互相切開成幾塊。以前的檔案沒有這個欄位（false），形狀照舊。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub split: bool,
+    /// 貼在 `host_id` 的哪一面，面的輪廓是這張草圖的邊界。
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "onFace")]
+    pub on_face: Option<FaceLink>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fills: Vec<RegionFill>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
 }
@@ -569,6 +578,9 @@ impl Doc {
             constraints: Vec::new(),
             face_contours: None,
             host_id,
+            split: false,
+            on_face: None,
+            fills: Vec::new(),
             hidden: false,
         }));
         id

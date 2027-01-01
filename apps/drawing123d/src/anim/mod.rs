@@ -25,7 +25,7 @@ mod trial_ui;
 use crate::anim_export_ui::ExportFocus;
 use doc::Doc;
 use eframe::egui::{self, Color32};
-use geom::{DisplayMesh, SketchRegion, sketch_entities_sig};
+use geom::{DisplayMesh, SketchRegion};
 use i18n::I18n;
 use session::Command;
 use std::collections::HashMap;
@@ -126,7 +126,7 @@ impl<'a> AnimCtx<'a> {
         crate::anim_ctrl::display_sketches(self.core.doc, self.state, self.core.explode_percent)
             .into_iter()
             .map(|sk| {
-                let sig = sketch_entities_sig(&sk.node.entities);
+                let sig = sk.node.region_sig();
                 let regs = self
                     .core
                     .sketch_regions

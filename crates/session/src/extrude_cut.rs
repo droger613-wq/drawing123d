@@ -46,7 +46,7 @@ impl Session {
         // 2D 面整組擠出，一般草圖只擠出點到的區域
         let used = |r: &&SketchRegion| match &sketch.face_contours {
             Some(contours) => in_face(contours, r.point),
-            None => holds(r, sweep.point),
+            None => r.holds(sweep.point),
         };
         let draft = if sketch.face_contours.is_some() { 0.0 } else { sweep.draft };
         let Some(range) = Sweep::new(regions.iter().filter(used), sweep.dist, draft) else {
@@ -64,14 +64,6 @@ impl Session {
             .map(|f| f.id.to_owned())
             .collect()
     }
-}
-
-/// 點在區域裡；區域自己的代表點一定算。
-fn holds(region: &SketchRegion, p: Vec2) -> bool {
-    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
-    let tri = |t: &[f32]| -> Vec<Vec2> { t.chunks_exact(2).map(|v| [f64::from(v[0]), f64::from(v[1])]).collect() };
-    (near(region.point[0], p[0]) && near(region.point[1], p[1]))
-        || region.tris.chunks_exact(6).any(|t| in_face(&[tri(t)], p))
 }
 
 #[cfg(test)]

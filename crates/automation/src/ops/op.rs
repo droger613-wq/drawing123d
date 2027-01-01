@@ -337,6 +337,13 @@ pub enum Op {
     },
     ShowAll {},
     SetSketchEntities { id: String, entities: Vec<EntitySpec> },
+    DivideFace { id: String, face: FaceOne, lines: Vec<Vec<[f64; 3]>> },
+    FillRegion {
+        id: String,
+        point: [f64; 2],
+        #[serde(default)]
+        color: Option<String>,
+    },
     SetExplodeObjects { ids: Vec<String>, percent: f64 },
     AddAnnotation { annotation: doc::annot::AnnotationKind },
     RemoveAnnotation { id: String },

@@ -347,7 +347,7 @@ fn check_sketches<K: GeometryKernel>(
         if node.face_contours.is_some() {
             continue; // 匯入的 2D 面：輪廓本身就是區域
         }
-        match kernel.sketch_regions(&node.entities) {
+        match kernel.sketch_regions(&node.region_entities()) {
             Ok(regions) if regions.is_empty() => sink.push(
                 "sketch_no_region",
                 Severity::Warning,

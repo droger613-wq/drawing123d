@@ -80,6 +80,13 @@ impl Doc {
         }
     }
 
+    /// 線條從此會在交點互相切開（新畫的草圖）。
+    pub fn set_sketch_split(&mut self, id: &str) {
+        if let Some(SceneNode::Sketch(sk)) = self.find_mut(id) {
+            sk.split = true;
+        }
+    }
+
     /// 讀取草圖的 2D 約束清單（v0.18）。草圖不存在時回傳 `None`。
     pub fn sketch_constraints(&self, id: &str) -> Option<&[SketchConstraint]> {
         match self.find(id) {
@@ -657,8 +664,9 @@ impl Doc {
             .unwrap_or(self.nodes.len());
         let shared = self.absorb_models(ids);
         let props = ids.first().and_then(|id| self.get(id)).map(|n| n.props().to_vec()).unwrap_or_default();
-        self.remove(ids);
         let sid = new_id("s");
+        self.rehost_faces(ids, &sid, &t);
+        self.remove(ids);
         self.links.extend(shared.map(|key| (sid.clone(), key)));
         let (name, auto) = self.next_auto(bool_name_key(op), &format!("{}實體", op.display_name()));
         let pos = first_idx.min(self.nodes.len());

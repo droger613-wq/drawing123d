@@ -3,7 +3,7 @@ use i18n::I18n;
 use doc::{euler_deg_to_quat, quat_to_euler_deg, Doc, SceneNode};
 use egui::{Color32, CornerRadius, Sense, Stroke, Ui, Vec2};
 use geom::material::{effective_color, material_preset, normalize_hex, parse_hex_color, MATERIAL_CATEGORIES};
-use geom::{sketch_entities_sig, BBox, Geom, SketchRegion, Transform};
+use geom::{BBox, Geom, SketchRegion, Transform};
 use session::Command;
 use std::collections::{BTreeMap, HashMap};
 use ui_kit::material_ui::{palette_swatches, MaterialNames};
@@ -246,7 +246,7 @@ impl InspectorState {
         });
 
         if let SceneNode::Sketch(sk) = node {
-            let sig = sketch_entities_sig(&sk.entities);
+            let sig = sk.region_sig();
             let regs = sketch_regions.get(&sig).map(Vec::len).unwrap_or(0);
             ui.add_space(4.0);
             ui.label(

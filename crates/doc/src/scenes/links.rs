@@ -104,9 +104,9 @@ fn same_model(a: &SceneNode, b: &SceneNode) -> bool {
                 && (skin, props) == (&b.skin, &b.props)
         }
         (SceneNode::Sketch(a), SceneNode::Sketch(b)) => {
-            let SketchNode { id: _, name, auto, t: _, entities, constraints, face_contours, host_id: _, hidden: _ } = a;
-            (name, auto, entities, constraints, face_contours)
-                == (&b.name, &b.auto, &b.entities, &b.constraints, &b.face_contours)
+            let SketchNode { id: _, name, auto, t: _, entities, constraints, face_contours, host_id: _, split, on_face, fills, hidden: _ } = a;
+            (name, auto, entities, constraints, face_contours) == (&b.name, &b.auto, &b.entities, &b.constraints, &b.face_contours)
+                && (split, on_face, fills) == (&b.split, &b.on_face, &b.fills)
         }
         (SceneNode::Instance(a), SceneNode::Instance(b)) => {
             let InstanceNode {

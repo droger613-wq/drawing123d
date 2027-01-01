@@ -98,7 +98,9 @@ pub fn run_checked<K: GeometryKernel>(session: &mut Session, kernel: &mut K, cmd
     for g in &geoms {
         kernel_api::verified_mesh(kernel, g).map_err(|e| ApiError::new(Code::Kernel, e))?;
     }
-    session.execute(cmd).map_err(|e| ApiError::new(Code::Op, e))
+    let msg = session.execute(cmd).map_err(|e| ApiError::new(Code::Op, e))?;
+    let lost = session.refresh_faces(kernel);
+    Ok(if lost.is_empty() { msg } else { format!("{msg}（草圖「{}」對不上實體的面，不再跟著更新）", lost.join("」、「")) })
 }
 
 /// 顏色格式 `#rrggbb`（與 `set_color` 相同）。

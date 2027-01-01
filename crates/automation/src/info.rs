@@ -135,6 +135,12 @@ pub fn node_json(n: &SceneNode) -> Value {
     if let SceneNode::Sketch(sk) = n {
         v["entities"] = Value::Array(sk.entities.iter().map(entity_json).collect());
         v["constraints"] = Value::Array(sk.constraints.iter().map(constraint_json).collect());
+        if sk.on_face.is_some() {
+            v["host"] = json!(sk.host_id);
+        }
+        if !sk.fills.is_empty() {
+            v["fills"] = json!(sk.fills);
+        }
         // 草圖局部寬／高（sketch_smart_scale 算倍率用）；空草圖為 null
         v["size"] = match geom::sketch::entities_bbox(&sk.entities) {
             Some(b) => json!([b[2] - b[0], b[3] - b[1]]),
@@ -577,6 +583,9 @@ mod tests {
                 },
             ],
             face_contours: None,
+            split: false,
+            on_face: None,
+            fills: Vec::new(),
             host_id: None,
             hidden: false,
         })];

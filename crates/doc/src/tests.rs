@@ -477,6 +477,9 @@ fn load_repairs_duplicate_ids() {
         entities: Vec::new(),
         constraints: Vec::new(),
         face_contours: None,
+        split: false,
+        on_face: None,
+        fills: Vec::new(),
         hidden: false,
     });
     let nodes = vec![group, solid("s_5"), solid("s_6"), solid("s_5"), sketch];
@@ -2396,6 +2399,9 @@ fn explode_free_objects_include_sketches_and_roundtrip() {
         entities: Vec::new(),
         constraints: Vec::new(),
         face_contours: None,
+        split: false,
+        on_face: None,
+        fills: Vec::new(),
         host_id: None,
         hidden: false,
     }));

@@ -307,7 +307,7 @@ impl<'a> InputCtx<'a> {
         crate::anim_ctrl::display_sketches(self.core.doc, self.core.anim, self.core.explode_percent)
             .into_iter()
             .map(|sk| {
-                let sig = geom::sketch_entities_sig(&sk.node.entities);
+                let sig = sk.node.region_sig();
                 let regs = self
                     .core
                     .sketch_regions

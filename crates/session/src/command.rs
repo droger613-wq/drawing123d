@@ -1,7 +1,7 @@
 //! 指令定義：Command 列舉與其參數型別（FeatureBoolMode、ShellDir、
 //! HoleSpecScope）。只定義資料，不執行；執行在 exec/ 各領域檔。
 use doc::annot::AnnotationKind;
-use doc::{HoleCountersink, HoleDepth, HoleTarget, SharedHoleTarget};
+use doc::{FaceLink, HoleCountersink, HoleDepth, HoleTarget, SharedHoleTarget};
 use geom::align::AlignHandle;
 use geom::face_prim::FacePrimKind;
 use geom::{Axis3D, BBox, BoolOp, CustomMaterial, EndPoint, Geom, MaterialSpec, PointRef, PrimKind, SketchConstraint, SketchEntity, StepAssembly, StepImport, StoredTexture, Transform, Vec2, Vec3};
@@ -591,6 +591,20 @@ pub enum Command {
     SetSketchEntities {
         id: String,
         entities: Vec<SketchEntity>,
+    },
+    /// 畫的線把面分成幾塊：放進面的輪廓當邊界，草圖從此跟著那一面。
+    DivideFace {
+        id: String,
+        /// 使用者畫的線。
+        entities: Vec<SketchEntity>,
+        outline: Vec<SketchEntity>,
+        face: FaceLink,
+    },
+    /// 替草圖裡 `points` 所在的各塊上色；`None` 回復預設。
+    SetRegionFill {
+        id: String,
+        points: Vec<Vec2>,
+        color: Option<String>,
     },
     /// 橡皮擦：一筆劃過的物體與草圖線一起刪掉，只記一個復原步驟。
     /// `sketch_entities` 是（草圖 id，圖元 id 清單）；線上的約束一併移除，擦到沒有線的草圖整張刪除。

@@ -7,6 +7,7 @@ pub mod anim;
 pub mod anim_export;
 pub mod annot;
 pub mod construction;
+pub mod face_link;
 pub mod pattern;
 
 mod edit;
@@ -29,6 +30,7 @@ mod thread;
 mod world_axes;
 
 pub use flatten::{EXPLODE_PERCENT_MAX, ExplodeOverride};
+pub use face_link::{FaceLink, HostFrames, RegionFill, StaleFace};
 pub use figure::{Figure, FigurePlan};
 pub use guide::StepLook;
 pub use holes::{HoleCountersink, HoleDepth, HoleFeature, HoleTarget,

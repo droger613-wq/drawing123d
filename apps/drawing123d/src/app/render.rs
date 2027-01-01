@@ -1,7 +1,7 @@
 //! 渲染實例組裝與拾取目標收集。
 
 use doc::t_to_mat;
-use geom::{MaterialSpec, geom_key, sketch_entities_sig};
+use geom::{MaterialSpec, geom_key};
 use glam::DMat4;
 use std::collections::HashMap;
 use viewport::subpick::{SketchPickTarget, SolidPickTarget};
@@ -407,7 +407,7 @@ impl App {
         crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent())
             .into_iter()
             .map(|sk| {
-                let sig = sketch_entities_sig(&sk.node.entities);
+                let sig = sk.node.region_sig();
                 let regs = self
                     .sketch_regions
                     .get(&sig)

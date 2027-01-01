@@ -5,7 +5,6 @@ use drawing123d_engine::direct::{WorkerDone, WorkerTask};
 use eframe::egui;
 use geom::{
     BBox, Geom, SketchEntity, Transform, WeldedMesh, encode_mesh_b64, geom_key, hash_text,
-    sketch_entities_sig,
 };
 use session::Command;
 use std::collections::HashSet;
@@ -24,11 +23,11 @@ impl App {
             .into_iter()
             .filter(|sk| !sk.node.entities.is_empty())
             .filter_map(|sk| {
-                let sig = sketch_entities_sig(&sk.node.entities);
+                let sig = sk.node.region_sig();
                 if !self.sketch_regions.contains_key(&sig)
                     && self.requested_regions.insert(sig.clone())
                 {
-                    Some((sig, sk.node.entities.clone()))
+                    Some((sig, sk.node.region_entities().into_owned()))
                 } else {
                     None
                 }
@@ -125,6 +124,7 @@ impl App {
                 }
                 WorkerDone::VerifiedGeoms { .. } => self.worker_done_verified(done),
                 WorkerDone::ProjectFace { .. } => self.worker_done_project(done),
+                WorkerDone::FaceOutline { tag, result } => self.face_outline_done(tag, result),
             }
         }
 

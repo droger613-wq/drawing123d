@@ -16,7 +16,9 @@ impl Session {
             Command::AddSketch { .. } |
             Command::AddSketches { .. } |
             Command::AddFacePrim { .. } |
-            Command::SetSketchEntities { .. }
+            Command::SetSketchEntities { .. } |
+            Command::DivideFace { .. } |
+            Command::SetRegionFill { .. }
         ) {
             return self.exec_sketch_create(cmd);
         }
@@ -79,6 +81,7 @@ impl Session {
             } => {
                 self.history.push(&self.doc.to_data());
                 let id = self.doc.add_sketch(t, host_id, name.as_deref(), entities);
+                self.doc.set_sketch_split(&id);
                 self.selection = vec![id];
                 self.dirty = true;
                 Ok("已建立 2D 草圖".into())
@@ -120,6 +123,7 @@ impl Session {
                     kind.display_name(),
                     entities,
                 );
+                self.doc.set_sketch_split(&id);
                 self.selection = vec![id];
                 self.dirty = true;
                 Ok(format!("已建立{}", kind.display_name()))
@@ -133,6 +137,8 @@ impl Session {
                 self.dirty = true;
                 Ok("已更新草圖內容".into())
             }
+            Command::DivideFace { id, entities, outline, face } => self.exec_divide_face(&id, entities, outline, face),
+            Command::SetRegionFill { id, points, color } => self.exec_region_fill(&id, points, color),
             _ => unreachable!("exec_sketch 只接受分派給它的指令"),
         }
     }

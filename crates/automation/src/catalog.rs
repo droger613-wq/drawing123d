@@ -790,6 +790,26 @@ pub const OPS: &[OpDoc] = &[
         example: r#"{"op":"set_sketch_entities","id":"$草圖","entities":[{"type":"circle","c":[0,0],"r":5}]}"#,
     },
     OpDoc {
+        name: "divide_face",
+        summary: "用線把實體的一個平面分成幾塊，產生一張貼在面上的草圖；實體不變。之後用 query 看各塊的 area 與 point，再用 extrude 推拉其中一塊，或 fill_region 上色。實體移動或改尺寸時草圖跟著更新。",
+        params: &[
+            p("id", "string", true, "實體"),
+            p("face", "u32 | selector", true, "平面：編號，或單數語意選擇器（同 face_extrude）"),
+            p("lines", "[[[f64;3]]]", true, "一條或多條折線的點（世界座標）；兩端要碰到面的邊緣，或和邊緣圍成封閉的形狀"),
+        ],
+        example: r#"{"op":"divide_face","id":"$底座","face":"top_face","lines":[[[5,-50,10],[5,50,10]]],"as":"分割"}"#,
+    },
+    OpDoc {
+        name: "fill_region",
+        summary: "替草圖的一塊封閉區域上色；沒給 color 就回復預設。",
+        params: &[
+            p("id", "string", true, "草圖"),
+            p("point", "[f64;2]", true, "區域裡的一點（草圖座標），用 query 取得"),
+            p("color", "string", false, "#rrggbb"),
+        ],
+        example: r##"{"op":"fill_region","id":"$分割","point":[5,5],"color":"#c0603a"}"##,
+    },
+    OpDoc {
         name: "set_explode_objects",
         summary: "爆炸對象（0.24.1）：選兩個以上一般物件（實體、草圖、群組）也能爆炸。percent 0 為歸位。組裝的爆炸請用 set_explode。",
         params: &[

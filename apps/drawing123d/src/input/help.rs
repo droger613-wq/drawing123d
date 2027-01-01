@@ -8,7 +8,7 @@ use egui::{Align2, Context, Rect};
 use std::borrow::Cow;
 
 /// 內容提到按鍵或介面位置、兩種模式要分開寫的段落。
-const ARCH_BODIES: [(&str, &str); 9] = [
+const ARCH_BODIES: [(&str, &str); 10] = [
     ("help.toolbar.body", "help.toolbar.body_arch"),
     ("help.move.body", "help.move.body_arch"),
     ("help.scale.body", "help.scale.body_arch"),
@@ -18,6 +18,7 @@ const ARCH_BODIES: [(&str, &str); 9] = [
     ("help.view.body", "help.view.body_arch"),
     ("help.shortcuts.body", "help.shortcuts.body_arch"),
     ("help.measure.body", "help.measure.body_arch"),
+    ("help.sketch.body", "help.sketch.body_arch"),
 ];
 
 impl<'a> InputCtx<'a> {
