@@ -4,8 +4,9 @@
 //! 從相機看過去的第一個表面分開記（[`Seen`]），給降噪認邊緣用；隔著透明玻璃時記的是
 //! 玻璃後面的東西。玻璃和漆面上的倒影另外走一條射線，不和底下的顏色混在一起降噪。
 
+use crate::bvh::Bvh;
 use crate::denoise::{FROST, gloss};
-use crate::pathtrace::{Node, P3, Rng, add, cross, dot, env, hit_tri, intersect, mul, norm, ray_box, srgb, sub};
+use crate::pathtrace::{P3, Rng, add, cross, dot, env, mul, norm, srgb, sub};
 use crate::raster::{Scene, TriMat};
 use crate::smooth::{curve, outward, toward};
 use crate::sunlight::{POWER, PROBE, Sun, highlight};
@@ -103,7 +104,7 @@ struct Hit {
 
 pub(crate) struct Walker<'a> {
     pub scene: &'a Scene,
-    pub root: &'a Node,
+    pub tree: &'a Bvh,
     pub sun: Sun,
     pub rng: Rng,
 }
@@ -242,9 +243,7 @@ impl Walker<'_> {
     }
 
     fn hit(&self, o: P3, d: P3, skip: Option<usize>) -> Option<Hit> {
-        let mut best = None;
-        intersect(self.scene, self.root, o, d, skip, &mut best);
-        let (_, depth, i) = best?;
+        let (depth, i) = self.tree.nearest(o, d, skip)?;
         let (v, color, mat) = &self.scene.triangles[i];
         let out = norm(cross(sub(v[1], v[0]), sub(v[2], v[0])));
         let front = dot(out, d) <= 0.0;
@@ -345,23 +344,12 @@ impl Walker<'_> {
     /// 往 `to` 看太陽，剩下多少光。
     fn clear(&self, o: P3, to: P3) -> P3 {
         let mut light = [1.0; 3];
-        self.shadow(self.root, o, to, &mut light);
+        self.tree.through(o, to, |i| {
+            let (_, color, mat) = &self.scene.triangles[i];
+            light = scale(light, Surface::new(*color, mat).shade());
+            light != [0.0; 3]
+        });
         light
-    }
-
-    fn shadow(&self, node: &Node, o: P3, to: P3, light: &mut P3) {
-        if *light == [0.0; 3] || !ray_box(node, o, to, f64::INFINITY) {
-            return;
-        }
-        for &i in &node.tris {
-            let (v, color, mat) = &self.scene.triangles[i];
-            if hit_tri(v, o, to).is_some() {
-                *light = scale(*light, Surface::new(*color, mat).shade());
-            }
-        }
-        for child in [&node.left, &node.right].into_iter().flatten() {
-            self.shadow(child, o, to, light);
-        }
     }
 
     /// 方向隨粗糙度散開。

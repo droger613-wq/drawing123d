@@ -1,5 +1,5 @@
 use super::*;
-use crate::pathtrace::{build, render_pathtraced_threads};
+use crate::pathtrace::render_pathtraced_threads;
 
 const DOWN: P3 = [0.0, 0.0, -1.0];
 const WHITE: [u8; 3] = [230, 230, 230];
@@ -29,8 +29,8 @@ fn pane(mat: Option<TriMat>) -> Scene {
 }
 
 fn seen(scene: &Scene, light: P3, from: P3, to: P3) -> Seen {
-    let root = build(scene, (0..scene.triangles.len()).collect(), 0);
-    Walker { scene, root: &root, sun: Sun::new(light, 3, 0, 16), rng: Rng::new(7) }.look(from, to)
+    let tree = Bvh::new(scene);
+    Walker { scene, tree: &tree, sun: Sun::new(light, 3, 0, 16), rng: Rng::new(7) }.look(from, to)
 }
 
 #[test]
@@ -99,9 +99,9 @@ fn 亮光漆多一層倒影() {
 fn 玻璃貼著桌面放也看得到桌面() {
     let mut s = pane(None);
     cube(&mut s, [-10.0, -10.0, 0.0], [10.0, 10.0, 30.0], BLUE, glass(0.03));
-    let root = build(&s, (0..s.triangles.len()).collect(), 0);
+    let tree = Bvh::new(&s);
     let light = [0.0, 0.0, 1.0];
-    let mut eye = Walker { scene: &s, root: &root, sun: Sun::new(light, 3, 0, 16), rng: Rng::new(7) };
+    let mut eye = Walker { scene: &s, tree: &tree, sun: Sun::new(light, 3, 0, 16), rng: Rng::new(7) };
     let first = eye.look([0.3, 0.2, 60.0], DOWN);
     for i in 0..200 {
         let x = f64::from(i) * 0.09 - 9.0;
@@ -129,10 +129,10 @@ fn 影子離得越遠邊緣越柔和() {
         let mut s = Scene { triangles: vec![], lines: vec![], render: true };
         cube(&mut s, [-300.0, -300.0, -5.0], [300.0, 300.0, 0.0], WHITE, TriMat::default());
         cube(&mut s, [-100.0, -100.0, gap], [0.0, 100.0, gap + 5.0], WHITE, TriMat::default());
-        let root = build(&s, (0..s.triangles.len()).collect(), 0);
+        let tree = Bvh::new(&s);
         let mut eye = Walker {
             scene: &s,
-            root: &root,
+            tree: &tree,
             sun: Sun::new([0.0, 0.0, 1.0], 3, 0, 1),
             rng: Rng::new(7),
         };

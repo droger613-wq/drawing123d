@@ -4,17 +4,31 @@
 //!
 //! 座標先平移到場景中心再轉 f32，避免大座標在 f32 精度不足。
 
-use crate::pathtrace::{Cam, Node, P3, build, camera, dot, srgb, sub, to_srgb};
+use crate::bvh::Bvh;
+use crate::pathtrace::{Cam, P3, camera, dot, srgb, sub, to_srgb};
 use crate::raster::Scene;
 
 /// 攤平的 BVH 節點。`count > 0` 是葉節點，三角形為 `[a, a+count)`；
-/// 否則是內部節點，左子節點緊接在後（索引+1），右子節點索引是 `a`。
+/// 否則是內部節點，左子節點緊接在後（索引+1），右子節點見 [`FlatNode::right`]；
+/// `a` 最高兩個位元是切的方向，左子節點在小的那一側。
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FlatNode {
     pub lo: [f32; 3],
     pub a: u32,
     pub hi: [f32; 3],
     pub count: u32,
+}
+
+impl FlatNode {
+    const AXIS: u32 = 30;
+
+    pub fn right(&self) -> u32 {
+        self.a & ((1 << Self::AXIS) - 1)
+    }
+
+    pub fn axis(&self) -> usize {
+        (self.a >> Self::AXIS) as usize
+    }
 }
 
 /// GPU 算繪需要的一切（純資料，可直接上傳）。
@@ -79,7 +93,7 @@ pub fn prepare(
     let ext = sub(hi, lo);
     let diag = dot(ext, ext).sqrt().max(1e-6);
 
-    let root = build(scene, (0..scene.triangles.len()).collect(), 0);
+    let tree = Bvh::new(scene);
     let mut prep = TracePrep {
         width,
         height,
@@ -91,11 +105,11 @@ pub fn prepare(
         origin_dist: (dmax - dot(c, dir) + diag * 0.01 + 1.0) as f32,
         light: f32x3(light),
         eps: (diag * 2e-6).max(1e-4) as f32,
-        nodes: Vec::new(),
+        nodes: Vec::with_capacity(tree.nodes.len()),
         tris: Vec::with_capacity(scene.triangles.len() * 3),
         mats: Vec::with_capacity(scene.triangles.len() * 3),
     };
-    flatten(scene, &root, c, &mut prep);
+    flatten(scene, &tree, c, &mut prep);
     Some(prep)
 }
 
@@ -107,42 +121,26 @@ fn rel(p: P3, c: P3) -> [f32; 3] {
     f32x3(sub(p, c))
 }
 
-/// 前序走訪：內部節點後面先接左子樹，右子樹索引回填到 `a`。
-fn flatten(scene: &Scene, n: &Node, c: P3, out: &mut TracePrep) {
-    let at = out.nodes.len();
-    out.nodes.push(FlatNode { lo: rel(n.lo, c), hi: rel(n.hi, c), a: 0, count: 0 });
-    match (&n.left, &n.right) {
-        (Some(l), Some(r)) => {
-            flatten(scene, l, c, out);
-            out.nodes[at].a = out.nodes.len() as u32;
-            flatten(scene, r, c, out);
+/// 節點照原樣搬過去，三角形和材質照葉節點的順序排。
+fn flatten(scene: &Scene, tree: &Bvh, c: P3, out: &mut TracePrep) {
+    out.nodes.extend(tree.nodes.iter().map(|n| FlatNode {
+        lo: rel(n.lo, c),
+        hi: rel(n.hi, c),
+        a: if n.count > 0 { n.a } else { n.a | u32::from(n.axis) << FlatNode::AXIS },
+        count: n.count,
+    }));
+    for i in tree.order() {
+        let (v, color, mat) = &scene.triangles[i];
+        for (k, p) in v.iter().enumerate() {
+            let q = rel(*p, c);
+            out.tris.push([q[0], q[1], q[2], mat.normals.map_or(0.0, |n| pack(n[k]))]);
         }
-        _ => {
-            out.nodes[at].a = out.tri_count() as u32;
-            out.nodes[at].count = n.tris.len() as u32;
-            for &i in &n.tris {
-                let (v, color, mat) = &scene.triangles[i];
-                for (k, p) in v.iter().enumerate() {
-                    let q = rel(*p, c);
-                    out.tris.push([q[0], q[1], q[2], mat.normals.map_or(0.0, |n| pack(n[k]))]);
-                }
-                let base = color.map(srgb);
-                out.mats.push([
-                    base[0] as f32,
-                    base[1] as f32,
-                    base[2] as f32,
-                    mat.metalness.clamp(0.0, 1.0),
-                ]);
-                out.mats.push([
-                    mat.emissive[0],
-                    mat.emissive[1],
-                    mat.emissive[2],
-                    mat.roughness.clamp(0.03, 1.0),
-                ]);
-                let unit = |v: f32| v.clamp(0.0, 1.0);
-                out.mats.push([unit(mat.opacity), unit(mat.clearcoat), unit(mat.coat_roughness), 0.0]);
-            }
-        }
+        let [r, g, b] = color.map(|v| srgb(v) as f32);
+        let [er, eg, eb] = mat.emissive;
+        let unit = |v: f32| v.clamp(0.0, 1.0);
+        out.mats.push([r, g, b, unit(mat.metalness)]);
+        out.mats.push([er, eg, eb, mat.roughness.clamp(0.03, 1.0)]);
+        out.mats.push([unit(mat.opacity), unit(mat.clearcoat), unit(mat.coat_roughness), 0.0]);
     }
 }
 
