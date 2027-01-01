@@ -2,7 +2,7 @@
 
 [中文](README.md)
 
-Each file shows one of the Interact features, from simple to advanced. They are small, so feel free to turn them into your own. Text inside the files is in Chinese; examples 10 and 11 also have English steps.
+Each file shows one feature: 01–11 are Interact, 12–18 are architecture, 19 is realistic rendering. They are small, so feel free to turn them into your own. Text inside the files is in Chinese; examples 10 and 11 also have English steps.
 
 ## How to use them
 
@@ -14,6 +14,7 @@ Each file shows one of the Interact features, from simple to advanced. They are 
 To play on a phone or share one, export it as HTML. You get a single file that opens in a browser.
 
 > 09–11 need the web version or desktop 0.60.0 or later. Version 0.51.2 and earlier cannot open them.
+> 12–18 use unreleased features: open them in the web version. Desktop 0.62.0 cannot open them.
 
 ## 1. Program and cameras
 
@@ -69,6 +70,85 @@ To play on a phone or share one, export it as HTML. You get a single file that o
 - The figure was imported from a GLB file together with its skeleton and motions.
 - Two spots mark where to stand. Each step says where to walk, what to hold, which hand reaches for what, and which motion to play; walking and reaching are worked out for you.
 - In step 3 the drawer waits until the hand touches it.
+
+## 5. Architecture
+
+For 12–18, switch the interface mode to **Architectural CAD** first. Files 14–18 build up the same 6 × 4 m house.
+
+| File | What you learn |
+|---|---|
+| [12 Draw on a face, paint one face](12-面上畫線與單面上色.d123) | Split a face with lines, push/pull one part, paint a single face |
+| [13 Tags, locking, groups](13-標記鎖定與群組.d123) | Sort objects, hide a whole tag, lock, edit inside a group |
+| [14 Walls, slab, doors, windows](14-牆樓板與門窗.d123) | Walls join at corners; openings are cut automatically |
+| [15 Stairs and roof](15-樓梯與屋頂.d123) | Roof from a wall, stairs, editing their settings |
+| [16 Storeys](16-樓層.d123) | Draw storey by storey, copy a whole floor, show only one |
+| [17 Components and schedule](17-元件庫與數量表.d123) | Drop in doors and furniture; counts and CSV export |
+| [18 Saved sections](18-存檔剖面.d123) | Keep several sections and jump between them |
+
+| 12 | 13 | 14 |
+|---|---|---|
+| ![Face split and pushed down](images/12.jpg) | ![Table and cabinet](images/13.jpg) | ![Room with openings](images/14.jpg) |
+
+| 15 | 16 | 17 |
+|---|---|---|
+| ![Roof and stairs](images/15.jpg) | ![Two storeys](images/16.jpg) | ![Furniture seen from above](images/17.jpg) |
+
+### 12 Draw on a face, paint one face
+
+1. The file opens with one half of the platform already pushed down and the front face painted.
+2. With **Polyline**, draw a line across the higher part, edge to edge. The face becomes two.
+3. Use **Push/Pull** to drag one of them up or down.
+4. Choose **Paint**, pick a colour, set **Paint** to **One face**, then click a face.
+
+### 13 Tags, locking, groups
+
+1. Open the **Object tree**. Under **Tags**, hide the furniture tag (家具): the table and cabinet disappear. Show it again.
+2. The floor is locked, so it cannot be dragged. Click its lock in the tree to unlock it.
+3. Double-click the table to **Edit Group**, drag a leg, then leave the group.
+4. To add a tag, select objects, type a name under **Tags** and press **Add**.
+
+### 14 Walls, slab, doors, windows
+
+1. Choose **Wall** and click a few points. Corners join by themselves.
+2. Choose **Door** or **Window** and click a wall. The opening is cut for you.
+3. Select a window and change its width: the opening follows.
+4. Move a wall that has openings: they move with it.
+
+### 15 Stairs and roof
+
+1. Click the roof and change its form (gable, hip, shed) and slope in the properties panel.
+2. Delete it, choose **Roof** and click a wall to make a new one.
+3. Click the stairs and change the shape and height. The step count follows.
+
+### 16 Storeys
+
+1. Open the **Object tree**. **Storeys** lists 1F and 2F.
+2. Press **Only** on 1F to hide 2F, then **Show all**.
+3. Change the **Height** of 2F and the walls follow.
+4. Press **Copy up** on 2F to add another floor.
+
+### 17 Components and schedule
+
+1. Open **Components** and drag furniture into the room, or click an item and then the floor.
+2. Drag a door or window onto a wall: it cuts the opening.
+3. Open the **Schedule** tab next to the object tree. Click a row to select those objects.
+4. Press **Export CSV** and open the file in a spreadsheet.
+
+### 18 Saved sections
+
+1. Open **Section view**. **Saved sections** lists three.
+2. Press ▶ on each one. The horizontal one at 1200 shows the door and window openings.
+3. Move the slider and press **Save current section** to keep one more.
+
+## 6. Realistic rendering
+
+[19 Glass and lacquer](19-玻璃與亮光漆.d123): three balls in clear glass, gloss lacquer and ordinary paint.
+
+![Glass, lacquer and painted balls](images/19.jpg)
+
+1. **View** → **Render Preview** shows the live look.
+2. **Screenshot…**, then **Single-image realistic render (PNG)**, saves a path-traced picture.
+3. Give a ball frosted glass or clearcoat and render again to compare.
 
 ## Credits
 
