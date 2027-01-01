@@ -35,39 +35,8 @@ fn axis(name: &str) -> Result<usize, ApiError> {
     }
 }
 
-fn edit(doc: &Doc, op: &Op) -> Result<Vec<Edit>, ApiError> {
-    match op {
-        Op::AddSection { name, axis: ax, offset } => {
-            let ax = match ax {
-                Some(a) => axis(a)?,
-                None => 2,
-            };
-            Ok(vec![Edit::Add { name: name.clone(), axis: ax, offset: offset.as_ref().copied().unwrap_or(0.0) }])
-        }
-        Op::EditSection { section, name, axis: ax, offset, delete } => {
-            let id = find(doc, section)?;
-            if *delete == (name.is_some() || ax.is_some() || offset.is_some()) {
-                let what = "name、axis、offset 至少給一個；delete 要單獨用";
-                return Err(ApiError::new(Code::Schema, what));
-            }
-            if *delete {
-                return Ok(vec![Edit::Delete { id }]);
-            }
-            let mut todo = Vec::new();
-            if let Some(name) = name {
-                todo.push(Edit::Rename { id: id.clone(), name: name.clone() });
-            }
-            if ax.is_some() || offset.is_some() {
-                let ax = match ax {
-                    Some(a) => Some(axis(a)?),
-                    None => None,
-                };
-                todo.push(Edit::Update { id, axis: ax, offset: offset.as_ref().copied() });
-            }
-            Ok(todo)
-        }
-        _ => unreachable!("分派已確認"),
-    }
+fn edit(_doc: &Doc, _op: &Op) -> Result<Vec<Edit>, ApiError> {
+    Ok(Vec::new())
 }
 
 pub(super) fn apply(session: &mut Session, _kernel: &mut Kernel, op: &Op) -> Result<String, ApiError> {
