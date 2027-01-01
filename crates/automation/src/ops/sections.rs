@@ -56,8 +56,8 @@ fn edit(doc: &Doc, op: &Op) -> Result<Vec<Edit>, ApiError> {
                 todo.push(Edit::Rename { id: id.clone(), name: name.clone() });
             }
             if ax.is_some() || offset.is_some() {
-                let axis = ax.as_deref().map(axis).transpose()?;
-                todo.push(Edit::Update { id, axis, offset: *offset });
+                let ax = ax.as_deref().map(axis).transpose()?;
+                todo.push(Edit::Update { id, axis: ax, offset: *offset });
             }
             Ok(todo)
         }
@@ -67,8 +67,8 @@ fn edit(doc: &Doc, op: &Op) -> Result<Vec<Edit>, ApiError> {
 
 pub(super) fn apply(session: &mut Session, kernel: &mut Kernel, op: &Op) -> Result<String, ApiError> {
     let mut msg = String::new();
-    for edit in edit(&session.doc, op)? {
-        msg = run_checked(session, kernel, Command::Section(edit))?;
+    for e in edit(&session.doc, op)? {
+        msg = run_checked(session, kernel, Command::Section(e))?;
     }
     Ok(msg)
 }

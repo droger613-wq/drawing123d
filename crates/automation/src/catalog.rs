@@ -33,7 +33,7 @@ impl ParamDoc {
         self
     }
 
-    const fn values(mut self, enum_values: &'static [&'static str]) -> Self {
+    pub(crate) const fn values(mut self, enum_values: &'static [&'static str]) -> Self {
         self.enum_values = enum_values;
         self
     }
