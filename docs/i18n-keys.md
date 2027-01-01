@@ -39,4 +39,5 @@
 - 畫圖手感：推斷線 `panel.sketch.infer.*`、方向鎖定 `panel.sketch.lock.*`、鎖不到的訊息 `err.sketch.lock_*`；輔助線與量角器是 `tool.construct`、`tool.construct_angle`，面板文字在 `panel.measure.construct_*`／`hint_construct_*`；移動時複製是 `panel.copy.*`、`err.copy_series.*`。
 - 面上畫線分割：說明 `help.sketch.body_arch`、對不上面 `err.sketch.face_lost`、區塊上色 `err.paint.region_color_only`；核心工作階段的訊息是 `msg.core_session.{face_divided,region_filled}`、`err.core_session.not_on_face`。
 - 單面上色：材質面板 `panel.paint.{target,whole,one_face,drag,move,turn,angle,scale,reset}`、不能單面上色 `err.paint.face_solid_only`；核心訊息 `msg.core_session.face_painted`、`err.core_session.face_paint_solid`。
-- 拉伸成面與繞轉角掃掠：`tool.nurbs_pull.*`、`panel.nurbs.{hint_pull,dist}`、`err.nurbs.{need_one_line,bad_dist}`、`err.nurbs_core.{path_branch,profile_branch,path_kind,path_touch,path_tangent,path_sharp,path_tight,profile_parallel,profile_square}`。
+- 擠出草圖的線：`panel.kind.line_extrude`、`panel.feature.connected`、`msg.sketch.lines_selected`；核心訊息 `msg.core_session.lines_extruded`、`err.core_session.extrude_lines_missing`。
+- 繞轉角掃掠：`err.nurbs_core.{path_branch,profile_branch,path_kind,path_touch,path_tangent,path_sharp,path_tight,profile_parallel,profile_square}`。

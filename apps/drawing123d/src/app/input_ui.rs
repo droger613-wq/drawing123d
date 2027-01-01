@@ -55,7 +55,7 @@ impl App {
         });
         let feature = self.feature_session.as_ref().map(|fs| {
             let (tag, revolve, pick) = match &fs.kind {
-                FeatureKind::ExtrudeSketch { .. } => (FeatureTag::Extrude, None, None),
+                FeatureKind::ExtrudeSketch { .. } | FeatureKind::ExtrudeLines { .. } => (FeatureTag::Extrude, None, None),
                 FeatureKind::RevolveSketch {
                     sketch_id,
                     sketch_world,

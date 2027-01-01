@@ -11,6 +11,9 @@ impl Session {
     // 特徵按 arm 分組；擠出的幾何建構（含 embed 調整）與提交分開，
     // history.push 留在提交段，建構失敗不進 Undo 歷程。
     pub(crate) fn exec_feature(&mut self, cmd: Command) -> Result<String, String> {
+        if let Command::ExtrudeLines { sketch_id, lines, connected, dist } = &cmd {
+            return self.exec_extrude_lines(sketch_id, lines, *connected, *dist);
+        }
         if matches!(
             cmd,
             Command::ExtrudeSketch { .. }

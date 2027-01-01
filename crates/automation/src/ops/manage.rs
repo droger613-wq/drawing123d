@@ -303,8 +303,12 @@ fn apply_create_feature(session: &mut Session, kernel: &mut Kernel, paths: &Path
         Op::AddSketch { entities, pos, rot_deg, host, name } => {
             create::add_sketch(session, kernel, entities, *pos, *rot_deg, host.as_deref(), name.as_deref())
         }
-        Op::Extrude { sketch, dist, draft_deg, mode, point } => {
-            feature::extrude(session, kernel, sketch, *dist, *draft_deg, *mode, *point)
+        Op::Extrude { sketch, dist, draft_deg, mode, point, lines, connected } => {
+            let plain = *draft_deg == 0.0 && point.is_none() && matches!(mode, super::Mode::Auto | super::Mode::New);
+            match feature::lines_to_extrude(session, kernel, sketch, lines.as_deref(), plain)? {
+                Some(lines) => feature::extrude_lines(session, kernel, sketch, lines, *connected, *dist),
+                None => feature::extrude(session, kernel, sketch, *dist, *draft_deg, *mode, *point),
+            }
         }
         Op::Revolve { sketch, axis, angle_deg, mode, point } => {
             feature::revolve(session, kernel, sketch, *axis, *angle_deg, *mode, *point)
@@ -520,8 +524,8 @@ fn apply_shared_extra(session: &mut Session, kernel: &mut Kernel, _paths: &Paths
         Op::UpdateSharedHole { shared_id, entities } => {
             shared_holes::update_shared_hole(session, kernel, shared_id, entities)
         }
-        Op::Nurbs { kind, sketch_ids, angle_deg, axis, capped, dist } => {
-            let spec = freeform::NurbsSpec { kind: *kind, sketch_ids, angle_deg: *angle_deg, axis: *axis, capped: *capped, dist: *dist };
+        Op::Nurbs { kind, sketch_ids, angle_deg, axis, capped } => {
+            let spec = freeform::NurbsSpec { kind: *kind, sketch_ids, angle_deg: *angle_deg, axis: *axis, capped: *capped };
             freeform::add_nurbs(session, kernel, &spec)
         }
         Op::SetNurbsPoints { id, points } => freeform::set_nurbs_points(session, kernel, id, points),

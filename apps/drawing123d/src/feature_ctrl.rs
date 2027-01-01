@@ -96,6 +96,13 @@ pub enum FeatureKind {
         anchor_world: GVec3,
         normal_world: GVec3,
     },
+    /// 把草圖的線拉成面；`lines` 是空的代表全部。
+    ExtrudeLines {
+        sketch_id: String,
+        lines: Vec<String>,
+        anchor_world: GVec3,
+        normal_world: GVec3,
+    },
     RevolveSketch {
         sketch_id: String,
         point: Vec2,
@@ -169,6 +176,8 @@ pub struct FeatureSession {
     pub kind: FeatureKind,
     pub dist: f64,
     pub draft: f64,
+    /// 擠出線段時連同相接的線。
+    pub connected: bool,
     pub angle_deg: f64,
     pub axis_mode: RevolveAxisMode,
     /// 旋轉成形選軸時滑鼠下可當軸的直線（世界座標兩端點）。
@@ -218,6 +227,7 @@ impl FeatureSession {
             kind,
             dist: 20.0,
             draft: 0.0,
+            connected: false,
             angle_deg: 360.0,
             axis_mode: RevolveAxisMode::SketchY,
             axis_hover: None,
@@ -287,6 +297,7 @@ impl FeatureSession {
     pub fn title<'a>(&self, i18n: &'a I18n) -> &'a str {
         match &self.kind {
             FeatureKind::ExtrudeSketch { .. } => i18n.t("panel.kind.sketch_extrude"),
+            FeatureKind::ExtrudeLines { .. } => i18n.t("panel.kind.line_extrude"),
             FeatureKind::RevolveSketch { .. } => i18n.t("panel.feature.title_revolve"),
             FeatureKind::FaceExtrude { .. } => i18n.t("panel.kind.pushpull"),
             FeatureKind::Fillet { .. } => i18n.t("panel.kind.fillet"),
@@ -300,7 +311,10 @@ impl FeatureSession {
     /// 直接打數字：寫入主要數值欄（距離／角度／半徑／壁厚／ΔX）並讓它取得焦點。
     pub fn type_into_main(&mut self, text: &str) {
         let buf = match &self.kind {
-            FeatureKind::ExtrudeSketch { .. } | FeatureKind::FaceExtrude { .. } | FeatureKind::TextExtrude { .. } => &mut self.dist_buf,
+            FeatureKind::ExtrudeSketch { .. }
+            | FeatureKind::ExtrudeLines { .. }
+            | FeatureKind::FaceExtrude { .. }
+            | FeatureKind::TextExtrude { .. } => &mut self.dist_buf,
             FeatureKind::RevolveSketch { .. } => &mut self.angle_buf,
             FeatureKind::Fillet { .. } | FeatureKind::Chamfer { .. } => &mut self.radius_buf,
             FeatureKind::Shell { .. } => &mut self.thick_buf,
@@ -349,6 +363,12 @@ impl FeatureSession {
                 draft: self.draft,
                 mode: self.bool_mode,
                 through: self.through.clone(),
+            }),
+            FeatureKind::ExtrudeLines { sketch_id, lines, .. } => Ok(Command::ExtrudeLines {
+                sketch_id: sketch_id.clone(),
+                lines: lines.clone(),
+                connected: self.connected,
+                dist: self.dist,
             }),
             FeatureKind::RevolveSketch { sketch_id, point, custom_axis, .. } => {
                 let axis = match self.axis_mode {
@@ -428,6 +448,9 @@ impl FeatureSession {
             FeatureKind::ExtrudeSketch { sketch_id, point, .. } => {
                 format!("ex:{sketch_id}:{:.3}:{:.3}:{:.3}:{:.2}:{:?}", point[0], point[1], self.dist, self.draft, self.bool_mode)
             }
+            FeatureKind::ExtrudeLines { sketch_id, lines, .. } => {
+                format!("exl:{sketch_id}:{lines:?}:{}:{:.3}", self.connected, self.dist)
+            }
             FeatureKind::RevolveSketch { sketch_id, point, custom_axis, .. } => {
                 format!("rev:{sketch_id}:{:.3}:{:.3}:{:?}:{custom_axis:?}:{:.2}:{:?}", point[0], point[1], self.axis_mode, self.angle_deg, self.bool_mode)
             }
@@ -492,7 +515,10 @@ impl FeatureSession {
     pub fn preview_request_geoms(&self, session: &Session, i18n: &I18n) -> Result<Vec<(geom::Geom, DMat4)>, String> {
         let cmd = self.build_command(i18n)?;
         let mut solids = session.preview_solids_for(&cmd)?;
-        solids.truncate(1 + self.through.len());
+        // 擠出線段時，沒相接的線各自是一個曲面
+        if !matches!(self.kind, FeatureKind::ExtrudeLines { .. }) {
+            solids.truncate(1 + self.through.len());
+        }
         if solids.is_empty() { Err(i18n.t("err.feature.preview_failed").into()) } else { Ok(solids) }
     }
 
@@ -518,6 +544,7 @@ impl FeatureSession {
         }
         let (origin, dir, offset_along_dir, color) = match &self.kind {
             FeatureKind::ExtrudeSketch { anchor_world, normal_world, .. }
+            | FeatureKind::ExtrudeLines { anchor_world, normal_world, .. }
             | FeatureKind::FaceExtrude { anchor_world, normal_world, .. }
             | FeatureKind::TextExtrude { anchor_world, normal_world, .. } => {
                 let d = normal_world.normalize_or(GVec3::Z);
@@ -566,6 +593,7 @@ impl FeatureSession {
         };
         let (base_p, text) = match &self.kind {
             FeatureKind::ExtrudeSketch { anchor_world, .. }
+            | FeatureKind::ExtrudeLines { anchor_world, .. }
             | FeatureKind::FaceExtrude { anchor_world, .. }
             | FeatureKind::TextExtrude { anchor_world, .. } => (*anchor_world, i18n.t_args("panel.feature.depth_hint", &[("v", &self.unit.format_mm(self.dist)), ("unit", self.unit.code())])),
             FeatureKind::Shell { anchor_world, .. } => (*anchor_world, i18n.t_args("panel.feature.thick_hint", &[("v", &self.unit.format_mm(self.thickness)), ("unit", self.unit.code())])),
@@ -585,6 +613,7 @@ impl FeatureSession {
     fn current_drag_scalar(&self, axis: Option<usize>) -> f64 {
         match &self.kind {
             FeatureKind::ExtrudeSketch { .. }
+            | FeatureKind::ExtrudeLines { .. }
             | FeatureKind::FaceExtrude { .. }
             | FeatureKind::TextExtrude { .. } => self.dist,
             FeatureKind::Shell { .. } => self.thickness,
@@ -607,6 +636,7 @@ impl FeatureSession {
     fn drag_axis_world(&self, axis: Option<usize>) -> Option<(GVec3, GVec3)> {
         match &self.kind {
             FeatureKind::ExtrudeSketch { anchor_world, normal_world, .. }
+            | FeatureKind::ExtrudeLines { anchor_world, normal_world, .. }
             | FeatureKind::FaceExtrude { anchor_world, normal_world, .. }
             | FeatureKind::TextExtrude { anchor_world, normal_world, .. }
             | FeatureKind::Shell { anchor_world, normal_world, .. } => {
@@ -647,6 +677,7 @@ impl FeatureSession {
         let v = if snap_step > 0.0 { (raw / snap_step).round() * snap_step } else { (raw * 10.0).round() / 10.0 };
         match &self.kind {
             FeatureKind::ExtrudeSketch { .. }
+            | FeatureKind::ExtrudeLines { .. }
             | FeatureKind::FaceExtrude { .. }
             | FeatureKind::TextExtrude { .. } => {
                 let next = if v.abs() < 0.5 { if v >= 0.0 { 1.0 } else { -1.0 } } else { v };
@@ -720,6 +751,17 @@ impl FeatureSession {
                             act = FeaturePanelAction::Changed;
                         }
                         self.bool_mode_ui(ui, &mut act, i18n);
+                    }
+                    FeatureKind::ExtrudeLines { lines, .. } => {
+                        let (d_opt, r) = num_field_length(ui, i18n.t("panel.feature.dist"), &mut self.dist_buf, 74.0, self.unit);
+                        main_field(ui, &r, &self.dist_buf, &mut self.focus_main, &mut entered);
+                        if let Some(v) = d_opt && v.abs() > 1e-5 {
+                            self.dist = v;
+                            act = FeaturePanelAction::Changed;
+                        }
+                        if !lines.is_empty() && ui.checkbox(&mut self.connected, i18n.t("panel.feature.connected")).changed() {
+                            act = FeaturePanelAction::Changed;
+                        }
                     }
                     FeatureKind::RevolveSketch { custom_axis, .. } => {
                         let (a_opt, r) = num_field_unit(ui, i18n.t("panel.feature.angle"), &mut self.angle_buf, 74.0, "°");

@@ -7,6 +7,7 @@ use super::context::{
     FeatureClickStep, FeatureTag, InputCtx, InputExit, SketchPlaneStep, TextPlaceStep,
 };
 use super::state::Armed;
+use crate::app::extrude_lines::open_sketch;
 use crate::feature_ctrl::{FeatureSession, face_text_span};
 use crate::sketch_ctrl::SketchTool;
 use crate::{PickFilter, SubSelection, UiProfile};
@@ -36,10 +37,14 @@ impl InputCtx<'_> {
                     if sk.face_contours.is_some() && a == Armed::Extrude
                         || self.core.sketch_regions.get(&sk.region_sig()).is_some_and(|r| !r.is_empty()))
             });
+        let lines = matches!(self.core.sub_sel, Some(SubSelection::SketchLines { .. }))
+            || self.selection().first().is_some_and(|id| {
+                matches!(self.doc().find(id), Some(SceneNode::Sketch(sk)) if open_sketch(sk, self.core.sketch_regions))
+            });
         match a {
-            Armed::Extrude => planar || region,
+            Armed::Extrude => planar || region || lines,
             // 建築CAD模式的推拉不分草圖區域或實體平面，畫完矩形就能直接拉
-            Armed::PushPull => planar || (region && self.core.profile == UiProfile::Architectural),
+            Armed::PushPull => planar || ((region || lines) && self.core.profile == UiProfile::Architectural),
             Armed::Revolve => region,
             Armed::Fillet | Armed::Chamfer => {
                 matches!(self.core.sub_sel, Some(SubSelection::Edges { edges, .. }) if !edges.is_empty())

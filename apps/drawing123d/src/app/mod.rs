@@ -33,6 +33,7 @@ mod cut_through;
 mod deviation_ui;
 mod dock_ui;
 pub(crate) mod display;
+pub(crate) mod extrude_lines;
 mod face_paint;
 mod face_sketch;
 mod feature;

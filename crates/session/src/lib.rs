@@ -533,6 +533,7 @@ fn is_feature_command(cmd: &Command) -> bool {
     matches!(
         cmd,
         Command::ExtrudeSketch { .. } |
+        Command::ExtrudeLines { .. } |
         Command::RevolveSketch { .. } |
         Command::TextExtrude { .. } |
         Command::FaceExtrude { .. } |

@@ -55,6 +55,38 @@ fn resolve_point<K: GeometryKernel>(
     }
 }
 
+/// 要拉成面的線：指定的線，或沒有封閉區域時的整張草圖（空清單）；`None` 是照常擠出區域。
+/// `plain`：沒有給只適用於區域的參數。
+pub fn lines_to_extrude<'a, K: GeometryKernel>(
+    session: &Session,
+    kernel: &mut K,
+    sketch: &str,
+    lines: Option<&'a [String]>,
+    plain: bool,
+) -> Result<Option<&'a [String]>, ApiError> {
+    if lines.is_some() {
+        let only_regions = || ApiError::new(Code::Schema, "擠出線段不能和 point、draft_deg、布林模式一起用");
+        return if plain { Ok(lines) } else { Err(only_regions()) };
+    }
+    let sk = sketch_node(session, sketch)?;
+    if !plain || sk.face_contours.is_some() || sk.entities.is_empty() {
+        return Ok(None);
+    }
+    let regions = kernel.sketch_regions(&sk.region_entities()).map_err(|e| ApiError::new(Code::Kernel, e))?;
+    Ok(regions.is_empty().then_some(&[][..]))
+}
+
+pub fn extrude_lines<K: GeometryKernel>(
+    session: &mut Session,
+    kernel: &mut K,
+    sketch: &str,
+    lines: &[String],
+    connected: bool,
+    dist: f64,
+) -> Result<String, ApiError> {
+    run_checked(session, kernel, Command::ExtrudeLines { sketch_id: sketch.to_owned(), lines: lines.to_vec(), connected, dist })
+}
+
 pub fn extrude<K: GeometryKernel>(
     session: &mut Session,
     kernel: &mut K,
@@ -237,15 +269,20 @@ mod tests {
     }
 
     #[test]
-    fn 沒有封閉區域的草圖拉伸回傳_op() {
+    fn 沒有封閉區域的草圖拉伸成面_要布林時回傳_op() {
         let dir = test_dir("feat-open");
         new_project(&dir);
-        let ops = vec![
-            json!({"op": "add_sketch", "entities": [{"type": "line", "a": [0, 0], "b": [10, 0]}], "as": "s"}),
-            json!({"op": "extrude", "sketch": "$s", "dist": 5}),
-        ];
-        let err = run_on(&dir, "p.d123", ops, "out.d123").unwrap_err();
-        assert_eq!(err.code, Code::Op);
+        let run = |extra: serde_json::Value| {
+            let mut ext = json!({"op": "extrude", "sketch": "$s", "dist": 5});
+            ext.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let line = json!({"op": "add_sketch", "entities": [{"type": "line", "a": [0, 0], "b": [10, 0]}], "as": "s"});
+            run_on(&dir, "p.d123", vec![line, ext], "out.d123")
+        };
+        assert_eq!(run(json!({"mode": "cut"})).unwrap_err().code, Code::Op);
+        assert_eq!(run(json!({"lines": ["gone"]})).unwrap_err().code, Code::Op);
+        assert_eq!(run(json!({"lines": ["gone"], "draft_deg": 5})).unwrap_err().code, Code::Schema);
+        let v = run(json!({})).unwrap();
+        assert_eq!(v["results"][1]["created"].as_array().unwrap().len(), 1);
     }
 
     #[test]

@@ -267,10 +267,10 @@ impl InspectorState {
                 if ui.button(i18n.t("tool.ctx_edit_sketch.label")).clicked() {
                     *quick = SketchQuickAction::EditSketch;
                 }
+                if !sk.entities.is_empty() && ui.button(i18n.t("panel.inspector.extrude")).clicked() {
+                    *quick = SketchQuickAction::ExtrudeSketch;
+                }
                 if regs > 0 {
-                    if ui.button(i18n.t("panel.inspector.extrude")).clicked() {
-                        *quick = SketchQuickAction::ExtrudeSketch;
-                    }
                     if ui.button(i18n.t("tool.ctx_revolve.label")).clicked() {
                         *quick = SketchQuickAction::RevolveSketch;
                     }

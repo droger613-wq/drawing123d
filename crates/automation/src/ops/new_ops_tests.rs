@@ -91,13 +91,11 @@ fn 掃掠會繞過轉角_開放的線能拉成面() {
             // 直立、和路徑起點垂直的斷面
             json!({"op": "add_sketch", "entities": [{"type": "circle", "c": [0, 0], "r": 4}], "rot_deg": [0, 90, 0], "as": "斷面"}),
             json!({"op": "nurbs", "kind": "sweep", "sketch_ids": ["$路徑", "$斷面"], "capped": true}),
-            json!({"op": "nurbs", "kind": "pull", "sketch_ids": ["$路徑"], "dist": 30}),
+            json!({"op": "extrude", "sketch": "$路徑", "dist": 30}),
         ],
     )
     .unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(info_of(&dir)["counts"]["solid"], 2);
-    let ops = vec![json!({"op": "add_sketch", "entities": path, "as": "a"}), json!({"op": "nurbs", "kind": "pull", "sketch_ids": ["$a"]})];
-    assert_eq!(run_on(&dir, ops).unwrap_err().code, Code::Schema, "要給距離");
 }
 
 #[test]

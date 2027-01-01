@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 mod follow;
+mod lines;
 mod patches;
+pub use lines::pulled_lines;
 pub use patches::{joined, patch_mesh, pulled};
 pub(crate) use patches::straight;
 

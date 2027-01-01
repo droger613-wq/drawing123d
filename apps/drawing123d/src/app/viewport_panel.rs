@@ -969,9 +969,9 @@ impl App {
         sh: viewport::subpick::SketchPickHit,
         shift: bool,
     ) {
-            self.toggle_select(&sh.top_id, shift);
             match sh.kind {
                 SketchPickKind::Region(ri) => {
+                    self.toggle_select(&sh.top_id, shift);
                     if let Some(SceneNode::Sketch(sk)) =
                         self.session.doc.find(&sh.sketch_id)
                         && let Some(reg) = self
@@ -989,9 +989,7 @@ impl App {
                         ));
                     }
                 }
-                SketchPickKind::Entity(_) => {
-                    self.sub_sel = None;
-                }
+                SketchPickKind::Entity(line) => self.click_sketch_line(&sh.sketch_id, &sh.top_id, line, shift),
             }
     }
 

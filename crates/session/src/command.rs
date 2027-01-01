@@ -686,6 +686,15 @@ pub enum Command {
         /// 差集時一起切的其他實體，見 `Session::solids_cut_through`。
         through: Vec<String>,
     },
+    /// 把草圖的線拉成沒有厚度的面。
+    ExtrudeLines {
+        sketch_id: String,
+        /// 圖元 id；空的是全部。
+        lines: Vec<String>,
+        /// 連同和這些線首尾相接的線一起拉。
+        connected: bool,
+        dist: f64,
+    },
     RevolveSketch {
         sketch_id: String,
         point: Vec2,

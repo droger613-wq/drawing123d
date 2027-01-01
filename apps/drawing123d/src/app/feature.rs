@@ -171,6 +171,9 @@ impl App {
     }
 
     pub(crate) fn start_extrude_action(&mut self) {
+        if self.start_extrude_lines() {
+            return;
+        }
         if let Some(SubSelection::SketchRegion { sketch_id, point }) = self.sub_sel.clone() {
             if let Some(world) = self.session.doc.world_of(&sketch_id) {
                 let anchor = world

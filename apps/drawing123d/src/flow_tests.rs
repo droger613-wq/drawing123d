@@ -177,29 +177,6 @@ fn flow_nurbs_loft_two_circles() {
     assert_eq!(object_count(&app), 0, "一次復原應移除自由曲面");
 }
 
-// 沒有封閉的線也能往上拉成面；改距離後預覽跟著變。
-#[test]
-fn flow_open_lines_are_pulled_into_a_surface() {
-    use crate::nurbs_ctrl::NurbsKind;
-    let mut app = App::new();
-    let line = |id: &str, a, b| geom::SketchEntity::Line { id: id.into(), a, b };
-    let entities = vec![line("a", [0.0, 0.0], [50.0, 0.0]), line("b", [50.0, 0.0], [50.0, 30.0])];
-    app.exec(Command::AddSketch { t: Transform::default(), host_id: None, name: None, entities });
-    app.toggle_nurbs(NurbsKind::Pull);
-    let preview = app.meshes.iter().find(|(k, _)| k.starts_with("__nurbs_")).map(|(_, m)| m.faces.len());
-    assert_eq!(preview, Some(2), "轉角分成兩個面");
-    app.nurbs_commit();
-    let ctx = egui::Context::default();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while app.pending_verify.is_some() {
-        assert!(std::time::Instant::now() < deadline, "等待背景驗證逾時");
-        app.poll_worker(&ctx);
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    let solids = app.doc().flatten(true);
-    assert!(matches!(&*solids[0].geom, geom::Geom::Nurbs { capped: false, .. }), "沒有厚度，不是實體");
-}
-
 // P4-08：沒有選取時開啟放樣工具應該失敗，只顯示錯誤、不進入工具。
 #[test]
 fn flow_nurbs_requires_sketches() {

@@ -68,6 +68,9 @@ pub enum Op {
         #[serde(default)]
         mode: Mode,
         point: Option<[f64; 2]>,
+        lines: Option<Vec<String>>,
+        #[serde(default)]
+        connected: bool,
     },
     Revolve {
         sketch: String,
@@ -290,7 +293,6 @@ pub enum Op {
         #[serde(default)]
         axis: freeform::SketchAxis,
         capped: Option<bool>,
-        dist: Option<f64>,
     },
     SetNurbsPoints { id: String, points: Vec<freeform::PointEdit> },
     SnapFace {

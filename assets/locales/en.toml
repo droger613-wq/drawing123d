@@ -233,7 +233,7 @@ tip = "Select a solid edge or vertex first"
 
 [tool.extrude]
 label = "Extrude"
-tip = "Extrude a sketch region or a solid face"
+tip = "Extrude: a sketch region or solid face becomes a solid, a line becomes a face"
 
 [tool.face]
 tip = "Place a plane directly on a grid face or object surface (it can be extruded or revolved right away)"
@@ -499,7 +499,7 @@ tip = "Convert to editable sketch segments"
 
 [tool.ctx_extrude]
 label = "Extrude"
-tip = "Extrude: click a sketch region, then drag the arrow or enter a distance"
+tip = "Extrude: click a sketch region for a solid or a line for a face (Shift adds lines), then drag the arrow or enter a distance"
 
 [tool.ctx_revolve]
 label = "Revolve"
@@ -924,6 +924,7 @@ material_panel = "Material panel…"
 
 [panel.kind]
 sketch_extrude = "Sketch extrude"
+line_extrude = "Extrude lines"
 sketch_revolve = "Sketch revolve"
 pushpull = "Push/Pull"
 fillet = "Edge fillet"
@@ -1048,6 +1049,7 @@ radius_hint = "Fillet R{v} {unit}"
 chamfer_hint = "Chamfer {v} {unit}"
 dist = "Distance"
 draft = "Draft angle"
+connected = "Include connected lines"
 angle = "Angle"
 axis = "Axis"
 axis_hint = "You can also click a sketch line or solid straight edge as the axis"
@@ -1273,6 +1275,7 @@ entered = "Entered 2D sketch mode (Esc to exit, right-drag to orbit)"
 entered_edit = "Sketch editing (Select tool): drag the orange endpoints or an edge, select a line to type its length; Esc to exit"
 done = "Sketch editing finished"
 region_selected = "Selected closed sketch region (area {area} mm²)"
+lines_selected = "{count} line(s) selected. Extrude pulls them into faces (Shift adds more)"
 drag_done = "Element dragged"
 edge_stretched = "Edge stretched"
 drag_solve_failed = "Drag solve did not converge; kept the last good state"
@@ -1673,7 +1676,7 @@ need_region = "Select a closed sketch region before revolving"
 plane_only = "Push/Pull works on planar faces only"
 
 [err.extrude]
-need_target = "Click a closed sketch region or a solid face before extruding or push/pull"
+need_target = "Click a closed sketch region, a sketch line or a solid face before extruding or push/pull"
 
 [err.fillet]
 need_edges = "Select one or more edges before filleting"
@@ -1838,8 +1841,8 @@ body = "• Seven basic constraint groups: coincident, horizontal/vertical, para
 
 [help.extrude]
 title = "Extrude / Revolve"
-body = "Click a sketch region or a solid face, then press U (Push/Pull: P), drag the arrow or type a distance, and press Enter to apply. For revolve (V), click the profile, then click a sketch line or a straight solid edge as the axis (or the sketch X / Y axis), type an angle and press Enter. You can also choose the tool first and then click the target."
-body_arch = "Press P for Push/Pull, click a sketch region or a solid face, drag the arrow or type a distance, and press Enter to apply; you can press P without leaving the sketch first. Revolve is in the Tools menu: click the profile, then click a sketch line or a straight solid edge as the axis (or the sketch X / Y axis), type an angle and press Enter."
+body = "Click a sketch region, a sketch line or a solid face, then press U (Push/Pull: P). Regions and faces become solids, lines become faces; drag the arrow or type a distance, and press Enter to apply. For revolve (V), click the profile, then click a sketch line or a straight solid edge as the axis (or the sketch X / Y axis), type an angle and press Enter. You can also choose the tool first and then click the target."
+body_arch = "Press P for Push/Pull, click a sketch region, a sketch line (becomes a face) or a solid face, drag the arrow or type a distance, and press Enter to apply; you can press P without leaving the sketch first. Revolve is in the Tools menu: click the profile, then click a sketch line or a straight solid edge as the axis (or the sketch X / Y axis), type an angle and press Enter."
 
 [help.modify]
 title = "Fillet / Chamfer / Edge tweak / Shell"
@@ -2065,10 +2068,6 @@ tip = "Revolve one sketch around an axis into a freeform surface"
 label = "Sweep Surface"
 tip = "Move the first sketch along the second sketch (the path) to make a freeform surface"
 
-[tool.nurbs_pull]
-label = "Extrude to Surface"
-tip = "Pull the lines of a sketch perpendicular to it into a surface; the lines need not be closed"
-
 [tool.nurbs_edit]
 label = "Edit Control Points"
 tip = "Pick one freeform surface, then drag or type coordinates to edit its control points"
@@ -2077,8 +2076,6 @@ tip = "Pick one freeform surface, then drag or type coordinates to edit its cont
 hint_loft = "Loft in the order picked; press Enter to create"
 hint_revolve = "Pick one sketch, set the angle and axis; press Enter to create"
 hint_sweep = "The closed sketch is the profile and the open one the path (if both are alike, the first is the profile); draw the profile on a plane that crosses the path. The path can have several segments: straight corners are mitred, arcs must be tangent to their neighbours; press Enter to create"
-hint_pull = "Select one sketch (open lines are fine) and enter a distance, negative for the other way; press Enter to create"
-dist = "Distance"
 hint_edit = "Drag a control point; release to apply, or type coordinates below"
 point = "Control point ({i}, {j})"
 done = "Done"
@@ -2094,8 +2091,6 @@ need_two_sketches = "Lofting needs at least two sketches"
 need_one_sketch = "Revolving needs one sketch selected"
 need_profile_path = "Sweeping needs exactly two sketches: one profile and one path"
 one_entity = "Each sketch must contain exactly one entity (line, circle or arc)"
-need_one_line = "Extrude to Surface needs exactly one selected sketch"
-bad_dist = "The distance must be a number"
 path_not_touching = "One end of the path must touch the face the profile sits on (within 1 mm)"
 not_sketch = "Freeform surfaces can only use sketches"
 angle = "The angle must be greater than 0 and at most 360 degrees"
@@ -2222,6 +2217,7 @@ text = "Note"
 
 [msg.core_session]
 face_painted = "Face material updated"
+lines_extruded = "Lines extruded into faces"
 face_divided = "The line has divided this face into pieces"
 region_filled = "Piece color updated"
 scene_unshared = "The objects are now independent in this scene"
@@ -2356,6 +2352,7 @@ guide_updated = "Guide steps updated"
 
 [err.core_session]
 face_paint_solid = "Only faces of a solid can be painted on their own"
+extrude_lines_missing = "Cannot find the lines to extrude"
 not_on_face = "This sketch is not on a face of a solid"
 scene_not_other = "Choose a scene other than the current one"
 scene_place_empty = "Select the objects to place in the scene first"

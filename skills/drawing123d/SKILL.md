@@ -102,7 +102,10 @@ drawing123d-cli snapshot part-out.d123 --out part.png --view iso
   a path of several lines and arcs; straight corners are mitred, arcs must
   be tangent to their neighbours, and a closed path gives a closed ring.
   Draw the profile on a plane that crosses the path; it keeps its offset.
-  `kind:"pull"` with `dist` turns an open line into a surface.
+- **Lines to surfaces:** `extrude` on a sketch with no closed region pulls
+  its lines into surfaces without thickness. With a closed region it makes
+  a solid; pass `lines` (entity ids) to pull just those lines instead, and
+  `connected:true` to include the lines joined to them.
 - **One face, one material:** `paint_face` colours a single face (or
   gives it a preset or custom material, with texture `offset`,
   `angle_deg`, `scale`); `set_material` / `set_color` repaint the whole

@@ -69,7 +69,7 @@ impl App {
                     feature_active: self.feature_session.is_some(),
                     feat_extrude: matches!(
                         feature_kind,
-                        Some(FeatureKind::ExtrudeSketch { .. })
+                        Some(FeatureKind::ExtrudeSketch { .. } | FeatureKind::ExtrudeLines { .. })
                     ),
                     feat_revolve: matches!(
                         feature_kind,

@@ -283,7 +283,8 @@ impl App {
             let ent_sel = self
                 .sketch_session
                 .as_ref()
-                .is_some_and(|s| s.selected_entity_ids.iter().any(|id| id == eid));
+                .is_some_and(|s| s.selected_entity_ids.iter().any(|id| id == eid))
+                || (!editing && self.line_picked(&sk.node.id, eid));
             let ent_hov = self
                 .sketch_session
                 .as_ref()
