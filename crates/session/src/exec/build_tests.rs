@@ -77,3 +77,44 @@ fn a_failed_build_changes_nothing() {
     assert!(s.execute(Command::AddOpening { wall, opening }).is_err());
     assert_eq!(s.doc.to_data().nodes, before.nodes);
 }
+
+#[test]
+fn add_component_selects_assigns_storey_and_undoes() {
+    let mut s = Session::default();
+    let st = s.doc.add_storey(Some("1F"), 3000.0, false).unwrap();
+    let msg = s
+        .execute(Command::AddComponent {
+            component: "sofa_3".into(),
+            t: Transform { p: [500.0, 600.0, 0.0], ..Default::default() },
+            name: None,
+        })
+        .unwrap();
+    assert_eq!(msg, "已放置內建元件");
+    let gid = s.selection[0].clone();
+    assert_eq!(s.doc.find(&gid).unwrap().mark().storey.as_deref(), Some(st.as_str()));
+    s.execute(Command::Undo).unwrap();
+    assert!(s.doc.find(&gid).is_none());
+    s.execute(Command::Redo).unwrap();
+    assert!(s.doc.find(&gid).is_some());
+
+    // 編輯零件期間不可放置元件
+    s.part_edit = Some(crate::edit_state::PartEditState {
+        part_id: "p".into(),
+        part_name: "p".into(),
+        saved_doc: s.doc.clone(),
+        saved_history: s.history.clone(),
+        saved_selection: s.selection.clone(),
+        saved_dirty: s.dirty,
+        saved_clipboard: Vec::new(),
+        saved_paste_count: 0,
+    });
+    assert!(
+        s.execute(Command::AddComponent {
+            component: "armchair".into(),
+            t: Transform::default(),
+            name: None,
+        })
+        .unwrap_err()
+        .contains("正在編輯零件")
+    );
+}

@@ -171,6 +171,7 @@ impl eframe::App for App {
         if !watching {
             self.frame_panels_ui(ui, &ctx);
             self.material_window_block(&ctx);
+            self.components_window_ui(&ctx);
         }
 
         let (vp_rect_for_prompt, gizmo_draw_info) = self.viewport_panel(&ctx, ui);

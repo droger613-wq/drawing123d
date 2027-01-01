@@ -125,6 +125,8 @@ pub(crate) enum Act {
     Opening(OpeningKind),
     /// 放樓梯或屋頂
     Stand(StandKind),
+    /// 內建元件庫（門窗與家具）
+    Components,
 }
 
 impl Act {
@@ -204,6 +206,7 @@ impl Act {
                 | Act::ShowAll
                 | Act::SelectAll
                 | Act::Material
+                | Act::Components
                 | Act::ColorMenu
                 | Act::NewDoc
                 | Act::Open
@@ -348,6 +351,7 @@ impl App {
                 | Act::Face(_)
                 | Act::Help
                 | Act::AiPanel
+                | Act::Components
                 | Act::PartsLibrary
                 | Act::SharedHoles
                 | Act::ThreadHoles
@@ -362,6 +366,7 @@ impl App {
             act,
             Act::Help
                 | Act::AiPanel
+                | Act::Components
                 | Act::PartsLibrary
                 | Act::SharedHoles
                 | Act::ThreadHoles
@@ -378,6 +383,7 @@ impl App {
             act,
             Act::Help
                 | Act::AiPanel
+                | Act::Components
                 | Act::PartsLibrary
                 | Act::SharedHoles
                 | Act::ThreadHoles
@@ -587,6 +593,7 @@ impl App {
             }
             Act::ShowAll => self.exec(Command::ShowAll),
             Act::Material => self.mat.picker.open = !self.mat.picker.open,
+            Act::Components => self.components.open = !self.components.open,
             Act::ColorMenu => {
                 self.chrome.menu = Some((Menu::Color, anchor.left_bottom() + vec2(0.0, 4.0), true))
             }

@@ -45,4 +45,7 @@ pub(crate) const EXACT: &[(&str, &str)] = &[
     ("已經有同名的樓層", "err.core_session.storey_same"),
     ("檔案裡的樓層清單不正確", "err.core_session.storey_list"),
     ("樓層的高度要在 100～1000000 mm", "err.core_session.storey_range"),
+    ("已放置內建元件", "msg.core_session.component_added"),
+    ("找不到這個內建元件", "err.core_session.component_missing"),
+    ("門窗元件要放在牆上", "err.core_session.component_opening_wall"),
 ];

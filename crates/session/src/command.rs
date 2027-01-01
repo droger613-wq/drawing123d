@@ -757,6 +757,12 @@ pub enum Command {
         id: String,
         opening: Opening,
     },
+    /// 放置內建元件庫的家具（單筆 Undo）。
+    AddComponent {
+        component: String,
+        t: Transform,
+        name: Option<String>,
+    },
     RevolveSketch {
         sketch_id: String,
         point: Vec2,

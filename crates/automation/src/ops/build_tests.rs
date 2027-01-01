@@ -133,3 +133,36 @@ fn roofs_of_every_kind_on_a_wall() {
     }
     assert!(h.run(json!([{"op": "add_roof", "width": 9}])).is_err());
 }
+
+#[test]
+fn built_in_components_place_and_cut_walls() {
+    let mut h = House::new();
+    h.run(json!([
+        {"op": "add_wall", "points": [[0,0],[6000,0],[6000,4000],[0,4000]], "closed": true, "as": "w"},
+        {"op": "add_component", "component": "door_double", "wall": "$w", "along": 2500, "as": "d"},
+        {"op": "add_component", "component": "window_high", "wall": "$w", "segment": 2, "along": 2000},
+        {"op": "add_component", "component": "sofa_3", "pos": [3000, 1500, 0], "turn": 90, "as": "sofa"},
+        {"op": "add_component", "component": "bathtub", "pos": [1200, 3000, 0], "name": "主浴缸"},
+    ]))
+    .unwrap();
+    // 牆 20m × 0.15m × 3m = 9000；扣除雙開門 1.5×2.1×0.15 = 472.5、高窗 0.8×0.5×0.15 = 60
+    assert_eq!(h.wall_volume(), 9000.0 - 472.5 - 60.0);
+    // 驗證別名 $sofa 指向單一群組，可被 translate 移動
+    h.run(json!([{"op": "translate", "ids": ["$sofa"], "delta": [100, 0, 0]}])).unwrap();
+    // 確認所有內建家具零件都能經 OCCT 成功建立網格
+    for def in geom::build::COMPONENTS {
+        if !matches!(def.kind, geom::build::ComponentKind::Furniture { .. }) {
+            continue;
+        }
+        for part in geom::build::component_parts(def.id) {
+            h.api.kernel.mesh(&part.geom).unwrap_or_else(|e| panic!("{} 網格失敗：{e}", def.id));
+        }
+    }
+    for bad in [
+        json!({"op": "add_component", "component": "nope"}),
+        json!({"op": "add_component", "component": "door_single"}),
+        json!({"op": "add_component", "component": "sofa_3", "wall": "$w"}),
+    ] {
+        assert!(h.run(json!([bad.clone()])).is_err(), "{bad}");
+    }
+}

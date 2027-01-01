@@ -100,6 +100,7 @@ pub(crate) struct ChromeCore<'a> {
     /// 建築CAD模式的右側托盤是否展開。
     pub(crate) tray_open: bool,
     pub(crate) mat_picker_open: bool,
+    pub(crate) components_open: bool,
     pub(crate) parts_open: bool,
     pub(crate) shared_open: bool,
     pub(crate) holes_open: bool,

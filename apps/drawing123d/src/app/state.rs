@@ -355,6 +355,8 @@ pub(crate) struct App {
     pub(super) figure_shown: super::figure_show_ui::Shown,
     /// 解說步驟的表格（見 app/guide_ui.rs）。
     pub(crate) guide: crate::interact::guide_panel::GuideState,
+    /// 內建元件庫（門窗與家具，見 app/components_ui.rs）。
+    pub(super) components: super::components_ui::ComponentsUiState,
     /// 自動更新（0.33.8，見 update.rs）。
     pub(super) update: update::UpdateState,
 }
@@ -442,6 +444,7 @@ impl App {
             figures: Default::default(),
             figure_shown: Default::default(),
             guide: Default::default(),
+            components: Default::default(),
             update: update::UpdateState::default(),
         }
     }

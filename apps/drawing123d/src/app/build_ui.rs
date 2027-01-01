@@ -73,7 +73,7 @@ pub(super) fn length_field(ui: &mut Ui, id: Id, now: f64, unit: LengthUnit) -> O
     typed_field(ui, id, shown.clone(), parse).filter(|v| (v - now).abs() > 1e-9)
 }
 
-fn outline(at: DMat4, w: f64, h: f64) -> Vec<[Vec3; 2]> {
+pub(super) fn outline(at: DMat4, w: f64, h: f64) -> Vec<[Vec3; 2]> {
     let p = [(-w, 0.0), (w, 0.0), (w, h), (-w, h)].map(|(x, z)| at.transform_point3(DVec3::new(x / 2.0, 0.0, z)).as_vec3());
     (0..4).map(|i| [p[i], p[(i + 1) % 4]]).collect()
 }
@@ -190,6 +190,7 @@ impl App {
                 self.build.ghost = self.opening_under(c, kind).map(|(_, o, at)| outline(at, o.w, o.h)).unwrap_or_default();
             }
             Some(Armed::Stand(kind)) => self.stand_hover(c, kind),
+            Some(Armed::Component(idx)) => self.component_hover(c, idx),
             _ => return false,
         }
         true
@@ -203,7 +204,9 @@ impl App {
     }
 
     pub(super) fn build_ghost_overlays(&self, lines: &mut Vec<ThickLineSegment>) {
-        if matches!(self.input.armed, Some(Armed::Opening(_) | Armed::Stand(_))) {
+        if matches!(self.input.armed, Some(Armed::Opening(_) | Armed::Stand(_) | Armed::Component(_)))
+            || self.components.dragging.is_some()
+        {
             let line = |[a, b]: &[Vec3; 2]| ThickLineSegment { a: *a, b: *b, color: [0.1, 0.45, 0.95, 1.0], width_px: 3.0, depth_test: false };
             lines.extend(self.build.ghost.iter().map(line));
         }

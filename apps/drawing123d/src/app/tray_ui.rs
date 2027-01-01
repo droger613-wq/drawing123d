@@ -25,23 +25,33 @@ pub(crate) enum TraySection {
     Props,
     Material,
     Tree,
+    Components,
     Parts,
     Shared,
     Holes,
     Anim,
 }
 
-const N: usize = 7;
+const N: usize = 8;
 
 impl TraySection {
-    pub(crate) const ALL: [Self; N] =
-        [Self::Props, Self::Material, Self::Tree, Self::Parts, Self::Shared, Self::Holes, Self::Anim];
+    pub(crate) const ALL: [Self; N] = [
+        Self::Props,
+        Self::Material,
+        Self::Tree,
+        Self::Components,
+        Self::Parts,
+        Self::Shared,
+        Self::Holes,
+        Self::Anim,
+    ];
 
     fn label_key(self) -> &'static str {
         match self {
             Self::Props => "panel.dock.tab_props",
             Self::Material => "tool.material.label",
             Self::Tree => "panel.dock.tree_title",
+            Self::Components => "panel.comp.title",
             Self::Parts => "panel.dock.tab_parts",
             Self::Shared => "panel.dock.tab_shared",
             Self::Holes => "panel.dock.tab_holes",
@@ -63,6 +73,7 @@ impl TraySection {
         Some(match act {
             Act::Material => Self::Material,
             Act::ObjectTree | Act::Exploded => Self::Tree,
+            Act::Components => Self::Components,
             Act::PartsLibrary => Self::Parts,
             Act::SharedHoles => Self::Shared,
             Act::ThreadHoles => Self::Holes,
@@ -103,6 +114,7 @@ impl App {
             TraySection::Props => self.tray.props_open,
             TraySection::Material => self.mat.picker.open,
             TraySection::Tree => self.show_exploded,
+            TraySection::Components => self.components.open,
             TraySection::Parts => self.parts_open(),
             TraySection::Shared => self.shared_open(),
             TraySection::Holes => self.holes_open(),
@@ -118,6 +130,7 @@ impl App {
                 self.mat.live_preview = None;
             }
             TraySection::Tree => self.show_exploded = open,
+            TraySection::Components => self.components.open = open,
             TraySection::Parts => self.set_parts_open(open),
             TraySection::Shared => self.set_shared_open(open),
             TraySection::Holes => self.set_holes_open(open),
@@ -279,6 +292,7 @@ impl App {
                     self.object_tree_ui(ui);
                 });
             }
+            TraySection::Components => self.components_panel_ui(ui),
             TraySection::Parts => self.tray_library_ui(ui, Self::parts_panel_ui),
             TraySection::Shared => self.tray_library_ui(ui, Self::shared_holes_window_ui),
             TraySection::Holes => self.tray_library_ui(ui, Self::holes_panel_ui),

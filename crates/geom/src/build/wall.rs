@@ -235,10 +235,15 @@ impl Wall {
         spots.min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
+    /// 在 `p` 放新的門窗，可指定預設的離地高度。
+    pub fn drop_spot_sill(&self, p: DVec3, sill: f64, w: f64, h: f64) -> Result<Spot, String> {
+        let low = DVec3::new(p.x, p.y, sill.min(self.h - h).max(0.0));
+        self.nearest(low, w, h).map(|(s, _)| s).ok_or_else(|| "這段牆放不下這個尺寸的門窗".to_owned())
+    }
+
     /// 在 `p` 放新的門窗時的位置：門貼地、窗用預設的離地高度。
     pub fn drop_spot(&self, p: DVec3, kind: OpeningKind, w: f64, h: f64) -> Result<Spot, String> {
-        let low = DVec3::new(p.x, p.y, kind.sill().min(self.h - h).max(0.0));
-        self.nearest(low, w, h).map(|(s, _)| s).ok_or_else(|| "這段牆放不下這個尺寸的門窗".to_owned())
+        self.drop_spot_sill(p, kind.sill(), w, h)
     }
 }
 

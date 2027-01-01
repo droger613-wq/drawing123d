@@ -185,8 +185,8 @@ fn run_one(
         created = vec![session.doc.scenes().active().to_owned()];
     }
 
-    if matches!(op, Op::AddOpening { .. } | Op::AddStorey { .. }) {
-        // 別名指向門窗本身，裡面的框和門片不算
+    if matches!(op, Op::AddOpening { .. } | Op::AddStorey { .. } | Op::AddComponent { .. }) {
+        // 別名指向門窗或元件群組本身，裡面的子零件不算
         created.retain(|id| session.doc.get(id).is_some());
     }
 

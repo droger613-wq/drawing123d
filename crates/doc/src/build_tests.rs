@@ -159,3 +159,28 @@ fn walls_and_windows_survive_saving() {
     back.load_data(Doc::parse_project_json(&json).unwrap());
     assert_eq!((spots(&back, &w), back.opening(&id)), (spots(&doc, &w), doc.opening(&id)));
 }
+
+#[test]
+fn components_create_numbered_groups_and_survive_saving() {
+    let mut doc = Doc::default();
+    let s1 = doc.add_component("sofa_3", at(100.0, 200.0), None).unwrap();
+    let s2 = doc.add_component("sofa_3", at(400.0, 200.0), None).unwrap();
+    let s3 = doc.add_component("sofa_3", at(800.0, 200.0), Some("3-Seat Sofa")).unwrap();
+    assert_eq!(doc.find(&s1).unwrap().name(), "三人沙發 1");
+    assert_eq!(doc.find(&s2).unwrap().name(), "三人沙發 2");
+    assert_eq!(doc.find(&s3).unwrap().name(), "3-Seat Sofa 1");
+    let Some(SceneNode::Group(g)) = doc.find(&s1) else { panic!("應為群組") };
+    assert!(!g.children.is_empty());
+    assert!(g.children.iter().all(|c| matches!(c, SceneNode::Solid(_))));
+    let child_count = g.children.len();
+    assert!(doc.add_component("no_such_item", at(0.0, 0.0), None).is_err());
+    assert!(doc.add_component("door_single", at(0.0, 0.0), None).is_err());
+
+    let json = doc.to_project_json().unwrap();
+    assert!(!json.contains("\"version\":21"), "一般家具群組不需升到 v21：{json}");
+    let mut back = Doc::default();
+    back.load_data(Doc::parse_project_json(&json).unwrap());
+    let Some(SceneNode::Group(g_back)) = back.find(&s1) else { panic!("讀檔後應為群組") };
+    assert_eq!(g_back.name, "三人沙發 1");
+    assert_eq!(g_back.children.len(), child_count);
+}
