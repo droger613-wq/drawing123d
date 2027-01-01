@@ -392,6 +392,7 @@ impl App {
             face_work: Default::default(),
             tags_edit: Default::default(),
             storeys_edit: Default::default(),
+            schedule_ui: Default::default(),
             build: Default::default(),
             faces: Default::default(),
             last_vp_aspect: 16.0 / 9.0,

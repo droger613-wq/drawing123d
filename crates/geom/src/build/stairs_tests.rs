@@ -55,3 +55,23 @@ fn impossible_stairs_are_refused() {
     assert!(low.side(&low.layout().0[0]).iter().all(|p| p[1] >= 0.0));
     assert_eq!(Stairs::steps_for(3000.0), 17);
 }
+
+#[test]
+fn area_and_volume_match_flights_and_landing() {
+    let straight = stairs(StairShape::Straight);
+    assert!((straight.area() - 9.0 * 300.0 * 1000.0).abs() < 1e-6);
+    let side_a = area(&straight.side(&straight.layout().0[0]));
+    assert!((straight.volume() - side_a * 1000.0).abs() < 1e-3);
+
+    let turn = stairs(StairShape::Left);
+    // 4 + 4 treads of 300x1000 plus 1000x1000 landing
+    assert!((turn.area() - (8.0 * 300.0 * 1000.0 + 1000.0 * 1000.0)).abs() < 1e-6);
+    let (flights, landing) = turn.layout();
+    let expected_v = flights.iter().map(|f| area(&turn.side(f)) * 1000.0).sum::<f64>()
+        + 1000.0 * 1000.0 * (turn.t + turn.riser()).min(landing.unwrap().0.z);
+    assert!((turn.volume() - expected_v).abs() < 1e-3);
+
+    let bad = Stairs { w: 0.0, ..straight };
+    assert_eq!(bad.area(), 0.0);
+    assert_eq!(bad.volume(), 0.0);
+}

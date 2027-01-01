@@ -23,6 +23,7 @@ pub fn command() -> Command {
         .subcommand(export_command())
         .subcommand(lint_command())
         .subcommand(section_command())
+        .subcommand(schedule_command())
         .subcommand(model_command())
         .subcommand(ops_command())
         .subcommand(mcp_command())
@@ -195,6 +196,17 @@ fn section_command() -> Command {
         .arg(force_arg())
 }
 
+fn schedule_command() -> Command {
+    Command::new("schedule")
+        .about("數量表：彙整牆／樓板／門窗／樓梯／屋頂、零件與一般物件，可依樓層分組、標記篩選與匯出 CSV")
+        .arg(file_arg())
+        .arg(Arg::new("by_storey").long("by-storey").action(ArgAction::SetTrue).help("依樓層分組"))
+        .arg(Arg::new("tag").long("tag").value_name("標記").allow_hyphen_values(true).help("只列這個標記（名稱或 id）；空字串表示未標記"))
+        .arg(Arg::new("unit").long("unit").value_name("單位").help("顯示與匯出單位（預設跟隨文件顯示單位）"))
+        .arg(Arg::new("out").long("out").value_name("檔案").help("匯出 UTF-8 BOM CSV"))
+        .arg(force_arg())
+}
+
 fn model_command() -> Command {
     Command::new("model")
         .about("網格造型（0.38.0）：QEM 簡化／抽殼／倒角／細分曲面，結果寫回同一物件")
@@ -227,7 +239,7 @@ fn ops_command() -> Command {
 
 fn mcp_command() -> Command {
     Command::new("mcp")
-        .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/frames/lint/collision/physics/section/model")
+        .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/frames/lint/collision/physics/section/schedule/model")
         .arg(
             Arg::new("root")
                 .long("root")

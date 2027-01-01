@@ -219,6 +219,25 @@ pub struct SectionArgs {
     pub force: bool,
 }
 
+/// schedule 數量表參數：讀取參數化建築元件與零件/物件清單，可匯出 CSV。
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduleArgs {
+    pub file: String,
+    #[serde(default)]
+    pub by_storey: bool,
+    /// 省略 = 全部；空字串 = 未標記；其他 = 標記 id 或名稱。
+    #[serde(default)]
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub unit: Option<String>,
+    /// 匯出 UTF-8 BOM CSV；省略只回 JSON 報告。
+    #[serde(default)]
+    pub out: Option<String>,
+    #[serde(default)]
+    pub force: bool,
+}
+
 /// model 網格造型參數（0.38.0）。
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]

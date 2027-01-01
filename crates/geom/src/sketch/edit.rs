@@ -295,7 +295,7 @@ pub fn fillet_corner(
     Ok(out)
 }
 
-pub(super) fn point_in_poly_2d(p: Vec2, poly: &[Vec2]) -> bool {
+pub(crate) fn point_in_poly_2d(p: Vec2, poly: &[Vec2]) -> bool {
     let mut inside = false;
     let n = poly.len();
     if n < 3 {
