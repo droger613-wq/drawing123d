@@ -185,6 +185,11 @@ fn run_one(
         created = vec![session.doc.scenes().active().to_owned()];
     }
 
+    if matches!(op, Op::AddOpening { .. }) {
+        // 別名指向門窗本身，裡面的框和門片不算
+        created.retain(|id| session.doc.opening(id).is_some());
+    }
+
     Ok(Step { op: op_name, message, alias, created, removed, modified })
 }
 
