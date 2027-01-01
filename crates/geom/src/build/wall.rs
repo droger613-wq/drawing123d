@@ -235,40 +235,15 @@ impl Wall {
         spots.min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
+    /// 在 `p` 放新的門窗，可指定預設的離地高度。
+    pub fn drop_spot_sill(&self, p: DVec3, sill: f64, w: f64, h: f64) -> Result<Spot, String> {
+        let low = DVec3::new(p.x, p.y, sill.min(self.h - h).max(0.0));
+        self.nearest(low, w, h).map(|(s, _)| s).ok_or_else(|| "這段牆放不下這個尺寸的門窗".to_owned())
+    }
+
     /// 在 `p` 放新的門窗時的位置：門貼地、窗用預設的離地高度。
     pub fn drop_spot(&self, p: DVec3, kind: OpeningKind, w: f64, h: f64) -> Result<Spot, String> {
         self.drop_spot_sill(p, kind.sill(), w, h)
-    }
-
-    /// 牆各段中心線的總長度（mm）。
-    pub fn total_length(&self) -> f64 {
-        self.lengths().into_iter().sum()
-    }
-
-    /// 牆的水平投影面積（mm²）；封閉牆扣除內圈。
-    pub fn plan_area(&self) -> f64 {
-        let Ok(segs) = self.check() else { return 0.0 };
-        let Ok(loops) = self.outline(&segs) else { return 0.0 };
-        let mut areas: Vec<f64> = loops.iter().map(|l| crate::sketch::signed_area_2d(l).abs()).collect();
-        areas.sort_by(f64::total_cmp);
-        areas.pop().map_or(0.0, |outer| (outer - areas.iter().sum::<f64>()).max(0.0))
-    }
-
-    /// 淨單面牆面積（mm²），扣除門窗開洞面積。
-    pub fn face_area(&self) -> f64 {
-        let plan = self.plan_area();
-        if plan <= 0.0 || self.t <= 0.0 || self.h <= 0.0 {
-            return 0.0;
-        }
-        let gross = (plan / self.t) * self.h;
-        // shortcut: sums cut w*h without unioning overlapping cuts, revisit if overlapping openings are allowed
-        let cuts: f64 = self.cuts.iter().map(|c| c.w * c.h).sum();
-        (gross - cuts).max(0.0)
-    }
-
-    /// 牆體積（mm³）。
-    pub fn volume(&self) -> f64 {
-        self.face_area() * self.t
     }
 
     /// 牆各段中心線的總長度（mm）。
@@ -321,14 +296,6 @@ fn crosses(loops: &[Vec<Vec2>]) -> bool {
                 && side(f.3, f.4, e.3) * side(f.3, f.4, e.4) < 0.0
         })
     })
-}
-
-impl Wall {
-    /// 在 `p` 放新的門窗，可指定預設的離地高度。
-    pub fn drop_spot_sill(&self, p: DVec3, sill: f64, w: f64, h: f64) -> Result<Spot, String> {
-        let low = DVec3::new(p.x, p.y, sill.min(self.h - h).max(0.0));
-        self.nearest(low, w, h).map(|(s, _)| s).ok_or_else(|| "這段牆放不下這個尺寸的門窗".to_owned())
-    }
 }
 
 #[cfg(test)]
