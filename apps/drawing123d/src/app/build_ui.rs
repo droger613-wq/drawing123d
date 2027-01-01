@@ -200,7 +200,7 @@ impl App {
         }
     }
 
-    pub(super) fn build_overlays(&self, lines: &mut Vec<ThickLineSegment>) {
+    pub(super) fn build_ghost_overlays(&self, lines: &mut Vec<ThickLineSegment>) {
         if matches!(self.input.armed, Some(Armed::Opening(_) | Armed::Stand(_))) {
             let line = |[a, b]: &[Vec3; 2]| ThickLineSegment { a: *a, b: *b, color: [0.1, 0.45, 0.95, 1.0], width_px: 3.0, depth_test: false };
             lines.extend(self.build.ghost.iter().map(line));

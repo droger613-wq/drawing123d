@@ -83,7 +83,7 @@ fn clicking_a_wall_places_a_window_where_the_outline_was() {
     app.input.armed = Some(Armed::Opening(OpeningKind::Window));
     assert!(app.build_hover(c));
     let mut lines = Vec::new();
-    app.build_overlays(&mut lines);
+    app.build_ghost_overlays(&mut lines);
     assert_eq!(lines.len(), 4, "先看到外框");
     assert!(app.brush_click(c.x, c.y, W, H));
     let cuts = walls(&app)[0].cuts.clone();
