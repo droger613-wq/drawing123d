@@ -600,6 +600,8 @@ pub enum Command {
         outline: Vec<SketchEntity>,
         face: FaceLink,
     },
+    /// 換掉一個實體全部的單面材質。
+    SetFacePaints { id: String, paints: Vec<geom::FacePaint> },
     /// 替草圖裡 `points` 所在的各塊上色；`None` 回復預設。
     SetRegionFill {
         id: String,

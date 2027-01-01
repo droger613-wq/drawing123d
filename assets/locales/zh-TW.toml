@@ -2194,6 +2194,7 @@ builtin = "內建黑體"
 text = "備註"
 
 [msg.core_session]
+face_painted = "已更新單面材質"
 face_divided = "線條已把這個面分成幾塊"
 region_filled = "已更新區塊顏色"
 scene_unshared = "已改成這個場景獨立的物件"
@@ -2327,6 +2328,7 @@ guide_unchanged = "解說步驟沒有變更"
 guide_updated = "已更新解說步驟"
 
 [err.core_session]
+face_paint_solid = "只有實體的面能單獨上色"
 not_on_face = "這張草圖不在實體的面上"
 scene_not_other = "只能選目前以外的場景"
 scene_place_empty = "請先選取要放進場景的物件"

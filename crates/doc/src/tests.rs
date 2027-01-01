@@ -83,6 +83,7 @@ fn solid(id: &str) -> SceneNode {
         },
         color: DEFAULT_COLOR.into(),
         mat: None,
+        paints: Vec::new(),
         hidden: false,
         holes: Vec::new(),
         shared_holes: Vec::new(),

@@ -487,6 +487,7 @@ fn is_modeling_command(cmd: &Command) -> bool {
         Command::SetPrimParams { .. } |
         Command::SetColor { .. } |
         Command::SetMaterial { .. } |
+        Command::SetFacePaints { .. } |
         Command::DeleteCustomMaterial { .. } |
         Command::UpsertCustomMaterial { .. } |
         Command::SetHidden { .. } |

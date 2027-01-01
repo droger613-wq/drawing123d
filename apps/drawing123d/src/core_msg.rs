@@ -49,6 +49,8 @@ const EXACT: &[(&str, &str)] = &[
     ("已更新草圖內容", "msg.core_session.sketch_updated"),
     ("線條已把這個面分成幾塊", "msg.core_session.face_divided"),
     ("已更新區塊顏色", "msg.core_session.region_filled"),
+    ("已更新單面材質", "msg.core_session.face_painted"),
+    ("只有實體的面能單獨上色", "err.core_session.face_paint_solid"),
     ("這張草圖不在實體的面上", "err.core_session.not_on_face"),
     ("已啟用約束", "msg.core_session.constraint_enabled"),
     ("已停用約束", "msg.core_session.constraint_disabled"),

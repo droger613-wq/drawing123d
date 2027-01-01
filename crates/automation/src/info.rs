@@ -510,6 +510,7 @@ mod tests {
                 geom: Geom::Prim { kind: PrimKind::Box, params: BTreeMap::new() },
                 color: "#ff0000".into(),
                 mat: None,
+                paints: Vec::new(),
                 hidden: false,
                 holes: Vec::new(),
                 shared_holes: Vec::new(),
