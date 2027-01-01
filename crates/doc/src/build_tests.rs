@@ -153,9 +153,9 @@ fn a_door_opened_for_editing_keeps_its_hole() {
 #[test]
 fn walls_and_windows_survive_saving() {
     let (doc, w, id) = room();
-    let data = doc.to_data();
-    assert_eq!(data.version, 21);
+    let json = doc.to_project_json().unwrap();
+    assert!(json.contains("\"version\":21"));
     let mut back = Doc::default();
-    back.load_data(data);
+    back.load_data(Doc::parse_project_json(&json).unwrap());
     assert_eq!((spots(&back, &w), back.opening(&id)), (spots(&doc, &w), doc.opening(&id)));
 }
