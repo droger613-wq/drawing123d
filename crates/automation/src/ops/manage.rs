@@ -103,6 +103,7 @@ fn is_shared_extra_op(op: &Op) -> bool {
         Op::DeleteSharedHoleUse { .. } | Op::UpdateSharedHole { .. } | Op::Nurbs { .. } | Op::SetNurbsPoints { .. } |
         Op::SnapFace { .. } | Op::SmartScale { .. } | Op::TextExtrude { .. } | Op::FaceToSketch { .. } |
         Op::EdgeTweak { .. } | Op::SetMaterial { .. } | Op::ShowAll { .. } | Op::SetSketchEntities { .. } |
+        Op::DivideFace { .. } | Op::FillRegion { .. } |
         Op::SetExplodeObjects { .. } | Op::AddAnnotation { .. } | Op::RemoveAnnotation { .. } | Op::ClearAnnotations { .. }
     )
 }
@@ -546,6 +547,8 @@ fn apply_shared_extra(session: &mut Session, kernel: &mut Kernel, _paths: &Paths
         }
         Op::ShowAll {} => extra::show_all(session, kernel),
         Op::SetSketchEntities { id, entities } => extra::set_sketch_entities(session, kernel, id, entities),
+        Op::DivideFace { id, face, lines } => super::face_sketch::divide_face(session, kernel, id, face, lines),
+        Op::FillRegion { id, point, color } => super::face_sketch::fill_region(session, kernel, id, *point, color.as_deref()),
         Op::SetExplodeObjects { ids, percent } => extra::set_explode_objects(session, kernel, ids, *percent),
         Op::AddAnnotation { annotation } => extra::add_annotation(session, kernel, annotation),
         Op::RemoveAnnotation { id } => extra::remove_annotation(session, kernel, id),

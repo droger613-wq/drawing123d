@@ -12,7 +12,6 @@ use crate::sketch_ctrl::SketchTool;
 use crate::{PickFilter, SubSelection, UiProfile};
 use doc::{SceneNode, mat_to_t};
 use geom::sketch::sorted_unique_u32;
-use geom::sketch_entities_sig;
 use glam::{DMat4, DVec3, Vec3};
 use viewport::PickHit;
 use viewport::subpick::{frame_from_face, pick_edge, pick_scene_solid, pick_vertex};
@@ -35,7 +34,7 @@ impl InputCtx<'_> {
             || self.selection().first().is_some_and(|id| {
                 matches!(self.doc().find(id), Some(SceneNode::Sketch(sk))
                     if sk.face_contours.is_some() && a == Armed::Extrude
-                        || self.core.sketch_regions.get(&sketch_entities_sig(&sk.entities)).is_some_and(|r| !r.is_empty()))
+                        || self.core.sketch_regions.get(&sk.region_sig()).is_some_and(|r| !r.is_empty()))
             });
         match a {
             Armed::Extrude => planar || region,

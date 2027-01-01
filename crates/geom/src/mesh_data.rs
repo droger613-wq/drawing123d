@@ -10,7 +10,18 @@ pub struct SketchRegion {
     pub tris: Vec<f32>,
 }
 
+impl SketchRegion {
+    /// 點在區域裡；區域自己的代表點一定算。
+    pub fn holds(&self, p: Vec2) -> bool {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        let tri = |t: &[f32]| -> Vec<Vec2> { t.chunks_exact(2).map(|v| [f64::from(v[0]), f64::from(v[1])]).collect() };
+        (near(self.point[0], p[0]) && near(self.point[1], p[1]))
+            || self.tris.chunks_exact(6).any(|t| crate::import2d::in_face(&[tri(t)], p))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// 一個面（或一條邊）在網格裡的範圍，以三角形（或線段）計，不是索引。
 pub struct FaceRange {
     pub start: u32,
     pub count: u32,

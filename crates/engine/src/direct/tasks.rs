@@ -26,6 +26,13 @@ pub enum WorkerTask {
         face: u32,
         matrix: [f64; 16],
     },
+    /// 貼在面上的草圖要的輪廓；`tag` 由要求的人自己認。
+    FaceOutline {
+        tag: u64,
+        geom: Geom,
+        face: u32,
+        matrix: [f64; 16],
+    },
     OcctBoolean {
         request_id: u64,
         op: BoolOp,
@@ -127,6 +134,10 @@ pub enum WorkerDone {
     },
     ProjectFace {
         sketch_id: String,
+        result: Result<Vec<SketchEntity>, String>,
+    },
+    FaceOutline {
+        tag: u64,
         result: Result<Vec<SketchEntity>, String>,
     },
     OcctBoolean {

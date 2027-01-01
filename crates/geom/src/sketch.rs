@@ -5,13 +5,16 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::f64::consts::{PI, TAU};
 
 mod axis_snap;
+pub mod cells;
 mod curve;
 mod edit;
 pub mod infer;
 mod mesh_chain;
+pub mod outline;
 use edit::*;
 pub use curve::*;
 pub use axis_snap::snap_loops_to_axis;
+pub use cells::{in_hollow, profile_at, region_entities};
 pub use edit::{intersect_entities, trim_entity, extend_entity, fillet_corner, offset_entity};
 pub use mesh_chain::{tangent_edge_chain, tangent_face_chain, sorted_unique_u32};
 
@@ -355,6 +358,9 @@ pub fn entity_id(e: &SketchEntity) -> &str {
 
 /// 封閉輪廓分組（與 V16 `profile.ts` 一致）：封閉圖元各自成環；開放圖元依端點首尾相接。
 pub fn profile_chains(ents: &[SketchEntity]) -> Vec<Vec<SketchEntity>> {
+    if let Some(chains) = cells::tagged_chains(ents) {
+        return chains;
+    }
     let mut chains: Vec<Vec<SketchEntity>> = ents.iter().filter(|e| is_closed_entity(e)).cloned().map(|e| vec![e]).collect();
     let open: Vec<(&SketchEntity, [Vec2; 2])> = ents
         .iter()

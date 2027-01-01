@@ -2,7 +2,7 @@
 
 use doc::{Doc, SceneNode};
 use eframe::egui;
-use geom::{LengthUnit, SketchEntity, SketchRegion, sketch_entities_sig};
+use geom::{LengthUnit, SketchEntity, SketchRegion};
 use glam::{DVec3, Vec3};
 use session::Command;
 use crate::sketch_ctrl::{SketchSession, SketchUiAction, constraint_badges};
@@ -225,7 +225,7 @@ fn sketch_toolbar_snapshot(
 ) {
         match doc.find(&ss.sketch_id) {
             Some(SceneNode::Sketch(sk)) => {
-                let sig = sketch_entities_sig(&sk.entities);
+                let sig = sk.region_sig();
                 let sel: Vec<geom::SketchEntity> = ss
                     .selected_entity_ids
                     .iter()

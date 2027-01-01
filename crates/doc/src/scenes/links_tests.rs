@@ -158,6 +158,9 @@ fn a_sketch_keeps_its_host_only_when_the_host_is_there() {
             entities: Vec::new(),
             constraints: Vec::new(),
             face_contours: None,
+            split: false,
+            on_face: None,
+            fills: Vec::new(),
             host_id: Some(host.clone()),
             hidden: false,
         })

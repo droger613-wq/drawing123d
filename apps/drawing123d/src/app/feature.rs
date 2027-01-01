@@ -4,7 +4,7 @@ use doc::{SceneNode, mat_to_t};
 use drawing123d_engine::direct::WorkerTask;
 use crate::feature_ctrl::{FeatureKind, FeatureSession};
 use geom::import2d::in_face;
-use geom::{BoolOp, Geom, Transform, geom_key, sketch_entities_sig};
+use geom::{BoolOp, Geom, Transform, geom_key};
 use glam::{DMat4, DVec3, Vec3};
 use session::Command;
 use crate::sketch_ctrl::SketchSession;
@@ -227,7 +227,7 @@ impl App {
             && let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&sk_id)
             && let Some(point) = self
                 .sketch_regions
-                .get(&sketch_entities_sig(&sk.entities))
+                .get(&sk.region_sig())
                 .and_then(|regs| {
                     regs.iter().find(|r| {
                         sk.face_contours
@@ -270,7 +270,7 @@ impl App {
             target = Some((sketch_id.clone(), *point));
         } else if let Some(sk_id) = self.session.selection.first().cloned()
             && let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&sk_id)
-            && let Some(regs) = self.sketch_regions.get(&sketch_entities_sig(&sk.entities))
+            && let Some(regs) = self.sketch_regions.get(&sk.region_sig())
             && let Some(r0) = regs.first()
         {
             target = Some((sk_id, r0.point));

@@ -1223,6 +1223,7 @@ perpendicular = "Lock perpendicular"
 tip = "The next point only moves along this direction; press again to release (key {key}; holding Shift also locks the current inference line)"
 
 [err.sketch]
+face_lost = "“{name}” no longer matches a face of the solid: its lines stay, but it stops following the solid"
 lock_axis = "This plane has no such direction, or the current tool cannot lock a direction"
 lock_along = "Move the cursor over a straight line first, then lock parallel or perpendicular"
 need_plane = "Sketches can only go on a flat face: click a flat face (or empty space for the ground plane)"
@@ -1829,6 +1830,7 @@ body = "Click the target solid first, hold {mod} to add the source solids, then 
 [help.sketch]
 title = "Sketch"
 body = "Choose a sketch tool and click to place points. You can type numbers while drawing (Tab to change field, Enter to confirm); endpoints, midpoints, centers and grid points snap. Press Enter or double-click to finish polylines and splines; Esc cancels. Editing: opening an existing sketch starts with the Select tool — drag the orange endpoints or an edge, or select a line and type its length; also sketch fillet, trim, extend, offset, project."
+body_arch = "Choose a sketch tool and click to place points. You can type numbers while drawing (Tab to change field, Enter to confirm); endpoints, midpoints, centers and grid points snap. Press Enter or double-click to finish polylines and splines; Esc cancels. Editing: opening an existing sketch starts with the Select tool — drag the orange endpoints or an edge, or select a line and type its length; also sketch fillet, trim, extend, offset, project.\nLines cut each other where they cross: one line across a rectangle makes two pieces, and each can be selected and pushed or pulled on its own.\nOn a flat face of a solid, a line that reaches the edges at both ends (or several lines that close a shape with the edges) divides that face into pieces; the solid itself does not change. Use P to push or pull one piece and B to paint it. Moving or resizing the solid updates the pieces."
 
 [help.constraints]
 title = "2D sketch constraints and stretching"
@@ -2192,6 +2194,8 @@ builtin = "Built-in Sans"
 text = "Note"
 
 [msg.core_session]
+face_divided = "The line has divided this face into pieces"
+region_filled = "Piece color updated"
 scene_unshared = "The objects are now independent in this scene"
 scene_not_shared = "The objects are not shared with another scene"
 scene_placed = "Placed in scene \"{a}\""
@@ -2323,6 +2327,7 @@ guide_unchanged = "Guide steps unchanged"
 guide_updated = "Guide steps updated"
 
 [err.core_session]
+not_on_face = "This sketch is not on a face of a solid"
 scene_not_other = "Choose a scene other than the current one"
 scene_place_empty = "Select the objects to place in the scene first"
 scene_missing = "Cannot find this scene"
@@ -4374,6 +4379,7 @@ expand = "Expand tray"
 need_line = "Nothing to erase here; to delete a sketch, click its lines"
 
 [err.paint]
+region_color_only = "Sketch pieces can only take a plain color for now; pick a color in the material panel"
 need_solid = "There is no object to paint here"
 
 [msg.erase]

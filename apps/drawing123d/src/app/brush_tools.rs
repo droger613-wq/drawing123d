@@ -40,7 +40,7 @@ impl EraseStroke {
                 Some((_, ids)) => ids.push(line),
                 None => self.lines.push((sketch, vec![line])),
             },
-            Hit::Top(_) | Hit::Region => {}
+            Hit::Top(_) | Hit::Region(..) => {}
         }
     }
 }
@@ -49,8 +49,8 @@ enum Hit {
     Top(String),
     /// （草圖 id，圖元 id）
     Line(String, String),
-    /// 草圖封閉區域的內部：沒有點在線上，不擦。
-    Region,
+    /// 草圖封閉區域的內部（草圖 id，區域裡的一點）：沒有點在線上，不擦。
+    Region(String, [f64; 2]),
 }
 
 /// 選到的東西底下有沒有能上色的實體。
@@ -73,9 +73,14 @@ impl App {
             // 線貼在面上時線優先，和一般點選的規則相同
             let sketch = pick_sketch(orig, dir, per_px, &sketches)
                 .filter(|s| solid.as_ref().is_none_or(|so| s.distance <= so.distance + 0.8));
+            let sketch = sketch.filter(|s| !matches!(&s.kind, SketchPickKind::Entity(line) if self.is_face_outline(&s.sketch_id, line)));
             match sketch.map(|s| (s.sketch_id, s.kind)) {
                 Some((id, SketchPickKind::Entity(line))) => Some(Hit::Line(id, line)),
-                Some((_, SketchPickKind::Region(_))) => Some(Hit::Region),
+                Some((id, SketchPickKind::Region(i))) => {
+                    let Some(SceneNode::Sketch(sk)) = self.doc().find(&id) else { return None };
+                    let region = self.sketch_regions.get(&sk.region_sig()).and_then(|r| r.get(i))?;
+                    Some(Hit::Region(id, region.point))
+                }
                 None => solid.map(|s| Hit::Top(s.top_id)),
             }
         };
@@ -90,8 +95,9 @@ impl App {
         let hit = self.brush_hits(&[[x, y]], w, h).pop();
         match (tool, hit) {
             (Armed::Paint, Some(Hit::Top(id))) => self.paint(id),
+            (Armed::Paint, Some(Hit::Region(id, point))) => self.paint_region(id, point),
             (Armed::Paint, _) => self.set_err(self.tr("err.paint.need_solid").to_owned()),
-            (_, Some(Hit::Region) | None) => self.set_err(self.tr("err.erase.need_line").to_owned()),
+            (_, Some(Hit::Region(..)) | None) => self.set_err(self.tr("err.erase.need_line").to_owned()),
             (_, Some(hit)) => {
                 let mut stroke = EraseStroke::default();
                 stroke.add(hit);

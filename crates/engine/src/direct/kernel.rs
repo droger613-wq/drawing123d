@@ -312,6 +312,9 @@ impl GeometryKernel for OcctManifoldKernel {
             }
             let tris = raw[o..o + need].iter().map(|&v| v as f32).collect();
             o += need;
+            if geom::sketch::in_hollow(entities, [x, y]) {
+                continue;
+            }
             out.push(SketchRegion {
                 area,
                 point: [x, y],

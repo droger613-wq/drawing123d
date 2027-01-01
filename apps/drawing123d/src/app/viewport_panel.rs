@@ -4,7 +4,7 @@ use doc::SceneNode;
 use drawing123d_engine::direct::WorkerTask;
 use eframe::egui;
 use geom::sketch::{sorted_unique_u32, tangent_edge_chain, tangent_face_chain};
-use geom::{DisplayMesh, geom_key, sketch_entities_sig};
+use geom::{DisplayMesh, geom_key};
 use glam::{DMat4, DVec3, Vec3};
 use session::Command;
 use crate::sketch_ctrl::{SketchClickAction, SketchTool};
@@ -486,11 +486,14 @@ impl App {
             self.face_snap_hover_update(
                 orig, dir, local_x, local_y, width, height,
             );
-        } else if let Some(ss) = &mut self.sketch_session {
+        } else if self.sketch_session.is_some() {
+            let shown = self.sketch_session.as_ref().and_then(|ss| match self.session.doc.find(&ss.sketch_id) {
+                Some(SceneNode::Sketch(sk)) => Some(self.with_drawn_outline(sk)),
+                _ => None,
+            });
             // v0.18 Stage 5：拖曳中不更新 hover，免得 hover_snap 蓋掉拖曳位置。
-            if !ss.drag_active()
-                && let Some(SceneNode::Sketch(sk)) =
-                    self.session.doc.find(&ss.sketch_id).cloned()
+            if let Some(ss) = self.sketch_session.as_mut().filter(|ss| !ss.drag_active())
+                && let Some(shown) = shown
                 && let Some(world) = self.session.doc.world_of(&ss.sketch_id)
             {
                 let origin_w = world.transform_point3(DVec3::ZERO).as_vec3();
@@ -499,7 +502,7 @@ impl App {
                     orig,
                     dir,
                     world,
-                    &sk.entities,
+                    &shown,
                     wpp,
                     alt_no_snap,
                     &solid_snaps,
@@ -973,7 +976,7 @@ impl App {
                         self.session.doc.find(&sh.sketch_id)
                         && let Some(reg) = self
                             .sketch_regions
-                            .get(&sketch_entities_sig(&sk.entities))
+                            .get(&sk.region_sig())
                             .and_then(|rs| rs.get(ri))
                     {
                         self.sub_sel = Some(SubSelection::SketchRegion {

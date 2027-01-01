@@ -266,6 +266,7 @@ pub(crate) struct App {
     pub(crate) tray: super::tray_ui::TrayState,
     /// 橡皮擦拖到一半劃過的東西。
     pub(super) erase_stroke: Option<super::brush_tools::EraseStroke>,
+    pub(super) face_work: super::face_sketch::FaceWork,
     pub(crate) last_vp_aspect: f32,
     pub(crate) doc_rev: u64,
     pub(crate) gizmo: GizmoController,
@@ -378,6 +379,7 @@ impl App {
             show_exploded: false,
             tray: Default::default(),
             erase_stroke: None,
+            face_work: Default::default(),
             last_vp_aspect: 16.0 / 9.0,
             doc_rev: 0,
             gizmo: GizmoController::new(),
@@ -725,7 +727,7 @@ impl App {
     /// 不走 anim_guard——呼叫端（草圖逐條約束、123dx 匯入）本來就
     /// 需要逐條收錯誤或自訂後續訊息，行為與收斂前一致。
     pub(crate) fn exec_collect(&mut self, cmd: Command) -> Result<String, String> {
-        let msg = self.session.execute(cmd)?;
+        let msg = self.session.execute(self.with_face_outline(cmd))?;
         self.doc_rev = self.doc_rev.wrapping_add(1);
         self.gizmo.prompt = None;
         Ok(msg)
@@ -747,6 +749,9 @@ impl App {
         }) {
             Ok(_) => {
                 let mut failed: Option<String> = None;
+                // 面的輪廓不能被約束拉走
+                let free = |c: &SketchConstraint| !c.entity_ids().iter().any(|e| self.is_face_outline(&sketch_id, e));
+                let constraints: Vec<_> = constraints.into_iter().filter(free).collect();
                 for c in constraints {
                     if let Err(e) = self.exec_collect(Command::AddConstraint {
                         sketch_id: sketch_id.clone(),
@@ -834,7 +839,7 @@ impl App {
     /// Undo 粒度由 session 的交易邊界決定，不要繞過直接改 doc。
     pub(crate) fn exec(&mut self, cmd: Command) {
         // 錄製動畫中只允許擺放類指令（見 anim_ctrl.rs）
-        let cmd = match self.anim_guard(cmd) {
+        let cmd = match self.anim_guard(self.with_face_outline(cmd)) {
             Ok(cmd) => cmd,
             Err(err) => {
                 self.inspector.force_resync();

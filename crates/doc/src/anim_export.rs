@@ -356,7 +356,7 @@ impl Doc {
                 used.then(|| {
                     let face = ExportFace {
                         name: s.node.name.clone(),
-                        entities: s.node.entities.clone(),
+                        entities: s.node.region_entities().into_owned(),
                         contours: s.node.face_contours.clone(),
                     };
                     (target, face)

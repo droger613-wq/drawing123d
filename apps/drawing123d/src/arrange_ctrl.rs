@@ -20,7 +20,7 @@ use crate::resize_ctrl::ResizeTool;
 use doc::{Doc, SceneNode};
 use egui::{vec2, Align2, Color32, Context, Id, Margin, Order, Rect, RichText};
 use geom::align::{combined_box, is_aligned, AlignHandle, AlignMode};
-use geom::{geom_key, sketch_entities_sig, BBox, DisplayMesh, LengthUnit, SketchRegion};
+use geom::{geom_key, BBox, DisplayMesh, LengthUnit, SketchRegion};
 use glam::{DVec3, Vec3};
 use i18n::I18n;
 use session::Command;
@@ -107,7 +107,7 @@ impl ArrangeCore<'_> {
         crate::anim_ctrl::display_sketches(self.doc, self.anim, self.explode_percent)
             .into_iter()
             .map(|sk| {
-                let sig = sketch_entities_sig(&sk.node.entities);
+                let sig = sk.node.region_sig();
                 let regs = self.sketch_regions.get(&sig).map(Vec::as_slice).unwrap_or(&[]);
                 viewport::subpick::SketchPickTarget {
                     sketch_id: sk.node.id.as_str(),

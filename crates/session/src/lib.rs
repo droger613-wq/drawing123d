@@ -29,6 +29,7 @@ mod extrude_cut;
 mod visit;
 
 pub use command::{Command, FeatureBoolMode, HoleSpecScope, ShellDir};
+pub use exec::face_sketch::outline_matrix;
 pub use extrude_cut::SketchSweep;
 pub use edit_state::{PartEditState, SharedHoleEditState};
 
@@ -84,7 +85,11 @@ impl Session {
         // 場景指令、復原與重做換的是整份內容；編輯零件或共用孔時文件是暫時的
         let whole = is_scene_command(&cmd) || matches!(cmd, Command::Undo | Command::Redo) || self.editing_part();
         let models = (!whole).then(|| self.doc.model_frames());
+        let hosts = (!whole).then(|| self.doc.host_frames());
         let msg = self.dispatch(cmd)?;
+        if let Some(hosts) = hosts {
+            self.doc.follow_hosts(&hosts);
+        }
         if let Some(models) = models.filter(|_| !self.editing_part()) {
             self.doc.sync_models(&models);
         }
@@ -337,7 +342,9 @@ impl Session {
         for g in &geoms {
             let _ = kernel_api::verified_mesh(kernel, g)?;
         }
-        self.execute(cmd)
+        let msg = self.execute(cmd)?;
+        self.refresh_faces(kernel);
+        Ok(msg)
     }
 
     /// 同步執行的布林輔助（供無頭測試／CLI 使用；桌面端 UI 也可交給 KernelWorker 非同步算完再呼叫 Commit）。
@@ -505,6 +512,8 @@ fn is_sketch_command(cmd: &Command) -> bool {
         Command::AutoConstrain { .. } |
         Command::AddFacePrim { .. } |
         Command::SetSketchEntities { .. } |
+        Command::DivideFace { .. } |
+        Command::SetRegionFill { .. } |
         Command::Erase { .. } |
         Command::AddConstraint { .. } |
         Command::RemoveConstraint { .. } |

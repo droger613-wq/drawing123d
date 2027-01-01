@@ -5,7 +5,7 @@ use eframe::egui;
 use crate::feature_ctrl::{FeatureKind, RevolveAxisMode};
 use geom::import2d::in_face;
 use geom::sketch::sample_entity;
-use geom::{SketchEntity, geom_key, sketch_entities_sig};
+use geom::{SketchEntity, geom_key};
 use glam::{DMat4, DVec3, Vec3};
 use session::Command;
 use viewport::subpick::{edge_world_segments, face_triangle_positions};
@@ -187,16 +187,17 @@ impl App {
             .selection
             .iter()
             .any(|s| s == sk.top_id || s == &sk.node.id);
-        self.overlay_sketch_fills(&sk, sketch_fills);
+        self.overlay_sketch_fills(&sk, editing, sketch_fills);
         self.overlay_sketch_entities(&sk, editing, selected_sk, thick_lines, point_markers);
     }
 
     fn overlay_sketch_fills(
         &self,
         sk: &doc::FlatSketch<'_>,
+        editing: bool,
         sketch_fills: &mut Vec<SketchFillOverlay>,
     ) {
-        let sig = sketch_entities_sig(&sk.node.entities);
+        let sig = sk.node.region_sig();
         if let Some(regs) = self.sketch_regions.get(&sig) {
             let face = sk.node.face_contours.as_ref();
             // 「2D 面」的內孔不填色
@@ -224,6 +225,10 @@ impl App {
                     [0.18, 0.62, 0.98, 0.30]
                 } else if let Some([r, g, b]) = self.anim.play_color(&sk.node.id).and_then(crate::anim_ctrl::rgb) {
                     [r, g, b, 0.6]
+                } else if let Some([r, g, b]) = sk.node.fills.iter().rfind(|f| reg.holds(f.point)).and_then(|f| crate::anim_ctrl::rgb(&f.color)) {
+                    [r, g, b, 1.0]
+                } else if sk.node.on_face.is_some() && !editing {
+                    continue; // 貼在面上的區塊看到的就是那一面
                 } else if face.is_some() {
                     [0.14, 0.54, 0.92, 0.38]
                 } else {

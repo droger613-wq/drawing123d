@@ -29,7 +29,7 @@ fn resolve_point<K: GeometryKernel>(
         return Ok(p);
     }
     let regions = kernel
-        .sketch_regions(&sk.entities)
+        .sketch_regions(&sk.region_entities())
         .map_err(|e| ApiError::new(Code::Kernel, e))?;
     match regions.len() {
         0 => Err(ApiError::new(Code::Op, "草圖沒有封閉區域")),
@@ -72,7 +72,7 @@ pub fn extrude<K: GeometryKernel>(
     let sweep = SketchSweep { sketch_id: sketch, point, dist, draft: draft_deg, mode };
     let through = if sweep.cuts() {
         let regions = kernel
-            .sketch_regions(&sketch_node(session, sketch)?.entities)
+            .sketch_regions(&sketch_node(session, sketch)?.region_entities())
             .map_err(|e| ApiError::new(Code::Kernel, e))?;
         session.solids_cut_through(sweep, &regions, |g| kernel.mesh(g).ok().map(|out| Cow::Owned(out.mesh)))
     } else {

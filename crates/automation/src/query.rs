@@ -332,7 +332,7 @@ fn sketch_entry<K: GeometryKernel>(kernel: &mut K, f: &FlatSketch) -> Value {
         entry["regions"] = json!([]);
         return entry;
     }
-    match kernel.sketch_regions(&f.node.entities) {
+    match kernel.sketch_regions(&f.node.region_entities()) {
         Ok(regions) => {
             let list: Vec<Value> = regions
                 .iter()

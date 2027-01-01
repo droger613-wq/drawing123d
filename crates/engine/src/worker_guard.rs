@@ -63,6 +63,10 @@ fn error_reply(task: &WorkerTask) -> Reply {
                 result: Err(e),
             })
         }
+        WorkerTask::FaceOutline { tag, .. } => {
+            let tag = *tag;
+            Box::new(move |e| WorkerDone::FaceOutline { tag, result: Err(e) })
+        }
         WorkerTask::OcctBoolean {
             request_id,
             op,

@@ -83,7 +83,7 @@ impl Session {
                     Some(SceneNode::Sketch(sk)) => {
                         let w = self.doc.world_of(&sketch_id).ok_or("無法計算草圖座標")?;
                         (
-                            sk.entities.clone(),
+                            sk.profile_at(point),
                             sk.face_contours.clone(),
                             sk.host_id.clone(),
                             mat_to_t(w),
@@ -156,7 +156,7 @@ impl Session {
                 let (entities, host_id, world_t) = match self.doc.find(&sketch_id) {
                     Some(SceneNode::Sketch(sk)) => {
                         let w = self.doc.world_of(&sketch_id).ok_or("無法計算草圖座標")?;
-                        (sk.entities.clone(), sk.host_id.clone(), mat_to_t(w))
+                        (sk.profile_at(point), sk.host_id.clone(), mat_to_t(w))
                     }
                     _ => return Err("找不到指定的草圖".into()),
                 };

@@ -64,6 +64,9 @@ fn run_compute_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> Worker
             sketch_id,
             result: kernel.project_face(&geom, face, &matrix),
         },
+        WorkerTask::FaceOutline { tag, geom, face, matrix } => {
+            WorkerDone::FaceOutline { tag, result: kernel.project_face(&geom, face, &matrix) }
+        }
         WorkerTask::OcctBoolean {
             request_id,
             op,

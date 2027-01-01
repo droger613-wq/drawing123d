@@ -4,7 +4,7 @@ use super::state::App;
 use crate::feature_ctrl::FeatureKind;
 use doc::SceneNode;
 use drawing123d_engine::direct::WorkerTask;
-use geom::{Geom, geom_key, sketch_entities_sig};
+use geom::{Geom, geom_key};
 use glam::DMat4;
 use session::SketchSweep;
 use std::borrow::Cow;
@@ -33,7 +33,7 @@ impl App {
         fs.through = match &fs.kind {
             FeatureKind::ExtrudeSketch { sketch_id, point, .. } => {
                 let regions = match self.session.doc.find(sketch_id) {
-                    Some(SceneNode::Sketch(sk)) => self.sketch_regions.get(&sketch_entities_sig(&sk.entities)),
+                    Some(SceneNode::Sketch(sk)) => self.sketch_regions.get(&sk.region_sig()),
                     _ => None,
                 };
                 let sweep = SketchSweep { sketch_id, point: *point, dist: fs.dist, draft: fs.draft, mode: fs.bool_mode };

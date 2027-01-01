@@ -98,6 +98,12 @@ drawing123d-cli snapshot part-out.d123 --out part.png --view iso
   (`union` / `cut` / `common`). The result is a new object; inputs are
   consumed. For cut tools, overshoot the target (e.g. a hole cylinder
   starting below the plate and ending above it) for a clean cut.
+- **Dividing a face:** `divide_face` cuts a flat face into pieces with
+  polylines (world coordinates; both ends must reach the face's edges).
+  It adds a sketch on that face and leaves the solid unchanged. Read each
+  piece's `area` and `point` from `query`, then `extrude` one piece
+  (`point`) or colour it with `fill_region`. Lines in any new sketch also
+  cut each other where they cross.
 - **Face/edge references** (`shell.faces`, `fillet`/`chamfer`/`edge_tweak`
   `.edges`, `face_extrude.face`) accept index lists, `"all"` (not for
   `face`), or **semantic selectors** (next section). Prefer selectors:
