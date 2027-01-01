@@ -73,6 +73,7 @@ fn all_ids(nodes: &[SceneNode], out: &mut Vec<String>) {
 
 fn solid(id: &str) -> SceneNode {
     SceneNode::Solid(SolidNode {
+        build: None,
         mark: Default::default(),
         id: id.into(),
         name: "方塊 1".into(),
@@ -425,6 +426,7 @@ fn new_ids_never_collide_with_loaded_ids() {
         .map(|n| solid(&format!("s_{n}")))
         .collect();
     let mut nodes = vec![SceneNode::Group(GroupNode {
+        opening: None,
         mark: Default::default(),
         id: format!("g_{}", base + 500),
         name: "群組 1".into(),
@@ -462,6 +464,7 @@ fn new_ids_never_collide_with_loaded_ids() {
 fn load_repairs_duplicate_ids() {
     let mut doc = Doc::default();
     let group = SceneNode::Group(GroupNode {
+        opening: None,
         mark: Default::default(),
         id: "g_7".into(),
         name: "群組 1".into(),

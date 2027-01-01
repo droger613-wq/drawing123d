@@ -1,7 +1,7 @@
 //! 底層（`session`、`doc`、`geom`、`engine`、`cadrum`）回傳的訊息是中文，這裡在顯示前換成目前語系。
 //! 網格轉實體與自由曲面的訊息在 `mesh_msg.rs`、`nurbs_msg.rs`，匯入、網格造型與物理的在 `detail_msg.rs`，多個場景與出入口的在 `scene_msg.rs`，其餘都收在這裡。
 //! 新增訊息只要在兩張表各加一列，並在兩個語系檔補上同一個 key。
-use crate::{detail_msg, scene_msg};
+use crate::{build_msg, detail_msg, scene_msg};
 use i18n::I18n;
 
 /// 整句固定的訊息：(中文原文, 翻譯 key)。zh-TW 的翻譯值必須和原文逐字相同（測試守門）。
@@ -611,7 +611,7 @@ fn localize_line(i18n: &I18n, line: &str) -> String {
 
 /// 整段文字剛好是表裡的一句時回傳翻譯。
 fn whole(i18n: &I18n, text: &str) -> Option<String> {
-    if let Some((_, key)) = EXACT.iter().chain(detail_msg::EXACT).chain(scene_msg::EXACT).find(|(zh, _)| *zh == text) {
+    if let Some((_, key)) = EXACT.iter().chain(detail_msg::EXACT).chain(scene_msg::EXACT).chain(build_msg::EXACT).find(|(zh, _)| *zh == text) {
         return Some(i18n.t(key).to_owned());
     }
     let (key, values) = PATTERNS
@@ -666,6 +666,12 @@ mod tests {
         include_str!("../../../crates/doc/src/figure/act.rs"),
         include_str!("../../../crates/geom/src/figure/act.rs"),
         include_str!("../../../crates/geom/src/figure.rs"),
+        include_str!("../../../crates/geom/src/build.rs"),
+        include_str!("../../../crates/geom/src/build/wall.rs"),
+        include_str!("../../../crates/geom/src/build/trace.rs"),
+        include_str!("../../../crates/geom/src/build/opening.rs"),
+        include_str!("../../../crates/doc/src/build.rs"),
+        include_str!("../../../crates/session/src/exec/build.rs"),
         include_str!("../../../crates/geom/src/figure/preset.rs"),
         include_str!("../../../crates/geom/src/glb/figure.rs"),
         include_str!("../../../crates/geom/src/glb/import.rs"),
@@ -750,7 +756,7 @@ mod tests {
     }
 
     fn samples() -> Vec<String> {
-        let exact = EXACT.iter().chain(scene_msg::EXACT).map(|(zh, _)| (*zh).to_owned());
+        let exact = EXACT.iter().chain(scene_msg::EXACT).chain(build_msg::EXACT).map(|(zh, _)| (*zh).to_owned());
         let patterns = PATTERNS.iter().chain(scene_msg::PATTERNS).map(|(parts, _)| join(parts, ["1", "2", "3", "4"]));
         exact.chain(patterns).collect()
     }
@@ -758,7 +764,7 @@ mod tests {
     #[test]
     fn zh_tw_values_match_the_source_text() {
         let zh = I18n::new("zh-TW");
-        for (text, key) in EXACT.iter().chain(scene_msg::EXACT) {
+        for (text, key) in EXACT.iter().chain(scene_msg::EXACT).chain(build_msg::EXACT) {
             assert_eq!(zh.t(key), *text, "{key}");
         }
         for (parts, key) in PATTERNS.iter().chain(scene_msg::PATTERNS) {
@@ -768,7 +774,7 @@ mod tests {
 
     #[test]
     fn source_text_still_exists_in_lower_layers() {
-        let exact = EXACT.iter().chain(scene_msg::EXACT).map(|(zh, _)| *zh);
+        let exact = EXACT.iter().chain(scene_msg::EXACT).chain(build_msg::EXACT).map(|(zh, _)| *zh);
         let parts = PATTERNS.iter().chain(scene_msg::PATTERNS).flat_map(|(p, _)| p.iter().copied());
         for text in exact.chain(parts) {
             assert!(SOURCES.iter().any(|s| s.contains(text)), "底層找不到這段文字：{text}");

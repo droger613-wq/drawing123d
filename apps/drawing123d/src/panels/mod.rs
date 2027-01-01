@@ -75,6 +75,7 @@ mod tests {
     #[test]
     fn make_part_only_for_single_solid_outside_part_edit() {
         let solid = SceneNode::Solid(doc::SolidNode {
+            build: None,
             mark: Default::default(),
             id: "s1".into(),
             name: "方塊 1".into(),
@@ -99,6 +100,7 @@ mod tests {
         // 多選／未選（single 為 None）不顯示
         assert_eq!(make_part_target(None, false), None);
         let group = SceneNode::Group(doc::GroupNode {
+            opening: None,
             mark: Default::default(),
             id: "g1".into(),
             name: "群組".into(),
@@ -139,6 +141,7 @@ mod tests {
     #[test]
     fn mesh_node_detected_for_context_bar() {
         let mesh = SceneNode::Solid(doc::SolidNode {
+            build: None,
             mark: Default::default(),
             id: "m1".into(),
             name: "Mad_Hellbender_baseless_0".into(),

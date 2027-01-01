@@ -58,6 +58,7 @@ mod interact_record_ui;
 mod interact_track_ui;
 mod interact_ui;
 mod marks_ui;
+pub(crate) mod build_ui;
 mod material_window;
 mod overlays;
 mod root_domains_ui;

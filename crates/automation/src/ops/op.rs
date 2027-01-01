@@ -46,6 +46,64 @@ pub enum Op {
     OpenGroup { id: String },
     CloseGroup { #[serde(default)] all: bool },
     Duplicate { ids: Vec<String> },
+    /// 牆：給折線的點，或用一張草圖的線。
+    AddWall {
+        #[serde(default)]
+        points: Vec<[f64; 2]>,
+        #[serde(default)]
+        closed: bool,
+        sketch: Option<String>,
+        #[serde(default)]
+        lines: Vec<String>,
+        thickness: Option<f64>,
+        height: Option<f64>,
+        #[serde(default)]
+        align: geom::build::WallAlign,
+        #[serde(default)]
+        pos: [f64; 3],
+    },
+    AddSlab {
+        #[serde(default)]
+        points: Vec<[f64; 2]>,
+        sketch: Option<String>,
+        point: Option<[f64; 2]>,
+        thickness: Option<f64>,
+        #[serde(default)]
+        below: bool,
+        #[serde(default)]
+        pos: [f64; 3],
+    },
+    AddOpening {
+        wall: String,
+        kind: geom::build::OpeningKind,
+        segment: Option<usize>,
+        along: Option<f64>,
+        sill: Option<f64>,
+        width: Option<f64>,
+        height: Option<f64>,
+        flip: Option<bool>,
+        turn: Option<bool>,
+    },
+    EditWall {
+        id: String,
+        thickness: Option<f64>,
+        height: Option<f64>,
+        align: Option<geom::build::WallAlign>,
+        points: Option<Vec<[f64; 2]>>,
+        segment: Option<usize>,
+        length: Option<f64>,
+    },
+    EditSlab { id: String, thickness: f64 },
+    EditOpening {
+        id: String,
+        segment: Option<usize>,
+        along: Option<f64>,
+        sill: Option<f64>,
+        width: Option<f64>,
+        height: Option<f64>,
+        flip: Option<bool>,
+        turn: Option<bool>,
+    },
     AddFace {
         kind: FaceKind,
         #[serde(default)]

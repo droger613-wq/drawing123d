@@ -424,6 +424,9 @@ impl Camera {
     }
 }
 
+/// 三角形邊上放寬的比例：f32 的誤差會讓剛好打在兩片接縫上的射線兩片都算沒打中，穿到後面去。
+const SEAM: f32 = 1e-5;
+
 pub fn ray_triangle(orig: Vec3, dir: Vec3, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<f32> {
     let e1 = v1 - v0;
     let e2 = v2 - v0;
@@ -435,12 +438,12 @@ pub fn ray_triangle(orig: Vec3, dir: Vec3, v0: Vec3, v1: Vec3, v2: Vec3) -> Opti
     let f = 1.0 / a;
     let s = orig - v0;
     let u = f * s.dot(h);
-    if !(0.0..=1.0).contains(&u) {
+    if !(-SEAM..=1.0 + SEAM).contains(&u) {
         return None;
     }
     let q = s.cross(e1);
     let v = f * dir.dot(q);
-    if v < 0.0 || u + v > 1.0 {
+    if v < -SEAM || u + v > 1.0 + SEAM {
         return None;
     }
     let t = f * e2.dot(q);
@@ -519,6 +522,19 @@ pub fn pick_solid_mesh(
 mod tests {
     use super::*;
     use geom::WeldedMesh;
+
+    /// 從實際漏掉的角度，一路打在長方形面的對角線上。
+    #[test]
+    fn a_ray_on_the_seam_does_not_slip_through() {
+        let p = [[-75.0, 0.0], [4075.0, 0.0], [4075.0, 3000.0], [-75.0, 3000.0]].map(|[x, z]: [f32; 2]| Vec3::new(x, -75.0, z));
+        let eye = Vec3::new(7809.0, -6376.63, 7309.0);
+        for i in 1..1000 {
+            let at = p[0].lerp(p[2], i as f32 / 1000.0);
+            let dir = (at - eye).normalize();
+            let hit = [[0, 1, 2], [0, 2, 3]].iter().any(|t| ray_triangle(eye, dir, p[t[0]], p[t[1]], p[t[2]]).is_some());
+            assert!(hit, "{at}");
+        }
+    }
 
     #[test]
     fn camera_ray_hits_box_face() {

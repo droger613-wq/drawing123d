@@ -4,6 +4,7 @@
 //! 是為了讓各輸入子模組共用同一份，而不是各自藏在 App 欄位裡。
 use crate::UiProfile;
 use crate::sketch_ctrl::SketchTool;
+use geom::build::OpeningKind;
 use glam::{DVec3, Vec3};
 use i18n::I18n;
 use viewport::gizmo::GizmoHandle;
@@ -26,12 +27,14 @@ pub(crate) enum Armed {
     Erase,
     /// 顏料桶：點到的物體套用材質；同樣用到換工具為止。
     Paint,
+    /// 門窗：點牆就放一個，用到換工具為止。
+    Opening(OpeningKind),
 }
 
 impl Armed {
     /// 點一下就作用、作用後不結束的工具；不走「選到目標就開始」的流程。
     pub(crate) fn is_brush(self) -> bool {
-        matches!(self, Self::Erase | Self::Paint)
+        matches!(self, Self::Erase | Self::Paint | Self::Opening(_))
     }
 
     /// 已翻譯的操作提示（狀態列與游標提示共用），顯示時才翻譯。
@@ -50,6 +53,7 @@ impl Armed {
             Self::SketchPlane(_) => "panel.hint.armed_sketch_plane",
             Self::Erase => "panel.hint.armed_erase",
             Self::Paint => "panel.hint.armed_paint",
+            Self::Opening(_) => "panel.hint.armed_opening",
         })
     }
 }

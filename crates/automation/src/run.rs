@@ -185,6 +185,11 @@ fn run_one(
         created = vec![session.doc.scenes().active().to_owned()];
     }
 
+    if matches!(op, Op::AddOpening { .. }) {
+        // 別名指向門窗本身，裡面的框和門片不算
+        created.retain(|id| session.doc.opening(id).is_some());
+    }
+
     Ok(Step { op: op_name, message, alias, created, removed, modified })
 }
 
@@ -203,7 +208,7 @@ fn schema_field(message: &str) -> Option<String> {
     None
 }
 
-/// 把 id 引用欄位的 `$名稱` 換成實際的 id：單值欄位是 `id`、`sketch`、`host`
+/// 把 id 引用欄位的 `$名稱` 換成實際的 id：單值欄位是 `id`、`sketch`、`host`、`wall`
 /// 與所有以 `_id` 結尾的鍵名（`sketch_id`、`constraint_id`、`part_id`、
 /// `spec_id`、`hole_id`、`assembly_id`、`instance_id`、`from_spec_id`…），
 /// 陣列欄位是 `ids` 與所有以 `_ids` 結尾的鍵名。巢狀物件／陣列裡的同名鍵
@@ -215,7 +220,7 @@ fn resolve_aliases(v: &mut Value, aliases: &BTreeMap<String, Vec<String>>, last:
     match v {
         Value::Object(map) => {
             for (key, val) in map.iter_mut() {
-                let single = matches!(key.as_str(), "id" | "sketch" | "host") || key.ends_with("_id");
+                let single = matches!(key.as_str(), "id" | "sketch" | "host" | "wall") || key.ends_with("_id");
                 if single
                     && let Value::String(s) = val
                     && let Some(name) = s.strip_prefix('$')
@@ -562,6 +567,7 @@ mod tests {
             "op": "set_constraint_enabled",
             "sketch_id": "$s",
             "constraint_id": "$c",
+            "wall": "$s",
             "from_spec_id": "$spec",
             "ids": ["$many", "keep"],
             "instance_ids": ["$s"],
@@ -572,6 +578,7 @@ mod tests {
         resolve_aliases(&mut v, &aliases, &["last_1".to_owned()]).unwrap();
         assert_eq!(v["sketch_id"], "sketch_1");
         assert_eq!(v["constraint_id"], "c_1");
+        assert_eq!(v["wall"], "sketch_1");
         assert_eq!(v["from_spec_id"], "spec_1");
         assert_eq!(v["ids"], json!(["a_1", "a_2", "keep"]));
         assert_eq!(v["instance_ids"], json!(["sketch_1"]));

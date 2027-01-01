@@ -227,6 +227,7 @@ impl App {
         let mut quick = SketchQuickAction::None;
         egui::ScrollArea::vertical().id_salt("dock_props_scroll").auto_shrink([false, false]).show(ui, |ui| {
             (cmd, quick) = self.inspector_ui(ui, sel_bbox, sel_vol);
+            cmd = self.build_ui(ui).or(cmd.take());
             cmd = self.marks_ui(ui).or(cmd.take());
             cmd = self.scene_members_ui(ui).or(cmd.take());
         });

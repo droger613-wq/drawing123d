@@ -6,6 +6,7 @@
 pub mod anim;
 pub mod anim_export;
 pub mod annot;
+mod build;
 pub mod construction;
 pub mod face_link;
 mod face_paints;
@@ -32,6 +33,7 @@ mod serde_io;
 mod thread;
 mod world_axes;
 
+pub use build::BuildFrames;
 pub use flatten::{EXPLODE_PERCENT_MAX, ExplodeOverride};
 pub use face_link::{FaceLink, HostFrames, RegionFill, StaleFace};
 pub use figure::{Figure, FigurePlan};

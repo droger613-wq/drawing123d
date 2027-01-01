@@ -840,6 +840,7 @@ mod tests {
     fn collect_shared_hole_uses_separates_scene_hosts_from_template() {
         let nodes = vec![
             SceneNode::Solid(SolidNode {
+                build: None,
                 mark: Default::default(),
                 id: "s1".into(),
                 name: "底座".into(),
