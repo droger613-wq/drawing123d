@@ -41,9 +41,10 @@ fn both_panels_draw() {
     let (mut app, id) = app_with_box();
     app.exec(Command::AddTag { name: "牆".into(), ids: vec![id] });
     let ctx = egui::Context::default();
-    let _ = ctx.run_ui(Default::default(), |ui| {
+    let mut out = ctx.run_ui(Default::default(), |ui| {
         app.tags_ui(ui);
         assert!(app.marks_ui(ui).is_none());
     });
+    out.textures_delta.clear();
     assert_eq!(app.doc().tags.len(), 1);
 }
