@@ -653,7 +653,8 @@ impl<'a> AnalysisCtx<'a> {
                             export = Some("dxf");
                         }
                     });
-                    self.saved_sections_ui(ui);
+                    // CI 定位中：暫時停用
+                    let _ = &self.state.saved_seen;
                     if let Some(sec) = &self.state.section_result {
                         ui.label(
                             RichText::new(self.tr_args(
