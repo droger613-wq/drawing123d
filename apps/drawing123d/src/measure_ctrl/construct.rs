@@ -6,7 +6,7 @@ use doc::annot::{self, AnnotationKind};
 use doc::{Doc, construction};
 use egui::{Context, Id, Key, Pos2, RichText};
 use geom::LengthUnit;
-use glam::{DVec3, Vec3};
+use glam::DVec3;
 use i18n::I18n;
 use ui_kit::{num_field_length, num_field_unit};
 use viewport::Camera;
@@ -217,6 +217,7 @@ impl ArrangeCtx<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Vec3;
 
     /// 方塊頂面的前緣拉一條平行線，輸入 7 就離 7 mm。
     #[test]

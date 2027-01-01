@@ -586,12 +586,12 @@ impl ArrangeView<'_> {
     pub(crate) fn annotation_overlays(&self, lines: &mut Vec<ThickLineSegment>, points: &mut Vec<PointMarker>) {
         let v = |p: Point| DVec3::from_array(p).as_vec3();
         let dot = |p: Point, color, size_px| PointMarker { pos: v(p), color, size_px, depth_test: false };
-        let mut draw = |segments: &[[Point; 2]], color, width_px| {
+        let draw = |lines: &mut Vec<ThickLineSegment>, segments: &[[Point; 2]], color, width_px| {
             lines.extend(segments.iter().map(|s| ThickLineSegment { a: v(s[0]), b: v(s[1]), color, width_px, depth_test: false }));
         };
         if self.annotation_prefs.visible {
             for shape in self.core.doc.annotations.iter().filter_map(|x| x.kind.shape_with_unit(self.core.unit)) {
-                draw(&shape.segments, ANN_LINE, 1.6);
+                draw(lines, &shape.segments, ANN_LINE, 1.6);
                 if let Some(p) = shape.dot {
                     points.push(dot(p, ANN_LINE, 8.0));
                 }
@@ -605,11 +605,11 @@ impl ArrangeView<'_> {
             lines.extend(construct::long_line(&self.core.camera, p, dir, ACTIVE_LINE));
         }
         match t.preview(&self.annotation_prefs).and_then(|k| k.shape_with_unit(self.core.unit)) {
-            Some(shape) => draw(&shape.segments, ACTIVE_LINE, 2.2),
+            Some(shape) => draw(lines, &shape.segments, ACTIVE_LINE, 2.2),
             // 角度的第一邊還沒有夾角，只拉一條線
             None => {
                 if let (MeasureMode::Angle, [vertex], Some(h)) = (t.mode, t.points.as_slice(), &t.hover) {
-                    draw(&[[vertex.p, h.point.as_dvec3().to_array()]], ACTIVE_LINE, 2.2);
+                    draw(lines, &[[vertex.p, h.point.as_dvec3().to_array()]], ACTIVE_LINE, 2.2);
                 }
             }
         }
