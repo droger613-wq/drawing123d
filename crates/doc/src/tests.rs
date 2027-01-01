@@ -73,6 +73,7 @@ fn all_ids(nodes: &[SceneNode], out: &mut Vec<String>) {
 
 fn solid(id: &str) -> SceneNode {
     SceneNode::Solid(SolidNode {
+        mark: Default::default(),
         id: id.into(),
         name: "方塊 1".into(),
         auto: None,
@@ -424,6 +425,7 @@ fn new_ids_never_collide_with_loaded_ids() {
         .map(|n| solid(&format!("s_{n}")))
         .collect();
     let mut nodes = vec![SceneNode::Group(GroupNode {
+        mark: Default::default(),
         id: format!("g_{}", base + 500),
         name: "群組 1".into(),
         auto: None,
@@ -460,6 +462,7 @@ fn new_ids_never_collide_with_loaded_ids() {
 fn load_repairs_duplicate_ids() {
     let mut doc = Doc::default();
     let group = SceneNode::Group(GroupNode {
+        mark: Default::default(),
         id: "g_7".into(),
         name: "群組 1".into(),
         auto: None,
@@ -470,6 +473,7 @@ fn load_repairs_duplicate_ids() {
         props: Vec::new(),
     });
     let sketch = SceneNode::Sketch(SketchNode {
+        mark: Default::default(),
         id: "k_8".into(),
         name: "草圖 1".into(),
         auto: None,
@@ -2391,6 +2395,7 @@ fn explode_free_objects_include_sketches_and_roundtrip() {
         None,
     );
     doc.nodes.push(SceneNode::Sketch(SketchNode {
+        mark: Default::default(),
         id: "sk_1".into(),
         name: "草圖 1".into(),
         auto: None,

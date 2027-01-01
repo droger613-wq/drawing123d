@@ -20,11 +20,12 @@ pub(super) struct Counts {
     pub hidden: u64,
 }
 
-pub(super) fn expanded_counts(model: &SkpModel) -> Result<Counts, String> {
+/// `with_off_tags`：關著的標記上的擺放也算。
+pub(super) fn expanded_counts(model: &SkpModel, with_off_tags: bool) -> Result<Counts, String> {
     let hidden_layers: HashSet<&str> = model
         .layers
         .iter()
-        .filter(|l| l.hidden)
+        .filter(|l| l.hidden && !with_off_tags)
         .map(|l| l.name.as_str())
         .collect();
     let mut walker = Walker {

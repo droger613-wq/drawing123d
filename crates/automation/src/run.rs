@@ -624,6 +624,7 @@ mod tests {
         });
         doc.nodes = vec![
             SceneNode::Instance(InstanceNode {
+                mark: Default::default(),
                 id: "inst_1".into(),
                 name: "實例".into(),
                 auto: None,
@@ -638,6 +639,7 @@ mod tests {
                 props: Vec::new(),
             }),
             SceneNode::Assembly(AssemblyNode {
+                mark: Default::default(),
                 id: "asm_1".into(),
                 name: "組裝".into(),
                 auto: None,
@@ -665,6 +667,7 @@ mod tests {
                 props: Vec::new(),
             }),
             SceneNode::Sketch(SketchNode {
+                mark: Default::default(),
                 id: "sketch_1".into(),
                 name: "草圖".into(),
                 auto: None,

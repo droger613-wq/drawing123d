@@ -87,6 +87,7 @@ pub fn boolean<K: GeometryKernel>(session: &mut Session, kernel: &mut K, kind: B
     if ids.len() < 2 {
         return Err(ApiError::new(Code::Op, "布林運算至少要兩個物件"));
     }
+    session.refuse_locked(ids).map_err(|e| ApiError::new(Code::Op, e))?;
     let (geom, t, color, _mat) = session.doc.make_boolean(kind, ids).map_err(|e| ApiError::new(Code::Op, e))?;
     let geom = if geom.has_mesh() {
         let Geom::Bool { groups, .. } = geom else {

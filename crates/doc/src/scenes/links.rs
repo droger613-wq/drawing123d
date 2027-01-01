@@ -81,7 +81,7 @@ fn link_all(nodes: &[SceneNode], links: &mut Links) {
 
 fn same_assembly(a: &AssemblyNode, b: &AssemblyNode) -> bool {
     // 列出全部欄位：以後新增欄位時，編譯會提醒要決定是共用還是各場景自己的
-    let AssemblyNode { id: _, name, auto, t: _, source_name, source_hash, source_path, data, protos, instances, hidden: _, props } = a;
+    let AssemblyNode { mark: _, id: _, name, auto, t: _, source_name, source_hash, source_path, data, protos, instances, hidden: _, props } = a;
     (name, auto, source_name, source_hash, source_path) == (&b.name, &b.auto, &b.source_name, &b.source_hash, &b.source_path)
         && protos == &b.protos
         && instances.len() == b.instances.len()
@@ -97,7 +97,7 @@ fn same_assembly(a: &AssemblyNode, b: &AssemblyNode) -> bool {
 fn same_model(a: &SceneNode, b: &SceneNode) -> bool {
     match (a, b) {
         (SceneNode::Solid(a), SceneNode::Solid(b)) => {
-            let SolidNode { id: _, name, auto, t: _, geom, color, mat, paints, hidden: _, holes, shared_holes, skin, props } = a;
+            let SolidNode { mark: _, id: _, name, auto, t: _, geom, color, mat, paints, hidden: _, holes, shared_holes, skin, props } = a;
             (name, auto, color, mat) == (&b.name, &b.auto, &b.color, &b.mat)
                 && (holes, shared_holes) == (&b.holes, &b.shared_holes)
                 && geom == &b.geom
@@ -105,12 +105,13 @@ fn same_model(a: &SceneNode, b: &SceneNode) -> bool {
                 && (skin, props) == (&b.skin, &b.props)
         }
         (SceneNode::Sketch(a), SceneNode::Sketch(b)) => {
-            let SketchNode { id: _, name, auto, t: _, entities, constraints, face_contours, host_id: _, split, on_face, fills, hidden: _ } = a;
+            let SketchNode { mark: _, id: _, name, auto, t: _, entities, constraints, face_contours, host_id: _, split, on_face, fills, hidden: _ } = a;
             (name, auto, entities, constraints, face_contours) == (&b.name, &b.auto, &b.entities, &b.constraints, &b.face_contours)
                 && (split, on_face, fills) == (&b.split, &b.on_face, &b.fills)
         }
         (SceneNode::Instance(a), SceneNode::Instance(b)) => {
             let InstanceNode {
+                mark: _,
                 id: _, name, auto, t: _, part_id, color, hidden: _, holes, shared_holes, explode_dir: _, explode_dist: _,
                 props,
             } = a;
@@ -168,7 +169,8 @@ fn merged(model: &SceneNode, own: &SceneNode) -> SceneNode {
         }
         _ => {}
     }
-    out.set_hidden(own.hidden());
+    out.set_hidden(own.hidden_itself());
+    *out.mark_mut() = own.mark().clone();
     out.set_id(own.id().to_owned());
     out
 }

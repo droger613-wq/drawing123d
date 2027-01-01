@@ -742,6 +742,7 @@ mod tests {
 
     fn solid(id: &str, x: f64, holes: Vec<HoleFeature>) -> SceneNode {
         SceneNode::Solid(SolidNode {
+            mark: Default::default(),
             id: id.into(),
             name: format!("實體 {id}"),
             auto: None,
@@ -791,6 +792,7 @@ mod tests {
             ),
             // 群組內的實體（無覆寫，用規格深 8）；top_id 是群組
             SceneNode::Group(GroupNode {
+                mark: Default::default(),
                 id: "g_1".into(),
                 name: "群組".into(),
                 auto: None,
@@ -802,6 +804,7 @@ mod tests {
             }),
             // Instance 節點（盲孔覆寫 4）
             SceneNode::Instance(InstanceNode {
+                mark: Default::default(),
                 id: "i_1".into(),
                 name: "零件 1".into(),
                 auto: None,
@@ -817,6 +820,7 @@ mod tests {
             }),
             // 組裝實例（盲孔覆寫 3）
             SceneNode::Assembly(AssemblyNode {
+                mark: Default::default(),
                 id: "asm_1".into(),
                 name: "組裝".into(),
                 auto: None,

@@ -76,6 +76,8 @@ pub struct InstanceNode {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto: Option<AutoName>,
+    #[serde(default, skip_serializing_if = "crate::mark::Mark::is_empty")]
+    pub mark: crate::mark::Mark,
     pub t: Transform,
     pub part_id: String,
     /// 顏色覆寫；`None` 沿用零件預設色。
@@ -221,7 +223,7 @@ impl Doc {
         if data.trim().is_empty() || hash.trim().is_empty() {
             return Err("實體幾何轉換失敗，無法納入零件庫".into());
         }
-        let (node_name, auto, t, color, hidden, holes, shared_holes, props) = match self.find(solid_id) {
+        let (node_name, auto, t, color, hidden, holes, shared_holes, props, mark) = match self.find(solid_id) {
             Some(SceneNode::Solid(s)) => (
                 s.name.clone(),
                 s.auto.clone(),
@@ -233,6 +235,7 @@ impl Doc {
                 // 共用孔已挖洞跟著轉到 Instance（座標同為局部，孔保留連結）
                 s.shared_holes.clone(),
                 s.props.clone(),
+                s.mark.clone(),
             ),
             Some(SceneNode::Group(_)) => {
                 return Err("只能把單一實體納入零件庫，群組請先解除群組或選取群組內的實體".into());
@@ -290,6 +293,7 @@ impl Doc {
         // 選取與群組位置都不受影響）
         if let Some(node) = self.find_mut(solid_id) {
             *node = SceneNode::Instance(InstanceNode {
+                mark,
                 id: solid_id.to_owned(),
                 name: node_name,
                 auto,
@@ -423,6 +427,7 @@ impl Doc {
         let name = self.next_name(&base);
         let id = new_id("i");
         self.nodes.push(SceneNode::Instance(InstanceNode {
+            mark: Default::default(),
             id: id.clone(),
             name,
             auto: None,

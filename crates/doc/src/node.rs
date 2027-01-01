@@ -1,6 +1,7 @@
 //! 場景節點型別（Solid/Group/Sketch/Assembly/SceneNode）、攤平型別，
 //! 以及 Doc 的命名、查詢與新增節點方法。
 use crate::face_link::{FaceLink, RegionFill};
+use crate::mark::Mark;
 use geom::{BoolOp, Geom, MaterialSpec, SketchEntity, Transform, Vec2, Vec3};
 use geom::sketch_constraints::SketchConstraint;
 use glam::DMat4;
@@ -78,6 +79,8 @@ pub struct SolidNode {
     /// 自動名稱（有值時顯示依語系查表）；沒有值表示匯入的名稱或使用者改過的名稱。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto: Option<AutoName>,
+    #[serde(default, skip_serializing_if = "crate::mark::Mark::is_empty")]
+    pub mark: crate::mark::Mark,
     pub t: Transform,
     pub geom: Geom,
     pub color: String,
@@ -111,6 +114,8 @@ pub struct GroupNode {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto: Option<AutoName>,
+    #[serde(default, skip_serializing_if = "crate::mark::Mark::is_empty")]
+    pub mark: crate::mark::Mark,
     pub t: Transform,
     pub children: Vec<SceneNode>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -129,6 +134,8 @@ pub struct SketchNode {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto: Option<AutoName>,
+    #[serde(default, skip_serializing_if = "crate::mark::Mark::is_empty")]
+    pub mark: crate::mark::Mark,
     pub t: Transform,
     pub entities: Vec<SketchEntity>,
     /// 2D 草圖約束（v0.18）。舊檔沒有此欄位時以空陣列補齊；空陣列不寫入檔案。
@@ -217,6 +224,8 @@ pub struct AssemblyNode {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto: Option<AutoName>,
+    #[serde(default, skip_serializing_if = "crate::mark::Mark::is_empty")]
+    pub mark: crate::mark::Mark,
     pub t: Transform,
     pub source_name: String,
     pub source_hash: String,
@@ -297,13 +306,39 @@ impl SceneNode {
         }
     }
 
+    /// 看不看得到：自己隱藏，或標記關掉了。
     pub fn hidden(&self) -> bool {
+        self.mark().off || self.hidden_itself()
+    }
+
+    /// 只看物件自己的隱藏，不管標記。
+    pub fn hidden_itself(&self) -> bool {
         match self {
             Self::Solid(s) => s.hidden,
             Self::Group(g) => g.hidden,
             Self::Sketch(sk) => sk.hidden,
             Self::Assembly(a) => a.hidden,
             Self::Instance(i) => i.hidden,
+        }
+    }
+
+    pub fn mark(&self) -> &Mark {
+        match self {
+            Self::Solid(s) => &s.mark,
+            Self::Group(g) => &g.mark,
+            Self::Sketch(sk) => &sk.mark,
+            Self::Assembly(a) => &a.mark,
+            Self::Instance(i) => &i.mark,
+        }
+    }
+
+    pub(crate) fn mark_mut(&mut self) -> &mut Mark {
+        match self {
+            Self::Solid(s) => &mut s.mark,
+            Self::Group(g) => &mut g.mark,
+            Self::Sketch(sk) => &mut sk.mark,
+            Self::Assembly(a) => &mut a.mark,
+            Self::Instance(i) => &mut i.mark,
         }
     }
 
@@ -521,6 +556,7 @@ impl Doc {
     ) -> String {
         let id = new_id("s");
         self.nodes.push(SceneNode::Solid(SolidNode {
+            mark: Default::default(),
             id: id.clone(),
             name,
             auto,
@@ -575,6 +611,7 @@ impl Doc {
     ) -> String {
         let id = new_id("k");
         self.nodes.push(SceneNode::Sketch(SketchNode {
+            mark: Default::default(),
             id: id.clone(),
             name,
             auto,
@@ -620,6 +657,7 @@ impl Doc {
         let id = new_id("asm");
         let name = self.next_name(name);
         self.nodes.push(SceneNode::Assembly(AssemblyNode {
+            mark: Default::default(),
             id: id.clone(),
             name,
             auto: None,

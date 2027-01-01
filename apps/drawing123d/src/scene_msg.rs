@@ -1,7 +1,19 @@
-//! 多個場景、出入口與換場景的訊息；用法和 `core_msg.rs` 的兩張表相同。
+//! 多個場景、出入口、換場景、標記與鎖定的訊息；用法和 `core_msg.rs` 的兩張表相同。
 
 /// 整句固定的訊息：(中文原文, 翻譯 key)。
 pub(crate) const EXACT: &[(&str, &str)] = &[
+    ("標記的名稱不能空白，最多 60 字", "err.core_session.tag_name"),
+    ("已經有同名的標記", "err.core_session.tag_taken"),
+    ("找不到這個標記", "err.core_session.tag_missing"),
+    ("已新增標記", "msg.core_session.tag_added"),
+    ("已更新標記", "msg.core_session.tag_renamed"),
+    ("已刪除標記，物件都還在", "msg.core_session.tag_deleted"),
+    ("已關閉標記的顯示", "msg.core_session.tag_hidden"),
+    ("已打開標記的顯示", "msg.core_session.tag_shown"),
+    ("已更新物件的標記", "msg.core_session.tag_assigned"),
+    ("已拿掉物件的標記", "msg.core_session.tag_cleared"),
+    ("已鎖定選取物體", "msg.core_session.locked"),
+    ("已解除鎖定", "msg.core_session.unlocked"),
     ("已更新自訂屬性", "msg.core_session.props_updated"),
     ("自訂屬性的名稱不能空白，也不能重複", "err.core_session.props_name"),
     ("自訂屬性最多 32 個，名稱最多 40 字，值最多 200 字", "err.core_session.props_max"),
@@ -64,6 +76,7 @@ pub(crate) const EXACT: &[(&str, &str)] = &[
 
 /// 帶變數的訊息：(固定片段, 翻譯 key)。
 pub(crate) const PATTERNS: &[(&[&str], &str)] = &[
+    (&["「", "」已鎖定，請先解除鎖定"], "err.core_session.is_locked"),
     (&["已匯入人物「", "」（", " 個物件、", " 根骨頭、", " 個動作）"], "msg.core_session.figure_imported"),
     (&["骨架與動作讀不進來，只匯入靜態形狀：", ""], "err.core_session.figure_unread"),
     (&["人物的骨頭超過 ", " 根，無法匯入"], "err.core_session.figure_too_many"),

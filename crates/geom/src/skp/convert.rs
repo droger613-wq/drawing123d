@@ -4,7 +4,7 @@ use openskp::{GlbOptions, InstancedGlbOptions, ParseOptions};
 
 use super::codec::ImageCrateCodec;
 use super::count::expanded_counts;
-use super::prep;
+use super::{prep, tags};
 use crate::glb::{GlbImport, parse_glb};
 
 /// 匯入上限。超過面數直接拒絕；超過擺放數改成依材質合併成少數物件
@@ -30,6 +30,7 @@ impl Default for SkpLimits {
 }
 
 /// 解析 `.skp`（SketchUp 3 到 2026 的 classic 與 2021 起的 VFF 格式）。
+/// 標記跟著群組／元件進來，關著的維持關著。
 /// 每個群組／元件擺放的每種材質各成一個物件，名稱用擺放名或定義名；
 /// 根層的散面用 `fallback_name`（通常是檔名）。只匯入面，不匯入線條、
 /// 文字、尺寸與剖面。單位：SketchUp 英吋 → GLB 公尺 → mm Z-up。
@@ -52,7 +53,12 @@ pub fn parse_skp_with(
     }
     let options = parse_options();
     let model = openskp::parse_skp(bytes, &options).map_err(|e| format!("SKP 解析失敗：{e}"))?;
-    let counts = expanded_counts(&model)?;
+    // 關著的標記上的也想匯入；會超過上限時只匯入看得到的
+    let mut counts = expanded_counts(&model, true)?;
+    let keep_off_tags = counts.faces <= limits.max_faces && counts.placements <= limits.max_placements;
+    if !keep_off_tags {
+        counts = expanded_counts(&model, false)?;
+    }
     if counts.faces > limits.max_faces {
         return Err(format!(
             "SKP 模型太大：展開後有 {} 個面，上限 {}（請在 SketchUp 刪減或分批匯出）",
@@ -67,14 +73,14 @@ pub fn parse_skp_with(
         ));
     }
     drop(model);
-    let glb = if counts.placements <= limits.max_placements {
-        instanced_glb(bytes, &options, fallback_name)?
+    let (glb, tags) = if counts.placements <= limits.max_placements {
+        instanced_glb(bytes, &options, fallback_name, keep_off_tags)?
     } else {
         warnings.push(format!(
             "群組／元件共 {} 個，超過 {} 個，已依材質合併成少數物件",
             counts.placements, limits.max_placements
         ));
-        flat_glb(bytes, &options)?
+        (flat_glb(bytes, &options)?, tags::Tags::new())
     };
     let mut import = parse_glb(&glb, fallback_name).map_err(|e| {
         if e.contains("沒有可匯入") {
@@ -83,6 +89,7 @@ pub fn parse_skp_with(
             format!("SKP 轉出的網格無法匯入：{e}")
         }
     })?;
+    tags::read(&mut import, tags);
     rename_generated(&mut import, fallback_name);
     import.source_format = "SKP";
     if counts.hidden > 0 {
@@ -103,16 +110,23 @@ fn parse_options() -> ParseOptions {
     options
 }
 
-fn instanced_glb(bytes: &[u8], options: &ParseOptions, name: &str) -> Result<Vec<u8>, String> {
+fn instanced_glb(
+    bytes: &[u8],
+    options: &ParseOptions,
+    name: &str,
+    keep_off_tags: bool,
+) -> Result<(Vec<u8>, tags::Tags), String> {
     let mut scene =
         openskp::build_instanced_scene(bytes, options).map_err(|e| format!("SKP 解析失敗：{e}"))?;
-    prep::prepare_instanced(&mut scene);
+    prep::prepare_instanced(&mut scene, keep_off_tags);
+    let tags = tags::write(&mut scene);
     // 根層散面掛在根節點上，名稱用檔名
     scene.scene_hierarchy.name = name.to_owned();
     let glb_options = InstancedGlbOptions::new()
         .with_textures(true)
         .with_image_codec(ImageCrateCodec);
-    openskp::to_instanced_glb(&scene, &glb_options).map_err(|e| format!("SKP 轉換失敗：{e}"))
+    let glb = openskp::to_instanced_glb(&scene, &glb_options).map_err(|e| format!("SKP 轉換失敗：{e}"))?;
+    Ok((glb, tags))
 }
 
 fn flat_glb(bytes: &[u8], options: &ParseOptions) -> Result<Vec<u8>, String> {

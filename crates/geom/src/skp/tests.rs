@@ -1,7 +1,7 @@
 //! .skp 匯入測試：測試檔用 OpenSKP 自己的寫入器現場產生（SketchUp 2017 格式），
 //! 不放二進位測試檔進 repo。座標單位是英吋。
 
-use openskp::create::{DefinitionOptions, FaceOptions, InstanceOptions, Point3, create};
+use openskp::create::{DefinitionOptions, FaceOptions, InstanceOptions, LayerOptions, Point3, create};
 use openskp::{ImageCodec, ParseOptions};
 
 use super::codec::ImageCrateCodec;
@@ -154,7 +154,7 @@ fn skp_擺放超量改依材質合併() {
 fn skp_巢狀記憶化計數與面數上限() {
     let bytes = nested();
     let model = openskp::parse_skp(&bytes, &ParseOptions::default()).unwrap();
-    let c = expanded_counts(&model).unwrap();
+    let c = expanded_counts(&model, true).unwrap();
     assert_eq!(
         c,
         Counts {
@@ -169,6 +169,50 @@ fn skp_巢狀記憶化計數與面數上限() {
     };
     let err = parse_skp_with(&bytes, "n", limits).unwrap_err();
     assert!(err.contains("太大"), "{err}");
+}
+
+/// 「房子」在標記「外殼」上，裡面一扇在「門」上、一扇沒有標記；另有一個在關著的標記上，裡面也有「門」。
+fn tagged() -> Vec<u8> {
+    let mut b = create();
+    let layer = |hidden| LayerOptions { hidden, ..Default::default() };
+    let shell = b.add_layer("外殼", &layer(false)).unwrap();
+    let door = b.add_layer("門", &layer(false)).unwrap();
+    let off = b.add_layer("舊版", &layer(true)).unwrap();
+    let opts = DefinitionOptions::default();
+    let mut def = b.add_component_definition("Leaf", &opts).unwrap();
+    def.add_face(&square(), &FaceOptions::default()).unwrap();
+    let leaf = def.close().unwrap();
+    let on = |name: &str, x: f64, layer: Option<i32>| InstanceOptions { layer, ..placed(name, x, false) };
+    let mut def = b.add_component_definition("House", &opts).unwrap();
+    def.add_instance(leaf, &on("大門", 0.0, Some(door))).unwrap();
+    def.add_instance(leaf, &on("牆", 20.0, None)).unwrap();
+    let house = def.close().unwrap();
+    b.add_instance(house, &on("房子", 0.0, Some(shell))).unwrap();
+    b.add_instance(house, &on("舊房子", 50.0, Some(off))).unwrap();
+    b.add_instance(leaf, &on("地", 90.0, None)).unwrap();
+    b.to_bytes().unwrap()
+}
+
+#[test]
+fn skp_標記跟著物件_關著的維持關著() {
+    let import = parse_skp(&tagged(), "house").unwrap();
+    let mut got: Vec<_> = import
+        .items
+        .iter()
+        .map(|i| (i.name.as_str(), i.tag.map(|t| import.tags[t].0.as_str())))
+        .collect();
+    got.sort();
+    let want = [("地", None), ("大門", Some("舊版")), ("大門", Some("門")), ("牆", Some("外殼")), ("牆", Some("舊版"))];
+    assert_eq!(got, want);
+    let off: Vec<_> = import.tags.iter().filter(|(_, hidden)| *hidden).collect();
+    assert_eq!(off, [&("舊版".to_owned(), true)]);
+    for item in &import.items {
+        assert!(matches!(&item.geom, Geom::Mesh { name, .. } if name.as_ref() == Some(&item.name)));
+    }
+    // 放不下時只匯入看得到的
+    let limits = SkpLimits { max_placements: 4, ..SkpLimits::default() };
+    let fewer = parse_skp_with(&tagged(), "house", limits).unwrap();
+    assert_eq!(fewer.items.len(), 3, "房子裡兩個加上地");
 }
 
 #[test]

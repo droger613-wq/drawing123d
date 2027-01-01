@@ -166,7 +166,7 @@ pub(crate) fn collect_part_instances(nodes: &[SceneNode], part_id: &str) -> Vec<
                         assembly_id: None,
                         name: i.name.clone(),
                         position: world.transform_point3(DVec3::ZERO).to_array(),
-                        hidden: i.hidden,
+                        hidden: node.hidden(),
                     });
                 }
                 SceneNode::Assembly(a) => {
@@ -179,7 +179,7 @@ pub(crate) fn collect_part_instances(nodes: &[SceneNode], part_id: &str) -> Vec<
                                 assembly_id: Some(a.id.clone()),
                                 name: inst.name.clone().unwrap_or_default(),
                                 position: inst_world.transform_point3(DVec3::ZERO).to_array(),
-                                hidden: a.hidden || inst.hidden,
+                                hidden: node.hidden() || inst.hidden,
                             });
                         }
                     }
@@ -690,6 +690,7 @@ mod tests {
 
     fn instance_node(id: &str, part_id: &str, p: [f64; 3]) -> SceneNode {
         SceneNode::Instance(InstanceNode {
+            mark: Default::default(),
             id: id.into(),
             name: id.into(),
             auto: None,
@@ -734,6 +735,7 @@ mod tests {
     fn collect_part_instances_covers_nodes_groups_and_linked_assembly() {
         let nodes = vec![
             SceneNode::Group(GroupNode {
+                mark: Default::default(),
                 id: "g1".into(),
                 name: "群組".into(),
                 auto: None,
@@ -744,6 +746,7 @@ mod tests {
                 props: Vec::new(),
             }),
             SceneNode::Assembly(AssemblyNode {
+                mark: Default::default(),
                 id: "a1".into(),
                 name: "組裝".into(),
                 auto: None,

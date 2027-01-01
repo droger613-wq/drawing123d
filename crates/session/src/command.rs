@@ -528,6 +528,32 @@ pub enum Command {
         id: String,
         name: String,
     },
+    /// 新增標記；`ids` 有值時同時歸到這個標記。
+    AddTag {
+        name: String,
+        ids: Vec<String>,
+    },
+    RenameTag {
+        id: String,
+        name: String,
+    },
+    DeleteTag {
+        id: String,
+    },
+    /// 整類物件一起關掉或打開顯示。
+    SetTagHidden {
+        id: String,
+        hidden: bool,
+    },
+    /// 物件歸到一個標記；`None` 是拿掉標記。
+    AssignTag {
+        ids: Vec<String>,
+        tag: Option<String>,
+    },
+    SetLocked {
+        ids: Vec<String>,
+        locked: bool,
+    },
     /// 換掉物件的全部自訂屬性。
     SetProps {
         id: String,

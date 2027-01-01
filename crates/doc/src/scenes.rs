@@ -111,6 +111,11 @@ impl SceneSet {
         self.list.iter().filter_map(|s| s.content.as_deref())
     }
 
+    /// 沒在編輯的場景，要改內容時用。
+    pub(crate) fn parked_mut(&mut self) -> impl Iterator<Item = &mut Arc<SceneContent>> {
+        self.list.iter_mut().filter_map(|s| s.content.as_mut())
+    }
+
     /// 檔案裡的清單合不合理：id 不重複、只有正在編輯的場景沒有自己的內容。
     pub(crate) fn check(&self) -> Result<(), String> {
         let mut seen = HashSet::new();
@@ -262,6 +267,7 @@ impl Doc {
             links: c.links,
             part_library: std::mem::take(&mut self.part_library),
             hole_specs: std::mem::take(&mut self.hole_specs),
+            tags: std::mem::take(&mut self.tags),
             display_unit: self.display_unit,
             custom_materials: std::mem::take(&mut self.custom_materials),
             textures: std::mem::take(&mut self.textures),

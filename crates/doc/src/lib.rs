@@ -19,6 +19,7 @@ mod holes;
 mod interact;
 mod library;
 mod logic;
+mod mark;
 mod node;
 mod places;
 mod props;
@@ -36,6 +37,7 @@ pub use figure::{Figure, FigurePlan};
 pub use guide::StepLook;
 pub use holes::{HoleCountersink, HoleDepth, HoleFeature, HoleTarget,
                 SharedHole, SharedHoleFeature, SharedHoleTarget};
+pub use mark::{Mark, Tag};
 pub use library::{InstanceNode, PartLibrary, PartLibraryEntry};
 pub use logic::{LOGIC_AXES, logic_axes, logic_object};
 pub use node::{AssemblyInstance, AssemblyNode, AssemblyProto, AutoName,
@@ -176,6 +178,8 @@ pub struct Doc {
     pub explode_ids: Vec<String>,
     /// 一般物件的爆炸方向覆寫，見 `DocData::explode_overrides`。
     pub explode_overrides: BTreeMap<String, ExplodeOverride>,
+    /// 標記清單，跨場景（見 mark.rs）。
+    pub tags: Vec<Tag>,
     /// 顯示單位（0.26.0），見 `DocData::display_unit`。
     pub display_unit: LengthUnit,
     /// 自訂材質定義（0.29.0），見 `DocData::custom_materials`。
