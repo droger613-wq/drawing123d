@@ -21,7 +21,7 @@ pub struct PlaceState {
     pub(super) unit_rev: u64,
     pub(super) params: BTreeMap<String, f64>,
     pub(super) bufs: Vec<(&'static str, &'static str, bool, String)>,
-    pub(super) pose: Option<Transform>,
+    pub(crate) pose: Option<Transform>,
     /// 滑鼠下方實體的最上層 id（基本平面以它為宿主）。
     pub(super) host: Option<String>,
     pub(super) focus: Option<usize>,
