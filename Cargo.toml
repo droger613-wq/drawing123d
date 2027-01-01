@@ -34,7 +34,8 @@ edition = "2024"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# float_roundtrip：小數存檔再讀回要一模一樣，否則建築元件認不出自己的形狀
+serde_json = { version = "1", features = ["float_roundtrip"] }
 clap = { version = "=4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
 glam = "0.34.3"
 manifold-rust = "0.19.6"
