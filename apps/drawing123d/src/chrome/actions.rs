@@ -7,10 +7,12 @@ use crate::measure_ctrl::MeasureMode;
 use crate::nurbs_ctrl::NurbsKind;
 use crate::pattern_ctrl::PatKind;
 use crate::sketch_ctrl::SketchTool;
+use geom::build::OpeningKind;
 use geom::face_prim::FacePrimKind;
 use geom::{BoolOp, PrimKind};
 use super::{ChromeCtx, ChromeExit, Menu};
 use crate::{App, TraySection, UiProfile};
+use crate::app::build_ui::DrawKind;
 use crate::input::Armed;
 use crate::panels::PlaceKind;
 use egui::Context;
@@ -116,6 +118,10 @@ pub(crate) enum Act {
     Erase,
     /// 顏料桶：點物體套用材質區目前選的材質
     Paint,
+    /// 畫牆或樓板
+    Build(DrawKind),
+    /// 在牆上放門窗
+    Opening(OpeningKind),
 }
 
 impl Act {
@@ -506,6 +512,8 @@ impl App {
             Act::Boolean(op) => self.start_boolean(op),
             // 文字先進入待定位：點平面（命中點為錨點）或地面後才開面板
             Act::Text => self.arm_or_start(Armed::Text),
+            Act::Build(kind) => self.start_build(kind),
+            Act::Opening(kind) => self.arm_or_start(Armed::Opening(kind)),
             _ => return false,
         }
         true

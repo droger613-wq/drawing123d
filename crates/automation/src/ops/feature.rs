@@ -17,7 +17,7 @@ fn sketch_node<'a>(session: &'a Session, id: &str) -> Result<&'a SketchNode, Api
 }
 
 /// 選區域：2D 面整個拉伸，`point` 用 [0,0]；沒給 `point` 時由核心找封閉區域。
-fn resolve_point<K: GeometryKernel>(
+pub(super) fn resolve_point<K: GeometryKernel>(
     kernel: &mut K,
     sk: &SketchNode,
     point: Option<[f64; 2]>,

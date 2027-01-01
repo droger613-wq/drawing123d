@@ -28,6 +28,7 @@ mod exec;
 mod extrude_cut;
 mod visit;
 
+use exec::build::is_build_command;
 use exec::marks::is_mark_command;
 use exec::open::{is_open_command, needs_closed};
 
@@ -97,13 +98,18 @@ impl Session {
 
     /// 執行並收尾；守門檢查由呼叫端先做。
     fn run(&mut self, cmd: Command) -> Result<String, String> {
+        let cmd = self.with_openings(cmd);
         // 場景指令、復原與重做換的是整份內容；編輯零件或共用孔時文件是暫時的
         let whole = is_scene_command(&cmd) || matches!(cmd, Command::Undo | Command::Redo) || self.editing_part();
         let models = (!whole).then(|| self.doc.model_frames());
         let hosts = (!whole).then(|| self.doc.host_frames());
+        let builds = (!whole).then(|| self.doc.build_frames());
         let msg = self.dispatch(cmd)?;
         if let Some(hosts) = hosts {
             self.doc.follow_hosts(&hosts);
+        }
+        if let Some(builds) = builds {
+            self.doc.settle_openings(&builds);
         }
         if let Some(models) = models.filter(|_| !self.editing_part()) {
             self.doc.sync_models(&models);
@@ -126,6 +132,9 @@ impl Session {
         }
         if is_mark_command(&cmd) {
             return self.exec_marks(cmd);
+        }
+        if is_build_command(&cmd) {
+            return self.exec_build(cmd);
         }
         if is_io_command(&cmd) {
             return self.exec_io(cmd);

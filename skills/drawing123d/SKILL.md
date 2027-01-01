@@ -305,6 +305,14 @@ parts library, hole specs and custom materials are shared.
 - `open_group` (`id`) lets the following operations in the same batch edit the objects
   inside a group directly and adds new objects to it; `close_group` (`all`) leaves it.
   Groups left open are closed when the batch ends.
+- Building elements: `add_wall` (`points` + `closed`, or `sketch` to turn a sketch's lines
+  into walls; `thickness`, `height`, `align`) joins corners by itself. `add_slab` does the
+  same for a closed outline. `add_opening` (`wall`, `kind`: door / window, `segment`,
+  `along`, `sill`, `width`, `height`) places a door or window and cuts the wall; moving,
+  copying or deleting it updates the hole, and it follows when the wall moves. Change them
+  with `edit_wall`, `edit_slab` and `edit_opening`. `info` shows `wall`, `slab` and
+  `opening`; `wall.editable` is false once another tool has reshaped the wall. Lengths are
+  in mm.
 - `set_tag` (`ids`, `tag`: name or id, created if missing, omit to clear) sorts objects
   into tags; `edit_tag` (`tag`, then `name`, `hidden` or `"delete": true`) renames, hides
   the whole kind, or deletes the tag and keeps its objects. `set_locked` (`ids`, `locked`)

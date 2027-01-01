@@ -137,6 +137,7 @@ pub fn node_json(n: &SceneNode) -> Value {
     if n.mark().locked {
         v["locked"] = json!(true);
     }
+    crate::ops::build::add_json(&mut v, n);
     // 草圖另外揭露圖元與約束（既有欄位不變、只加欄位），欄位名與 add_sketch／
     // add_constraint 的輸入一致，查到的 id 與值可直接拿去下操作。
     if let SceneNode::Sketch(sk) = n {
@@ -508,12 +509,14 @@ mod tests {
         let dir = test_dir("info-tree");
         let mut session = Session::default();
         session.doc.nodes = vec![SceneNode::Group(GroupNode {
+            opening: None,
             mark: Default::default(),
             id: "g1".into(),
             name: "群組 1".into(),
             auto: None,
             t: Transform::default(),
             children: vec![SceneNode::Solid(SolidNode {
+                build: None,
                 mark: Default::default(),
                 id: "s1".into(),
                 name: "方塊 1".into(),

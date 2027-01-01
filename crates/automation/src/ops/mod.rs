@@ -6,6 +6,7 @@
 
 pub mod anim;
 pub mod assembly;
+pub mod build;
 pub mod camera;
 pub mod check;
 pub mod combine;

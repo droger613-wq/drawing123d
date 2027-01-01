@@ -15,6 +15,7 @@ mod actions;
 mod arch_items;
 mod arch_toolbar;
 mod catalog;
+mod catalog_build;
 mod menubar;
 mod menus;
 mod screenshot;

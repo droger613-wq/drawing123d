@@ -494,7 +494,7 @@ impl Doc {
         let scenes = (!self.scenes.is_plain()).then(|| self.scenes.clone());
         let rigs = self.used_rigs();
         let split = solids.iter().any(|f| f.geom.has_split_nurbs());
-        let version = if self.has_face_sketches() || self.has_face_paints() || self.has_marks() || split {
+        let version = if self.has_face_sketches() || self.has_face_paints() || self.has_marks() || self.has_builds() || split {
             21
         } else if self.has_props() {
             20

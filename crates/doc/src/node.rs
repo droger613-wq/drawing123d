@@ -61,6 +61,10 @@ pub(crate) const NODE_AUTO_KEYS: &[&str] = &[
     "panel.node.sketch",
     "panel.node.group",
     "panel.node.nurbs",
+    "panel.node.wall",
+    "panel.node.slab",
+    "panel.node.door",
+    "panel.node.window",
 ];
 
 /// 布林結果的翻譯 key（與 `BoolOp::display_name` 的中文對應）。
@@ -106,6 +110,9 @@ pub struct SolidNode {
     /// 自訂屬性（見 props.rs）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub props: Vec<crate::props::Prop>,
+    /// 牆、樓板的參數；形狀被別的工具改過之後不再使用（見 `Doc::live_build`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<geom::build::Build>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -123,6 +130,9 @@ pub struct GroupNode {
     /// 有值的群組是人物，指向 `Doc::rigs`。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rig: Option<String>,
+    /// 有值的群組是門窗。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening: Option<geom::build::Opening>,
     /// 自訂屬性（見 props.rs）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub props: Vec<crate::props::Prop>,
@@ -556,6 +566,7 @@ impl Doc {
     ) -> String {
         let id = new_id("s");
         self.nodes.push(SceneNode::Solid(SolidNode {
+            build: None,
             mark: Default::default(),
             id: id.clone(),
             name,

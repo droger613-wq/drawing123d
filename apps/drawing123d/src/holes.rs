@@ -742,6 +742,7 @@ mod tests {
 
     fn solid(id: &str, x: f64, holes: Vec<HoleFeature>) -> SceneNode {
         SceneNode::Solid(SolidNode {
+            build: None,
             mark: Default::default(),
             id: id.into(),
             name: format!("實體 {id}"),
@@ -792,6 +793,7 @@ mod tests {
             ),
             // 群組內的實體（無覆寫，用規格深 8）；top_id 是群組
             SceneNode::Group(GroupNode {
+                opening: None,
                 mark: Default::default(),
                 id: "g_1".into(),
                 name: "群組".into(),
