@@ -295,7 +295,13 @@ impl App {
                     Armed::Chamfer => self.start_edge_feature(true),
                     Armed::Shell => self.start_shell(),
                     // 文字/草圖平面在 input 內防禦性重新待選，不會走到這裡
-                    Armed::Text | Armed::SketchPlane(_) | Armed::Erase | Armed::Paint | Armed::Opening(_) | Armed::Stand(_) => {}
+                    Armed::Text
+                    | Armed::SketchPlane(_)
+                    | Armed::Erase
+                    | Armed::Paint
+                    | Armed::Opening(_)
+                    | Armed::Stand(_)
+                    | Armed::Component(_) => {}
                 },
                 InputExit::StartSketchAt {
                     t,

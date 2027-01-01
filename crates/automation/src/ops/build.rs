@@ -15,7 +15,8 @@ pub(super) fn is_build_op(op: &Op) -> bool {
     matches!(
         op,
         Op::AddWall { .. } | Op::AddSlab { .. } | Op::AddOpening { .. } | Op::EditWall { .. } | Op::EditSlab { .. } |
-        Op::EditOpening { .. } | Op::AddStairs { .. } | Op::EditStairs { .. } | Op::AddRoof { .. } | Op::EditRoof { .. }
+        Op::EditOpening { .. } | Op::AddStairs { .. } | Op::EditStairs { .. } | Op::AddRoof { .. } | Op::EditRoof { .. } |
+        Op::AddComponent { .. }
     )
 }
 
@@ -150,6 +151,51 @@ fn edit_opening(doc: &Doc, op: &Op) -> Result<Command, ApiError> {
     Ok(Command::SetOpening { id: id.clone(), opening: o })
 }
 
+fn add_component(doc: &Doc, op: &Op) -> Result<Command, ApiError> {
+    let Op::AddComponent { component, wall, segment, along, sill, flip, turn, pos, name } = op else {
+        unreachable!("分派已確認")
+    };
+    let def = geom::build::component(component)
+        .ok_or_else(|| ApiError::new(Code::Schema, format!("找不到內建元件：{component}")))?;
+    match def.kind {
+        geom::build::ComponentKind::Opening { kind, w, h, sill: def_sill } => {
+            let Some(wall) = wall else {
+                return Err(need("門窗元件需要給 wall"));
+            };
+            let wall_data = wall_of(doc, wall)?;
+            let seg = segment.unwrap_or(0);
+            let len = *wall_data.lengths().get(seg).ok_or_else(|| need("這面牆沒有這一段"))?;
+            let low = def_sill.min(wall_data.h - h).max(0.0);
+            let spot = Spot { seg, along: along.unwrap_or(len / 2.0), sill: sill.unwrap_or(low) };
+            let turn_bool = (turn.rem_euclid(360.0) - 180.0).abs() < 90.0;
+            let opening = Opening {
+                w,
+                h,
+                flip: flip.unwrap_or(false),
+                turn: turn_bool,
+                spot,
+                ..Opening::new(kind, wall_data.t)
+            };
+            Ok(Command::AddOpening { wall: wall.clone(), opening })
+        }
+        geom::build::ComponentKind::Furniture { .. } => {
+            if wall.is_some() {
+                return Err(need("家具元件不能指定 wall，請用 pos 與 turn 擺放"));
+            }
+            let t = Transform {
+                p: *pos,
+                q: glam::DQuat::from_rotation_z(turn.to_radians()).to_array(),
+                s: [1.0; 3],
+            };
+            Ok(Command::AddComponent {
+                component: component.clone(),
+                t,
+                name: name.clone(),
+            })
+        }
+    }
+}
+
 pub(super) fn apply(session: &mut Session, kernel: &mut Kernel, op: &Op) -> Result<String, ApiError> {
     let cmd = match op {
         Op::AddWall { .. } => add_wall(op)?,
@@ -158,6 +204,7 @@ pub(super) fn apply(session: &mut Session, kernel: &mut Kernel, op: &Op) -> Resu
         Op::EditWall { .. } => edit_wall(&session.doc, op)?,
         Op::EditSlab { id, thickness } => edit_slab(&session.doc, id, *thickness)?,
         Op::EditOpening { .. } => edit_opening(&session.doc, op)?,
+        Op::AddComponent { .. } => add_component(&session.doc, op)?,
         _ => super::stairs_roof::command(&session.doc, op)?,
     };
     run_checked(session, kernel, cmd)

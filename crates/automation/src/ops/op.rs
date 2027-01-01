@@ -152,6 +152,20 @@ pub enum Op {
         thickness: Option<f64>,
         gable: Option<f64>,
     },
+    /// 放置內建元件庫的門窗或家具（門窗要給 wall，家具給 pos／turn）。
+    AddComponent {
+        component: String,
+        wall: Option<String>,
+        segment: Option<usize>,
+        along: Option<f64>,
+        sill: Option<f64>,
+        flip: Option<bool>,
+        #[serde(default)]
+        turn: f64,
+        #[serde(default)]
+        pos: [f64; 3],
+        name: Option<String>,
+    },
     AddFace {
         kind: FaceKind,
         #[serde(default)]

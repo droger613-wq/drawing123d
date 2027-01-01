@@ -75,6 +75,7 @@ pub(super) const MENUS: [(&str, &[Item]); 8] = [
             A(Act::Build(DrawKind::Wall)), A(Act::Build(DrawKind::Slab)),
             A(Act::Opening(OpeningKind::Door)), A(Act::Opening(OpeningKind::Window)),
             A(Act::Stand(StandKind::Stairs)), A(Act::Stand(StandKind::Roof)),
+            A(Act::Components),
         ]),
         Sub("face-rect", "menu.bar.sub_faces", &[
             A(Act::Face(FacePrimKind::Rect)), A(Act::Face(FacePrimKind::Circle)),
@@ -119,7 +120,7 @@ pub(super) const MENUS: [(&str, &[Item]); 8] = [
     ]),
     ("menu.bar.window", &[
         Item::Tray, Sep,
-        A(Act::Material), A(Act::ObjectTree), A(Act::PartsLibrary), A(Act::SharedHoles), A(Act::ThreadHoles), Sep,
+        A(Act::Material), A(Act::ObjectTree), A(Act::Components), A(Act::PartsLibrary), A(Act::SharedHoles), A(Act::ThreadHoles), Sep,
         Item::Explode, A(Act::Animation),
         Sub("interact", "tool.cat.interact.label", &[A(Act::InteractNodes), A(Act::InteractTrack), A(Act::InteractBlocks), A(Act::InteractCamera), A(Act::InteractScenes), A(Act::InteractPlaces), A(Act::InteractGuide), A(Act::InteractFigures)]), A(Act::AiPanel),
     ]),
@@ -147,6 +148,7 @@ pub(super) const TOOLBAR: [&[Item]; 8] = [
         A(Act::Build(DrawKind::Wall)), A(Act::Build(DrawKind::Slab)),
         A(Act::Opening(OpeningKind::Door)), A(Act::Opening(OpeningKind::Window)),
         A(Act::Stand(StandKind::Stairs)), A(Act::Stand(StandKind::Roof)),
+        A(Act::Components),
     ],
     &[Item::AllTools, A(Act::AiPanel), A(Act::Animation), A(Act::InteractNodes)],
 ];
@@ -167,6 +169,7 @@ fn armed_act(armed: Armed) -> Option<Act> {
         Armed::Paint => Act::Paint,
         Armed::Opening(kind) => Act::Opening(kind),
         Armed::Stand(kind) => Act::Stand(kind),
+        Armed::Component(_) => Act::Components,
     })
 }
 

@@ -32,12 +32,14 @@ pub(crate) enum Armed {
     Opening(OpeningKind),
     /// 樓梯、屋頂：點一下放一個。
     Stand(StandKind),
+    /// 內建元件庫（索引指向 `geom::build::COMPONENTS`）：門窗點牆開洞，家具點地板／面上擺放。
+    Component(usize),
 }
 
 impl Armed {
     /// 點一下就作用、作用後不結束的工具；不走「選到目標就開始」的流程。
     pub(crate) fn is_brush(self) -> bool {
-        matches!(self, Self::Erase | Self::Paint | Self::Opening(_) | Self::Stand(_))
+        matches!(self, Self::Erase | Self::Paint | Self::Opening(_) | Self::Stand(_) | Self::Component(_))
     }
 
     /// 已翻譯的操作提示（狀態列與游標提示共用），顯示時才翻譯。
@@ -59,6 +61,12 @@ impl Armed {
             Self::Opening(_) => "panel.hint.armed_opening",
             Self::Stand(StandKind::Stairs) => "panel.hint.armed_stairs",
             Self::Stand(StandKind::Roof) => "panel.hint.armed_roof",
+            Self::Component(idx) => {
+                let is_opening = geom::build::COMPONENTS
+                    .get(idx)
+                    .is_some_and(|c| matches!(c.kind, geom::build::ComponentKind::Opening { .. }));
+                if is_opening { "panel.hint.armed_opening" } else { "panel.hint.armed_component" }
+            }
         })
     }
 }

@@ -6,6 +6,7 @@
 //! 新建的約束／零件／孔規格／孔 id 也會出現在 created，可用 `as` 綁定。
 
 mod anim;
+mod components;
 mod interact;
 mod scene;
 mod storey;
@@ -305,6 +306,7 @@ pub const OPS: &[OpDoc] = &[
         ],
         example: r#"{"op":"edit_roof","id":"$屋頂","angle":35}"#,
     },
+    components::ADD_COMPONENT,
     OpDoc {
         name: "rename",
         summary: "重新命名物件。",

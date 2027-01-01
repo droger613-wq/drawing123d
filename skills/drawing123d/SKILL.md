@@ -319,6 +319,9 @@ parts library, hole specs and custom materials are shared.
   `add_roof` takes a `wall` and covers it, or `width` + `depth` + `pos`; `kind` is gable,
   hip or shed, with `angle`, `overhang` and `gable` (gable-end wall thickness, 0 = none).
   Change them with `edit_stairs` and `edit_roof`. Cut the slab opening above stairs yourself.
+- `add_component` (`component`: built-in door/window/furniture id; `wall`/`segment`/`along`/
+  `sill`/`flip`/`turn` for openings which auto-cut the wall, or `pos`/`turn`/`name` for furniture
+  groups with bottom `z=0` facing `-Y`). Use `ops` with `name: "add_component"` to list all ids.
 - `add_storey` (`name`, `height`, `below` for a basement, or `copy_of` to repeat a whole
   storey right above it) also makes that storey current, so new objects belong to it.
   Coordinates stay in world space: read each storey's floor `z` from `storeys` in `info`.
