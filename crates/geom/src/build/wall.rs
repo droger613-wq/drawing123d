@@ -270,6 +270,37 @@ impl Wall {
     pub fn volume(&self) -> f64 {
         self.face_area() * self.t
     }
+
+    /// 牆各段中心線的總長度（mm）。
+    pub fn total_length(&self) -> f64 {
+        self.lengths().into_iter().sum()
+    }
+
+    /// 牆的水平投影面積（mm²）；封閉牆扣除內圈。
+    pub fn plan_area(&self) -> f64 {
+        let Ok(segs) = self.check() else { return 0.0 };
+        let Ok(loops) = self.outline(&segs) else { return 0.0 };
+        let mut areas: Vec<f64> = loops.iter().map(|l| crate::sketch::signed_area_2d(l).abs()).collect();
+        areas.sort_by(f64::total_cmp);
+        areas.pop().map_or(0.0, |outer| (outer - areas.iter().sum::<f64>()).max(0.0))
+    }
+
+    /// 淨單面牆面積（mm²），扣除門窗開洞面積。
+    pub fn face_area(&self) -> f64 {
+        let plan = self.plan_area();
+        if plan <= 0.0 || self.t <= 0.0 || self.h <= 0.0 {
+            return 0.0;
+        }
+        let gross = (plan / self.t) * self.h;
+        // shortcut: sums cut w*h without unioning overlapping cuts, revisit if overlapping openings are allowed
+        let cuts: f64 = self.cuts.iter().map(|c| c.w * c.h).sum();
+        (gross - cuts).max(0.0)
+    }
+
+    /// 牆體積（mm³）。
+    pub fn volume(&self) -> f64 {
+        self.face_area() * self.t
+    }
 }
 
 /// 有沒有不相鄰的兩邊相交。
