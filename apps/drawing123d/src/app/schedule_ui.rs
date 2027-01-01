@@ -458,7 +458,7 @@ impl App {
     pub(super) fn schedule_csv_bytes(&self, report: &ScheduleReport) -> Vec<u8> {
         let i18n = &self.i18n;
         let kind = |k: ScheduleKind| i18n.t(kind_key(k));
-        let translate = |k: &str| Some(i18n.t(k));
+        let translate = |k: &str| Some(i18n.t(k).to_owned());
         let labels = CsvLabels {
             storey: i18n.t("panel.schedule.col_storey"),
             category: i18n.t("panel.schedule.col_category"),

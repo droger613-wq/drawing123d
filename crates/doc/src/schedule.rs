@@ -82,7 +82,7 @@ pub struct CsvLabels<'a> {
     pub volume: &'a str,
     pub unassigned_storey: &'a str,
     pub kind: &'a dyn Fn(ScheduleKind) -> &'a str,
-    pub translate: Option<&'a dyn Fn(&str) -> Option<&'a str>>,
+    pub translate: Option<&'a dyn Fn(&str) -> Option<String>>,
 }
 
 impl CsvLabels<'static> {
@@ -606,11 +606,11 @@ pub fn schedule_csv(report: &ScheduleReport, labels: &CsvLabels<'_>) -> Vec<u8> 
         if report.group_by_storey {
             cols.push(csv_cell(r.storey_name.as_deref().unwrap_or(labels.unassigned_storey)));
         }
-        let name = r
+        let translated = r
             .name_key
             .as_deref()
-            .and_then(|k| labels.translate.and_then(|f| f(k)))
-            .unwrap_or(&r.name);
+            .and_then(|k| labels.translate.and_then(|f| f(k)));
+        let name = translated.as_deref().unwrap_or(&r.name);
         cols.push(csv_cell((labels.kind)(r.kind)));
         cols.push(csv_cell(name));
         cols.push(csv_cell(&r.spec));
