@@ -25,7 +25,7 @@ use crate::input::{Armed, InputCtx};
 const ANGLES: [i32; 4] = [0, 90, 180, 270];
 
 #[derive(Default)]
-pub(super) struct ComponentsUiState {
+pub(crate) struct ComponentsUiState {
     pub(crate) open: bool,
     category: Option<ComponentCategory>,
     search: String,
@@ -271,9 +271,9 @@ impl App {
         egui::Window::new(title)
             .id(Id::unique("components_library_window"))
             .open(&mut open)
+            .default_width(300.0)
+            .default_height(500.0)
             .resizable(true)
-            .default_size(vec2(300.0, 500.0))
-            .size_range(vec2(260.0, 320.0)..=vec2(480.0, 760.0))
             .show(ctx, |ui| self.components_panel_ui(ui));
         self.components.open = open;
     }

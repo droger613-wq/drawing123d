@@ -356,7 +356,7 @@ pub(crate) struct App {
     /// 解說步驟的表格（見 app/guide_ui.rs）。
     pub(crate) guide: crate::interact::guide_panel::GuideState,
     /// 內建元件庫（門窗與家具，見 app/components_ui.rs）。
-    pub(super) components: super::components_ui::ComponentsUiState,
+    pub(crate) components: super::components_ui::ComponentsUiState,
     /// 自動更新（0.33.8，見 update.rs）。
     pub(super) update: update::UpdateState,
 }

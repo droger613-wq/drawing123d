@@ -1,6 +1,6 @@
 use super::*;
 use crate::chrome::Act;
-use crate::tray_ui::TraySection;
+use crate::app::tray_ui::TraySection;
 use doc::SceneNode;
 use geom::build::{Build, Wall, component_index};
 use geom::{LengthUnit, SketchEntity, Transform};
