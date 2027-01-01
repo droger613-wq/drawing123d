@@ -487,7 +487,7 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_十三個且_schema_與_args_欄位防脫節() {
+    fn tools_list_十四個且_schema_與_args_欄位防脫節() {
         let tools = tools_list();
         let names: Vec<&str> = tools
             .as_array()
@@ -510,6 +510,7 @@ mod tests {
                 "collision",
                 "physics",
                 "section",
+                "schedule",
                 "model"
             ]
         );
@@ -528,6 +529,7 @@ mod tests {
             ("collision", "CollisionArgs"),
             ("physics", "PhysicsArgs"),
             ("section", "SectionArgs"),
+            ("schedule", "ScheduleArgs"),
             ("model", "ModelArgs"),
         ];
         for (tool_name, struct_name) in structs {
