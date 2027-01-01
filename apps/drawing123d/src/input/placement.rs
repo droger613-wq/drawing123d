@@ -65,14 +65,20 @@ impl InputCtx<'_> {
             Armed::Text => false,
             // 草圖平面必須由點擊決定（點空白處就是水平面），不能用既有選取直接開始
             Armed::SketchPlane(_) => false,
-            Armed::Erase | Armed::Paint | Armed::Opening(_) | Armed::Stand(_) => false,
+            Armed::Erase | Armed::Paint | Armed::Opening(_) | Armed::Stand(_) | Armed::Component(_) => false,
         }
     }
 
     fn start_armed(&mut self, a: Armed) {
         match a {
             // 理論上不會走到（armed_ready 永遠 false）；防禦性重新進入待定位
-            Armed::Text | Armed::SketchPlane(_) | Armed::Erase | Armed::Paint | Armed::Opening(_) | Armed::Stand(_) => {
+            Armed::Text
+            | Armed::SketchPlane(_)
+            | Armed::Erase
+            | Armed::Paint
+            | Armed::Opening(_)
+            | Armed::Stand(_)
+            | Armed::Component(_) => {
                 self.state.armed = Some(a);
                 self.queue_set_ok(a.prompt(self.core.profile, self.i18n()).to_owned());
             }
@@ -111,7 +117,7 @@ impl InputCtx<'_> {
             | (_, Some(FeatureTag::Fillet | FeatureTag::Chamfer | FeatureTag::EdgeTweak)) => {
                 PickFilter::Edge
             }
-            (Some(Armed::Erase | Armed::Paint | Armed::Opening(_) | Armed::Stand(_)), _) => PickFilter::Solid,
+            (Some(Armed::Erase | Armed::Paint | Armed::Opening(_) | Armed::Stand(_) | Armed::Component(_)), _) => PickFilter::Solid,
             (Some(Armed::PushPull | Armed::Shell | Armed::Text | Armed::SketchPlane(_)), _)
             | (_, Some(FeatureTag::Shell | FeatureTag::Text)) => PickFilter::Face,
             _ => self.core.pick_filter,

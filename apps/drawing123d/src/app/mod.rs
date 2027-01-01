@@ -61,6 +61,7 @@ mod marks_ui;
 mod storeys_ui;
 pub(crate) mod build_stand_ui;
 pub(crate) mod build_ui;
+mod components_ui;
 mod material_window;
 mod overlays;
 mod root_domains_ui;

@@ -13,7 +13,8 @@ pub(crate) fn is_build_command(cmd: &Command) -> bool {
         Command::AddBuild { .. } |
         Command::SetBuild { .. } |
         Command::AddOpening { .. } |
-        Command::SetOpening { .. }
+        Command::SetOpening { .. } |
+        Command::AddComponent { .. }
     )
 }
 
@@ -47,6 +48,9 @@ impl Session {
                 self.build_edit("已在牆上放好門窗", |doc| doc.add_opening(&wall, opening).map(|id| vec![id]))
             }
             Command::SetOpening { id, opening } => self.build_edit("已更新門窗", |doc| doc.set_opening(&id, opening).map(|()| vec![id])),
+            Command::AddComponent { component, t, name } => {
+                self.build_edit("已放置內建元件", |doc| doc.add_component(&component, t, name.as_deref()).map(|id| vec![id]))
+            }
             _ => unreachable!("exec_build 只接受分派給它的指令"),
         }
     }

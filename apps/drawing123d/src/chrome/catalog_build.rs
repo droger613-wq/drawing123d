@@ -26,6 +26,9 @@ impl ChromeCtx<'_> {
                 tool("stairs", "tool.stairs.label", "tool.stairs.tip", Act::Stand(StandKind::Stairs))
                     .active(stand(StandKind::Stairs)),
                 tool("roof", "tool.roof.label", "tool.roof.tip", Act::Stand(StandKind::Roof)).active(stand(StandKind::Roof)),
+                tool("components", "tool.components.label", "tool.components.tip", Act::Components)
+                    .active(self.core.components_open || matches!(self.core.armed, Some(Armed::Component(_))))
+                    .when(!self.core.part_editing && !self.core.shared_hole_editing),
             ],
         }
     }

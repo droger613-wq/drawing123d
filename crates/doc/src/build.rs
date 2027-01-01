@@ -263,6 +263,65 @@ impl Doc {
         Ok(id)
     }
 
+    /// 放置內建元件庫的家具（群組包住基本體零件，不改 `.d123` 格式）。
+    pub fn add_component(
+        &mut self,
+        comp_id: &str,
+        t: geom::Transform,
+        label: Option<&str>,
+    ) -> Result<String, String> {
+        let def = geom::build::component(comp_id).ok_or("找不到這個內建元件")?;
+        if matches!(def.kind, geom::build::ComponentKind::Opening { .. }) {
+            return Err("門窗元件要放在牆上".into());
+        }
+        let base = label
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(def.default_name);
+        let name = self.next_name(base);
+        let id = new_id("g");
+        let children = geom::build::component_parts(comp_id)
+            .into_iter()
+            .map(|p| {
+                let mat = p.mat.map(|preset| MaterialSpec {
+                    preset: preset.into(),
+                    overlay: false,
+                    custom: None,
+                });
+                SceneNode::Solid(SolidNode {
+                    id: new_id("s"),
+                    name: name.clone(),
+                    auto: None,
+                    mark: Default::default(),
+                    t: p.t,
+                    geom: p.geom,
+                    color: p.color.to_owned(),
+                    mat,
+                    paints: Vec::new(),
+                    hidden: false,
+                    holes: Vec::new(),
+                    shared_holes: Vec::new(),
+                    skin: None,
+                    props: Vec::new(),
+                    build: None,
+                })
+            })
+            .collect();
+        self.nodes.push(SceneNode::Group(GroupNode {
+            id: id.clone(),
+            name,
+            auto: None,
+            mark: Default::default(),
+            t,
+            children,
+            hidden: false,
+            rig: None,
+            opening: None,
+            props: Vec::new(),
+        }));
+        Ok(id)
+    }
+
     /// 改門窗的尺寸、位置或開向；掛在哪面牆照舊。
     pub fn set_opening(&mut self, id: &str, mut o: Opening) -> Result<(), String> {
         let frames = self.build_frames();

@@ -93,6 +93,7 @@ impl App {
                     arrange_open: self.arrange.is_some(),
                     tray_open: !self.tray.collapsed,
                     mat_picker_open: self.mat.picker.open,
+                    components_open: self.components.open,
                     parts_open: self.parts.open,
                     shared_open: self.shared.open,
                     holes_open: self.holes.open,

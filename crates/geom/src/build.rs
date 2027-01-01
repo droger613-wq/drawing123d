@@ -1,11 +1,16 @@
 //! 建築元件：牆、樓板、樓梯、屋頂、門窗。只存參數，形狀由參數算出來，改參數就重算。
 
+pub mod components;
 mod opening;
 mod roof;
 mod stairs;
 mod trace;
 mod wall;
 
+pub use components::{
+    COMPONENTS, ComponentCategory, ComponentDef, ComponentKind, ComponentPart, component,
+    component_index, component_parts,
+};
 pub use opening::{Opening, OpeningKind, OpeningPart, Spot};
 pub use roof::{Roof, RoofKind};
 pub use stairs::{StairShape, Stairs};

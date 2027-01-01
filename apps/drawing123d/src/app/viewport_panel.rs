@@ -65,6 +65,7 @@ impl App {
         let shape = self.film_size().unwrap_or(rect.size());
         self.last_vp_aspect = (shape.x / shape.y.max(1.0)).max(0.01);
         let nav = self.shots_nav().or(self.chrome.nav);
+        self.components_drag_tick(ctx, rect);
         let (events, gizmo_draw_info, base_center) = self.viewport_show(ui, rect, nav);
         if self.watching() {
             self.watch_events(ctx, rect, &events);
@@ -232,6 +233,8 @@ impl App {
             || self.panels.place.is_some()
             || self.interact.draft.is_some()
             || self.blocks.picking.is_some()
+            || matches!(self.input.armed, Some(input::Armed::Component(_)))
+            || self.components.dragging.is_some()
             || matches!(self.arrange, Some(arrange_ctrl::Arrange::Measure(_)))
             || self
                 .sketch_session

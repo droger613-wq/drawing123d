@@ -54,4 +54,7 @@ pub(crate) const EXACT: &[(&str, &str)] = &[
     ("剖面軸向只能是 X、Y 或 Z", "err.core_session.section_axis"),
     ("剖面位置必須是有限數值", "err.core_session.section_offset"),
     ("檔案裡的剖面清單不正確", "err.core_session.section_list"),
+    ("已放置內建元件", "msg.core_session.component_added"),
+    ("找不到這個內建元件", "err.core_session.component_missing"),
+    ("門窗元件要放在牆上", "err.core_session.component_opening_wall"),
 ];
