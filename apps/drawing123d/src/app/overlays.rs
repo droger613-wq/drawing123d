@@ -666,15 +666,23 @@ impl App {
 
     /// 套用內建程序貼圖（0.3 階段 C）：建/更新自訂材質定義並套用到選取。
     pub(crate) fn apply_builtin_texture(&mut self, builtin_id: &str, ids: Vec<String>) {
-        let Some(def) = geom::texture::builtin_texture(builtin_id) else {
-            return;
-        };
         if ids.is_empty() {
             return;
         }
+        let Some(material) = self.builtin_material(builtin_id) else { return };
+        self.exec(Command::UpsertCustomMaterial {
+            material,
+            textures: Vec::new(),
+            apply_ids: ids,
+        });
+    }
+
+    /// 內建貼圖在文件裡的材質定義；調過數值的沿用。
+    pub(crate) fn builtin_material(&self, builtin_id: &str) -> Option<geom::CustomMaterial> {
+        let def = geom::texture::builtin_texture(builtin_id)?;
         let id = format!("cm_builtin_{builtin_id}");
         let existing = self.session.doc.custom_material(&id).cloned();
-        let material = geom::CustomMaterial {
+        Some(geom::CustomMaterial {
             id,
             name: self
                 .i18n
@@ -689,12 +697,7 @@ impl App {
                 .as_ref()
                 .map_or(def.scale_mm, |m| m.texture_scale_mm),
             ..Default::default()
-        };
-        self.exec(Command::UpsertCustomMaterial {
-            material,
-            textures: Vec::new(),
-            apply_ids: ids,
-        });
+        })
     }
 
     /// 自訂材質的貼圖槽位組（0.3 階段 C）：內建程序生成＋保留貼圖解碼，

@@ -113,6 +113,7 @@ impl eframe::App for App {
         self.validate_hole_state();
         self.validate_shared_hole_state();
         self.ensure_meshes();
+        self.sync_face_paints();
         self.sync_face_sketches();
         self.ensure_sketch_regions();
         self.sync_feature_preview();

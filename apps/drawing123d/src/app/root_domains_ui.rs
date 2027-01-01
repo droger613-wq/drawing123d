@@ -142,7 +142,11 @@ impl App {
             let explode = self.explode_percent();
             crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, explode)
                 .iter()
-                .map(|f| (f.id.to_owned(), self.display_mesh_key(f.id, &f.geom), f.world))
+                .flat_map(|f| {
+                    let key = self.display_mesh_key(f.id, &f.geom);
+                    let pieces = self.painted_pieces(f.id, &key);
+                    std::iter::once((f.id.to_owned(), key)).chain(pieces).map(|(id, key)| (id, key, f.world))
+                })
                 .collect()
         } else {
             Vec::new()

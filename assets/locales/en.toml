@@ -1948,6 +1948,17 @@ title = "Drawing123D Help ({version})"
 title = "Material & Color"
 need_selection = "Select at least one object before changing its material or color."
 
+[panel.paint]
+target = "Paint"
+whole = "Whole object"
+one_face = "One face"
+drag = "Drag texture to"
+move = "Move"
+turn = "Turn"
+angle = "Angle"
+scale = "Size"
+reset = "Reset"
+
 [panel.material]
 overlay = "Apply color overlay"
 overlay_hint = "When checked, the color above overrides the material. The default material always uses this color."
@@ -4381,6 +4392,7 @@ expand = "Expand tray"
 need_line = "Nothing to erase here; to delete a sketch, click its lines"
 
 [err.paint]
+face_solid_only = "Only faces of ordinary solids can be painted one by one; paint assemblies and parts as a whole"
 region_color_only = "Sketch pieces can only take a plain color for now; pick a color in the material panel"
 need_solid = "There is no object to paint here"
 

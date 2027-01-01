@@ -76,6 +76,11 @@ fn nearest_in(t: &[DVec3; 3], p: DVec3) -> DVec3 {
     [on(a, b), on(b, c), on(c, a)].into_iter().min_by(|x, y| x.distance_squared(p).total_cmp(&y.distance_squared(p))).unwrap_or(a)
 }
 
+/// 點到三角形有多遠。
+pub fn distance(t: &[DVec3; 3], p: DVec3) -> f64 {
+    nearest_in(t, p).distance(p)
+}
+
 fn triangles(mesh: &DisplayMesh, face: usize) -> impl Iterator<Item = [DVec3; 3]> + '_ {
     let at = |i: u32| DVec3::from_array(std::array::from_fn(|k| f64::from(mesh.positions[i as usize * 3 + k])));
     let r = mesh.faces[face];

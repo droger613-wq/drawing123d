@@ -530,7 +530,7 @@ impl App {
     // 都不接管才走一般框選與物體拖移，避免編輯模式被場景拖拉搶走。
     pub(crate) fn scene_drag_start(&mut self, x: f32, y: f32, w: f32, h: f32, additive: bool) {
         let cursor = Cursor { x, y, w, h };
-        if self.figure_rig_drag_start(cursor) || self.figure_motion_drag_start(cursor) || self.places_drag_start(cursor) || self.interact_drag_start(cursor) || self.erase_drag_start(x, y, w, h) {
+        if self.figure_rig_drag_start(cursor) || self.figure_motion_drag_start(cursor) || self.places_drag_start(cursor) || self.interact_drag_start(cursor) || self.erase_drag_start(x, y, w, h) || self.paint_drag_start(cursor) {
             return;
         }
         if self.nurbs_edit_active() {
@@ -563,7 +563,7 @@ impl App {
     pub(crate) fn scene_drag_move(&mut self, x: f32, y: f32, w: f32, h: f32, mods: DragMods) {
         let alt = mods.alt;
         let cursor = Cursor { x, y, w, h };
-        if self.figure_rig_drag_move(cursor) || self.figure_motion_drag_move(cursor) || self.places_drag_move(cursor, mods) || self.interact_drag_move(cursor, mods) || self.erase_drag_move(x, y, w, h) {
+        if self.figure_rig_drag_move(cursor) || self.figure_motion_drag_move(cursor) || self.places_drag_move(cursor, mods) || self.interact_drag_move(cursor, mods) || self.erase_drag_move(x, y, w, h) || self.paint_drag_move(cursor) {
             return;
         }
         if self.nurbs_edit_active() {
@@ -596,7 +596,7 @@ impl App {
     }
 
     pub(crate) fn scene_drag_end(&mut self) {
-        if self.figure_rig_drag_end() || self.figure_motion_drag_end() || self.places_drag_end() || self.interact_drag_end() || self.erase_drag_end() {
+        if self.figure_rig_drag_end() || self.figure_motion_drag_end() || self.places_drag_end() || self.interact_drag_end() || self.erase_drag_end() || self.paint_drag_end() {
             return;
         }
         if self.nurbs_edit_active() {

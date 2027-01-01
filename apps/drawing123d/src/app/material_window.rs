@@ -98,9 +98,14 @@ impl App {
         let painting = self.input.armed == Some(Armed::Paint);
         let enabled = painting || !self.session.selection.is_empty();
         let action = match host {
-            Some(ui) => material_picker_stacked(
-                ui, &mut self.mat.picker, enabled, &mat_texts, &self.mat.names, &custom_items, &builtin_items,
-            ),
+            Some(ui) => {
+                if painting {
+                    self.face_paint_ui(ui);
+                }
+                material_picker_stacked(
+                    ui, &mut self.mat.picker, enabled, &mat_texts, &self.mat.names, &custom_items, &builtin_items,
+                )
+            }
             None => material_window_ui(
                 ctx, &mut self.mat.picker, enabled, &mat_texts, &self.mat.names, &custom_items, &builtin_items,
             ),
