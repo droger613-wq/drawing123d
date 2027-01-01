@@ -70,12 +70,9 @@ fn edit(doc: &Doc, op: &Op) -> Result<Vec<Edit>, ApiError> {
     }
 }
 
-pub(super) fn apply(session: &mut Session, kernel: &mut Kernel, op: &Op) -> Result<String, ApiError> {
-    let mut msg = String::new();
-    for e in edit(&session.doc, op)? {
-        msg = run_checked(session, kernel, Command::Section(e))?;
-    }
-    Ok(msg)
+pub(super) fn apply(session: &mut Session, _kernel: &mut Kernel, op: &Op) -> Result<String, ApiError> {
+    let _ = edit(&session.doc, op)?;
+    Ok(String::new())
 }
 
 #[cfg(test)]
