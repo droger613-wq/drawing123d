@@ -88,9 +88,7 @@ fn clicking_a_wall_places_a_window_where_the_outline_was() {
     assert!(app.brush_click(c.x, c.y, W, H));
     let cuts = walls(&app)[0].cuts.clone();
     assert_eq!((cuts.len(), cuts[0].spot.sill), (1, 900.0), "{}", app.status());
-    let (from, dir) = app.camera.ray_from_screen(c.x, c.y, W, H);
-    let seen = format!("洞 {:?}，牆 {:?}，相機 {eye}，點 {y}，射線 {from} {dir}，外框 {lines:?}", cuts[0], walls(&app)[0].path);
-    assert!((cuts[0].spot.along - 2000.0).abs() < 20.0, "{seen}");
+    assert!((cuts[0].spot.along - 2000.0).abs() < 20.0, "{:?}", cuts[0]);
     assert!(matches!(app.input.armed, Some(Armed::Opening(_))), "可以繼續放");
 }
 
