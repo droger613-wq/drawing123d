@@ -23,6 +23,14 @@ pub enum NurbsKind {
     Sweep,
 }
 
+pub struct NurbsSpec<'a> {
+    pub kind: NurbsKind,
+    pub sketch_ids: &'a [String],
+    pub angle_deg: Option<f64>,
+    pub axis: SketchAxis,
+    pub capped: Option<bool>,
+}
+
 /// 旋轉用的軸：取草圖局部座標的 x 或 y 軸（過草圖原點）。
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -64,13 +72,16 @@ fn sections(session: &Session, kind: NurbsKind, ids: &[String]) -> Result<Vec<Nu
         .collect()
 }
 
-fn build(
-    session: &Session,
-    kind: NurbsKind,
-    ids: &[String],
-    angle_deg: f64,
-    axis: SketchAxis,
-) -> Result<NurbsSurfaceData, ApiError> {
+/// 草圖的圖元與世界位置。
+fn placed<'a>(session: &'a Session, id: &str) -> Result<(&'a [geom::SketchEntity], DMat4), ApiError> {
+    match require_node(&session.doc, id)? {
+        SceneNode::Sketch(sk) => Ok((&sk.entities, sketch_world(session, id)?)),
+        _ => Err(ApiError::new(Code::Op, format!("物件 {id} 不是草圖"))),
+    }
+}
+
+fn build(session: &Session, spec: &NurbsSpec<'_>) -> Result<NurbsSurfaceData, ApiError> {
+    let (kind, ids, axis, angle_deg) = (spec.kind, spec.sketch_ids, spec.axis, spec.angle_deg.unwrap_or(360.0));
     let need = match kind {
         NurbsKind::Loft => ids.len() >= 2,
         NurbsKind::Revolve => ids.len() == 1,
@@ -86,6 +97,13 @@ fn build(
             },
         )
         .with_hint("sketch_ids 是草圖 id 的清單，可用 $別名"));
+    }
+    if matches!(kind, NurbsKind::Sweep) {
+        let ((a, wa), (b, wb)) = (placed(session, &ids[0])?, placed(session, &ids[1])?);
+        let around = geom::nurbs::sweep_around((a, &wa), (b, &wb), SWEEP_TOUCH_TOL).map_err(|e| ApiError::new(Code::Op, e))?;
+        if let Some(surface) = around {
+            return Ok(surface);
+        }
     }
     let secs = sections(session, kind, ids)?;
     let err = |e: String| ApiError::new(Code::Op, e);
@@ -105,10 +123,6 @@ fn build(
         NurbsKind::Sweep => {
             // 封閉的當斷面、開放的當路徑；同開同閉時照給的順序（第一張是斷面）
             let (p, q) = if !secs[0].is_closed() && secs[1].is_closed() { (1, 0) } else { (0, 1) };
-            // 路徑暫時只支援單一圖元：多圖元路徑會變成折線，切線框架沒有驗證過
-            if matches!(session.doc.find(&ids[q]), Some(SceneNode::Sketch(sk)) if sk.entities.len() != 1) {
-                return Err(ApiError::new(Code::Op, "掃掠路徑暫時只支援單一圖元"));
-            }
             let world = sketch_world(session, &ids[p])?;
             let origin = world.transform_point3(DVec3::ZERO).to_array();
             let normal = world.transform_vector3(DVec3::Z).to_array();
@@ -122,15 +136,11 @@ fn build(
 pub fn add_nurbs(
     session: &mut Session,
     kernel: &mut Kernel,
-    kind: NurbsKind,
-    sketch_ids: &[String],
-    angle_deg: Option<f64>,
-    axis: SketchAxis,
-    capped: Option<bool>,
+    spec: &NurbsSpec<'_>,
 ) -> Result<String, ApiError> {
-    let surface = build(session, kind, sketch_ids, angle_deg.unwrap_or(360.0), axis)?;
+    let surface = build(session, spec)?;
     // 沒指定時，能封口就封口成實體；明確要求封口卻封不起來才報錯
-    let capped = match capped {
+    let capped = match spec.capped {
         Some(true) if !surface.can_cap() => {
             return Err(ApiError::new(Code::Op, "這個曲面無法封口成實體").with_hint("斷面要封閉；或設 capped:false 只建曲面"));
         }

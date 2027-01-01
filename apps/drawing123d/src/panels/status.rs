@@ -73,6 +73,7 @@ impl App {
                 FeatureKind::ExtrudeSketch { .. } | FeatureKind::FaceExtrude { .. } => {
                     self.tr("panel.hint.extrude")
                 }
+                FeatureKind::ExtrudeLines { .. } => self.tr("panel.hint.extrude"),
                 FeatureKind::RevolveSketch { .. } => self.tr("panel.hint.revolve"),
                 FeatureKind::Fillet { .. } => self.tr("panel.hint.fillet"),
                 FeatureKind::Chamfer { .. } => self.tr("panel.hint.chamfer"),

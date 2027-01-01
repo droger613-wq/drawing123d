@@ -2388,6 +2388,7 @@ fn nurbs_cylinder() -> geom::nurbs::NurbsSurfaceData {
         weights.extend([w, w]);
     }
     geom::nurbs::NurbsSurfaceData {
+        split: false,
         degree_u: circle.degree,
         degree_v: 1,
         knots_u: circle.knots.clone(),
@@ -2402,6 +2403,7 @@ fn nurbs_cylinder() -> geom::nurbs::NurbsSurfaceData {
 /// 2×2 平面（u 方向不封閉，無法封口）。
 fn nurbs_plane() -> geom::nurbs::NurbsSurfaceData {
     geom::nurbs::NurbsSurfaceData {
+        split: false,
         degree_u: 1,
         degree_v: 1,
         knots_u: vec![0.0, 0.0, 1.0, 1.0],

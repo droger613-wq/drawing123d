@@ -86,7 +86,7 @@ impl Out {
         Ok(self.add(format!("AXIS2_PLACEMENT_3D('',#{o},#{z},#{x})")))
     }
 
-    fn line(&mut self, origin: V3, dir: V3) -> Result<usize, String> {
+    pub(crate) fn line(&mut self, origin: V3, dir: V3) -> Result<usize, String> {
         let o = self.cartesian(origin)?;
         let d = self.direction(dir)?;
         let v = self.add(format!("VECTOR('',#{d},1.)"));

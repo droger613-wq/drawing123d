@@ -461,7 +461,7 @@ impl Doc {
         let custom_data = !used_materials.is_empty()
             || !used_textures.is_empty()
             || self.nodes_need_custom_material_format();
-        // 版本 21 才認得貼在面上的草圖、區塊顏色與單面材質：舊版讀到會忽略、存回就遺失。
+        // 版本 21 才認得貼在面上的草圖、區塊顏色、單面材質與分面的曲面：舊版讀到會忽略、存回就遺失。
         // 版本 20 才認得自訂屬性：舊版讀到會忽略、存回就遺失。
         // 版本 19 才認得人物的骨架與動作：舊版讀到會忽略、存回就遺失。
         // 版本 18 才認得解說步驟：舊版讀到會忽略、存回就遺失。
@@ -482,7 +482,8 @@ impl Doc {
         });
         let scenes = (!self.scenes.is_plain()).then(|| self.scenes.clone());
         let rigs = self.used_rigs();
-        let version = if self.has_face_sketches() || self.has_face_paints() {
+        let split = solids.iter().any(|f| f.geom.has_split_nurbs());
+        let version = if self.has_face_sketches() || self.has_face_paints() || split {
             21
         } else if self.has_props() {
             20

@@ -6,11 +6,16 @@ use crate::dx123::step::{finish_step, flag, ints_list, nums_list, refs_list, Out
 use crate::nurbs::{centroid, loop_normal, NurbsCurveData, NurbsSurfaceData};
 use crate::Vec3;
 
+mod split;
+
 /// 把封口曲面寫成 STEP 實體。只接受 `can_cap()` 為真的曲面：u 方向封閉、v 方向開放、兩端為平面圈。
 pub fn solid_step(surface: &NurbsSurfaceData) -> Result<String, String> {
     surface.validate()?;
     if !surface.can_cap() {
         return Err("只有沿斷面封閉、且兩端為平面的曲面可以轉成實體".into());
+    }
+    if surface.split {
+        return split::solid(surface);
     }
     let s = outward(surface);
     let bottom = s.curve_at_v_end(false);
@@ -198,6 +203,7 @@ mod tests {
             weights.extend([w, w]);
         }
         NurbsSurfaceData {
+            split: false,
             degree_u: 2,
             degree_v: 1,
             knots_u: vec![0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 4.0],

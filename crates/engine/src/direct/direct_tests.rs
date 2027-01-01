@@ -597,6 +597,7 @@ fn import_123dx_partsbin_full_batch() {
 
 fn nurbs_plane() -> geom::nurbs::NurbsSurfaceData {
     geom::nurbs::NurbsSurfaceData {
+        split: false,
         degree_u: 1,
         degree_v: 1,
         knots_u: vec![0.0, 0.0, 1.0, 1.0],
@@ -674,6 +675,7 @@ fn nurbs_loft(r0: f64, r1: f64, z0: f64, z1: f64) -> geom::nurbs::NurbsSurfaceDa
         weights.extend([w, w]);
     }
     geom::nurbs::NurbsSurfaceData {
+        split: false,
         degree_u: circle.degree,
         degree_v: 1,
         knots_u: circle.knots.clone(),
@@ -896,3 +898,6 @@ fn nurbs_solid_exports_step_and_boolean() {
     // 聯集至少包含整個圓柱
     assert!(out.mesh.volume > 6000.0, "volume={}", out.mesh.volume);
 }
+
+#[path = "sweep_tests.rs"]
+mod sweep_tests;

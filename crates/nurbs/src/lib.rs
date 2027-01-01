@@ -48,6 +48,7 @@ fn from_surface(s: &NurbsSurface3D<f64>) -> Result<NurbsSurfaceData, String> {
         }
     }
     let out = NurbsSurfaceData {
+        split: false,
         degree_u: s.u_degree() as u32,
         degree_v: s.v_degree() as u32,
         knots_u: s.u_knots().to_vec(),
@@ -75,6 +76,7 @@ fn transpose(s: NurbsSurfaceData) -> NurbsSurfaceData {
         }
     }
     NurbsSurfaceData {
+        split: false,
         degree_u: s.degree_v,
         degree_v: s.degree_u,
         knots_u: s.knots_v,
@@ -230,6 +232,10 @@ pub fn sweep(profile: &NurbsCurveData, path: &NurbsCurveData) -> Result<NurbsSur
 
 /// 網格化：`tolerance` 是法向公差（弧度換算後的 L2 容差）。
 pub fn tessellate(surface: &NurbsSurfaceData, tolerance: f64) -> Result<DisplayMesh, String> {
+    if surface.split {
+        surface.validate()?;
+        return Ok(geom::nurbs::patch_mesh(surface));
+    }
     let s = to_surface(surface)?;
     // 只靠法向公差時，整圓這類首尾法向相同的面會完全不細分，所以要給最小細分數
     let opts: AdaptiveTessellationOptions<f64> = AdaptiveTessellationOptions::default()

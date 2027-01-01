@@ -152,7 +152,10 @@ impl ArrangeCtx<'_> {
             self.set_err(self.core.i18n.t(need).to_owned());
             return false;
         }
-        if let Err(e) = self.nurbs_sections(kind, &ids) {
+        // 有轉角的路徑不走單一曲線；有問題時進工具後顯示在面板上
+        let single = kind != NurbsKind::Sweep || matches!(self.sweep_around(&ids), Ok(None));
+        let checked = if single { self.nurbs_sections(kind, &ids).map(|_| ()) } else { Ok(()) };
+        if let Err(e) = checked {
             self.set_err(e);
             return false;
         }
@@ -236,8 +239,26 @@ impl ArrangeCtx<'_> {
             .collect()
     }
 
+    /// 草圖的圖元與世界位置。
+    fn nurbs_placed(&self, id: &str) -> Result<(&[geom::SketchEntity], DMat4), String> {
+        match self.core.doc.find(id) {
+            Some(SceneNode::Sketch(sk)) => Ok((&sk.entities, self.core.doc.world_of(id).unwrap_or(DMat4::IDENTITY))),
+            _ => Err(self.core.i18n.t("err.nurbs.not_sketch").to_owned()),
+        }
+    }
+
+    /// 路徑有轉角或繞一圈時的掃掠；路徑只有一條線是 `None`。
+    fn sweep_around(&self, ids: &[String]) -> Result<Option<NurbsSurfaceData>, String> {
+        let ((a, wa), (b, wb)) = (self.nurbs_placed(&ids[0])?, self.nurbs_placed(&ids[1])?);
+        geom::nurbs::sweep_around((a, &wa), (b, &wb), SWEEP_TOUCH_TOL)
+    }
+
     /// 依工具種類算出曲面（不含封口判斷與網格化）。
-    fn nurbs_build(&self, kind: NurbsKind, ids: &[String], angle: &str, axis_x: bool) -> Result<NurbsSurfaceData, String> {
+    fn nurbs_build(&self, t: &NurbsTool) -> Result<NurbsSurfaceData, String> {
+        let (kind, ids, angle, axis_x) = (t.kind, t.selection.as_slice(), t.angle_buf.as_str(), t.axis_x);
+        if kind == NurbsKind::Sweep && let Some(surface) = self.sweep_around(ids)? {
+            return Ok(surface);
+        }
         let sections = self.nurbs_sections(kind, ids)?;
         match kind {
             NurbsKind::Loft => nurbs::loft(&sections),
@@ -256,10 +277,6 @@ impl ArrangeCtx<'_> {
             }
             NurbsKind::Sweep => {
                 let (p, q) = sweep_roles(sections[0].is_closed(), sections[1].is_closed());
-                // 路徑暫時只支援單一圖元：多圖元路徑會變成折線，切線框架沒有驗證過
-                if self.core.doc.find(&ids[q]).is_some_and(|n| matches!(n, SceneNode::Sketch(sk) if sk.entities.len() != 1)) {
-                    return Err(self.core.i18n.t("err.nurbs.path_one_entity").to_owned());
-                }
                 // 斷面所在的面（草圖的世界座標平面）：路徑只要有一端落在這個面上就算接觸，斷面會移到那一端
                 let world = self.core.doc.world_of(&ids[p]).unwrap_or(DMat4::IDENTITY);
                 let origin = world.transform_point3(DVec3::ZERO).to_array();
@@ -276,8 +293,7 @@ impl ArrangeCtx<'_> {
     /// 重算曲面與預覽網格。失敗時預覽清掉，原因顯示在面板上。
     pub(crate) fn nurbs_rebuild(&mut self) {
         let Some(Arrange::Nurbs(t)) = &*self.arrange else { return };
-        let (kind, ids, angle, axis_x) = (t.kind, t.selection.clone(), t.angle_buf.clone(), t.axis_x);
-        let built = self.nurbs_build(kind, &ids, &angle, axis_x);
+        let built = self.nurbs_build(t);
         let Some(Arrange::Nurbs(t)) = &mut *self.arrange else { return };
         t.preview_key = None;
         match built.and_then(|s| nurbs::tessellate(&s, nurbs::PREVIEW_TOLERANCE).map(|m| (s, m))) {

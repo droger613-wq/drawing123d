@@ -95,6 +95,11 @@ pub(crate) enum SubSelection {
         sketch_id: String,
         point: [f64; 2],
     },
+    /// 草圖的線（圖元 id），擠出時拉成面。
+    SketchLines {
+        sketch_id: String,
+        lines: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug)]

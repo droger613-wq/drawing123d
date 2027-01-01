@@ -233,7 +233,7 @@ tip = "先選實體的邊或端點"
 
 [tool.extrude]
 label = "擠出"
-tip = "擠出草圖區域或實體平面"
+tip = "擠出：點面（封閉區域或實體平面）成為實體，點線則拉成面"
 
 [tool.face]
 tip = "直接放置平面於格面或物體表面（可直接擠出或旋轉成形）"
@@ -499,7 +499,7 @@ tip = "轉為可編輯草圖線段"
 
 [tool.ctx_extrude]
 label = "擠出"
-tip = "擠出：點草圖區域後拖拉箭頭或輸入距離"
+tip = "擠出：點草圖區域成為實體，點線則拉成面（Shift 加選）；再拖拉箭頭或輸入距離"
 
 [tool.ctx_revolve]
 label = "旋轉成形"
@@ -924,6 +924,7 @@ material_panel = "材質面板…"
 
 [panel.kind]
 sketch_extrude = "草圖擠出"
+line_extrude = "擠出線段"
 sketch_revolve = "草圖旋轉"
 pushpull = "推拉面"
 fillet = "邊圓角"
@@ -1048,6 +1049,7 @@ radius_hint = "圓角 R{v} {unit}"
 chamfer_hint = "倒角 {v} {unit}"
 dist = "距離"
 draft = "拔模角"
+connected = "連同相接的線"
 angle = "旋轉角度"
 axis = "軸向"
 axis_hint = "也可直接點草圖直線或實體的直線邊當軸"
@@ -1273,6 +1275,7 @@ entered = "已進入 2D 草圖模式（ESC 退出、右鍵環繞視角）"
 entered_edit = "已進入草圖編輯（選取工具）：拖橘色端點／拖邊修改，選線段可輸入邊長；ESC 退出"
 done = "已完成草圖編輯"
 region_selected = "已選取草圖封閉區域（面積 {area} mm²）"
+lines_selected = "已選取 {count} 條線，按「擠出」拉成面（Shift 加選）"
 drag_done = "已拖曳圖元"
 edge_stretched = "已拉伸邊長"
 drag_solve_failed = "拖曳求解不收斂，已回到上一個好的狀態"
@@ -1673,7 +1676,7 @@ need_region = "請先選取草圖封閉區域再執行旋轉成形"
 plane_only = "僅平面可進行推拉面操作"
 
 [err.extrude]
-need_target = "請先點選草圖封閉區域或實體平面再執行擠出／推拉"
+need_target = "請先點選草圖的封閉區域、線段，或實體平面再執行擠出／推拉"
 
 [err.fillet]
 need_edges = "請先選取一條或多條邊再圓角"
@@ -1838,8 +1841,8 @@ body = "• 基本約束 7 組：重合、水平／垂直、平行／垂直、�
 
 [help.extrude]
 title = "擠出／旋轉成形"
-body = "點草圖區域或實體平面後按 U（推拉面 P），拖拉箭頭或直接輸入距離，Enter 套用。旋轉成形（V）點輪廓後，點草圖直線或實體的直線邊當軸（或選草圖 X／Y 軸），輸入角度按 Enter。也可以先按工具再點目標。"
-body_arch = "按 P 推拉面，點草圖區域或實體平面，拖拉箭頭或直接輸入距離，Enter 套用；畫完草圖不必先離開就能按 P。旋轉成形在選單「工具」：點輪廓後，點草圖直線或實體的直線邊當軸（或選草圖 X／Y 軸），輸入角度按 Enter。"
+body = "點草圖區域、草圖的線或實體平面後按 U（推拉面 P），區域與平面成為實體，線拉成面；拖拉箭頭或直接輸入距離，Enter 套用。旋轉成形（V）點輪廓後，點草圖直線或實體的直線邊當軸（或選草圖 X／Y 軸），輸入角度按 Enter。也可以先按工具再點目標。"
+body_arch = "按 P 推拉面，點草圖區域、草圖的線或實體平面（線會拉成面），拖拉箭頭或直接輸入距離，Enter 套用；畫完草圖不必先離開就能按 P。旋轉成形在選單「工具」：點輪廓後，點草圖直線或實體的直線邊當軸（或選草圖 X／Y 軸），輸入角度按 Enter。"
 
 [help.modify]
 title = "圓角／倒角／微調／薄殼"
@@ -2072,7 +2075,7 @@ tip = "選一個自由曲面，拖曳或輸入座標修改控制點"
 [panel.nurbs]
 hint_loft = "依點選順序放樣；按 Enter 建立"
 hint_revolve = "選一張草圖，設定角度與軸向；按 Enter 建立"
-hint_sweep = "封閉的草圖是斷面、開放的是路徑（同樣開或閉時，第一張是斷面）；路徑一端要碰到斷面所在的面；按 Enter 建立"
+hint_sweep = "封閉的草圖是斷面、開放的是路徑（同樣開或閉時，第一張是斷面）；斷面要畫在和路徑交叉的平面上。路徑可以有好幾段，直線的尖角會斜接，圓弧要和前後相切；按 Enter 建立"
 hint_edit = "拖曳控制點，放開即套用；也可在下方輸入座標"
 point = "控制點 ({i}, {j})"
 done = "完成"
@@ -2088,7 +2091,6 @@ need_two_sketches = "放樣需要至少選取兩張草圖"
 need_one_sketch = "旋轉曲面需要選取一張草圖"
 need_profile_path = "掃掠需要恰好兩張草圖：一張斷面、一張路徑"
 one_entity = "每張草圖只能有一個圖元（線、圓或弧）"
-path_one_entity = "掃掠的路徑草圖只能有一個圖元（線、圓或弧）"
 path_not_touching = "路徑的一端要碰到斷面所在的面（誤差 1 mm 以內）"
 not_sketch = "自由曲面只能使用草圖"
 angle = "旋轉角度必須大於 0 且不超過 360 度"
@@ -2101,6 +2103,15 @@ created = "已建立自由曲面"
 points_updated = "已更新控制點"
 
 [err.nurbs_core]
+path_branch = "路徑要是一條首尾相接、沒有分岔的線"
+profile_branch = "斷面要是一條首尾相接、沒有分岔的線"
+path_kind = "有轉角的路徑只能用直線和圓弧"
+path_touch = "路徑沒有接觸到斷面所在的面"
+path_tangent = "圓弧和相鄰的線要相切；尖角只能是直線接直線"
+path_sharp = "路徑折返得太尖，斜接不起來"
+path_tight = "轉角太急或路徑太短，斷面會疊到自己"
+profile_parallel = "斷面要畫在和路徑交叉的平面上，不能和路徑平行"
+profile_square = "斷面要和路徑垂直"
 cannot_cap = "這個曲面無法封口成實體"
 not_nurbs = "只有自由曲面可以編輯控制點"
 not_found = "找不到要修改的自由曲面"
@@ -2206,6 +2217,7 @@ text = "備註"
 
 [msg.core_session]
 face_painted = "已更新單面材質"
+lines_extruded = "已把線段擠出成面"
 face_divided = "線條已把這個面分成幾塊"
 region_filled = "已更新區塊顏色"
 scene_unshared = "已改成這個場景獨立的物件"
@@ -2340,6 +2352,7 @@ guide_updated = "已更新解說步驟"
 
 [err.core_session]
 face_paint_solid = "只有實體的面能單獨上色"
+extrude_lines_missing = "找不到要擠出的線段"
 not_on_face = "這張草圖不在實體的面上"
 scene_not_other = "只能選目前以外的場景"
 scene_place_empty = "請先選取要放進場景的物件"

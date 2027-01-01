@@ -154,6 +154,20 @@ impl Geom {
         }
     }
 
+    /// 有沒有在轉折處分面的曲面（舊版會當成整片一個面）。
+    pub fn has_split_nurbs(&self) -> bool {
+        match self {
+            Self::Nurbs { surface, .. } => surface.split,
+            Self::Bool { groups, .. } => groups.iter().flatten().any(|o| o.geom.has_split_nurbs()),
+            Self::FaceExtrude { base, .. }
+            | Self::Fillet { base, .. }
+            | Self::Chamfer { base, .. }
+            | Self::EdgeTweak { base, .. }
+            | Self::Shell { base, .. } => base.has_split_nurbs(),
+            _ => false,
+        }
+    }
+
     pub fn has_native_ids(&self) -> bool {
         match self {
             Self::Bool { groups, .. } => groups.iter().flatten().any(|o| o.geom.has_native_ids()),

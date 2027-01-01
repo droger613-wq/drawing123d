@@ -1028,6 +1028,7 @@ fn load_repairs_duplicate_instance_ids() {
 #[test]
 fn nurbs_project_roundtrip_uses_version_4() {
     let surface = geom::nurbs::NurbsSurfaceData {
+        split: false,
         degree_u: 1,
         degree_v: 1,
         knots_u: vec![0.0, 0.0, 1.0, 1.0],

@@ -68,6 +68,9 @@ pub enum Op {
         #[serde(default)]
         mode: Mode,
         point: Option<[f64; 2]>,
+        lines: Option<Vec<String>>,
+        #[serde(default)]
+        connected: bool,
     },
     Revolve {
         sketch: String,

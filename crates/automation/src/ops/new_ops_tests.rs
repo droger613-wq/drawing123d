@@ -80,6 +80,25 @@ fn 旋轉成形與掃掠都能建出曲面() {
 }
 
 #[test]
+fn 掃掠會繞過轉角_開放的線能拉成面() {
+    let dir = test_dir("nurbs-corner-pull");
+    new_project(&dir);
+    let path = json!([{"type": "line", "a": [0, 0], "b": [100, 0]}, {"type": "line", "a": [100, 0], "b": [100, 50]}]);
+    run_on(
+        &dir,
+        vec![
+            json!({"op": "add_sketch", "entities": path, "as": "路徑"}),
+            // 直立、和路徑起點垂直的斷面
+            json!({"op": "add_sketch", "entities": [{"type": "circle", "c": [0, 0], "r": 4}], "rot_deg": [0, 90, 0], "as": "斷面"}),
+            json!({"op": "nurbs", "kind": "sweep", "sketch_ids": ["$路徑", "$斷面"], "capped": true}),
+            json!({"op": "extrude", "sketch": "$路徑", "dist": 30}),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(info_of(&dir)["counts"]["solid"], 2);
+}
+
+#[test]
 fn 曲面的草圖數量與種類要正確() {
     let dir = test_dir("nurbs-bad");
     new_project(&dir);
