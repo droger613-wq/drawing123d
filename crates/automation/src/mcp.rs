@@ -1,8 +1,8 @@
 //! MCP server（stdio、逐行 JSON-RPC 2.0，手寫零新依賴）。
 //!
 //! `dispatch` 是純函式：收一個 JSON-RPC 訊息 `Value`，回回應 `Value`
-//! （通知回 `None`），內部呼叫 [`Api`]。tool 清單鏡射 CLI 子命令共 13 個：
-//! new/info/run/query/ops/export/snapshot/frames/lint/collision/physics/section/model，參數即 `args.rs` 各 struct。
+//! （通知回 `None`），內部呼叫 [`Api`]。tool 清單鏡射 CLI 子命令共 14 個：
+//! new/info/run/query/ops/export/snapshot/frames/lint/collision/physics/section/schedule/model，參數即 `args.rs` 各 struct。
 //!
 //! 錯誤映射：ApiError 是給模型看的領域錯誤，回 tool result 且
 //! `isError: true`，content 為 envelope JSON 文字、`structuredContent`
@@ -105,6 +105,7 @@ fn call_tool(api: &mut Api, params: &Value) -> Result<Value, (i64, String)> {
         "collision" => Ok(tool_result(api.collision(&parse::<CollisionArgs>(args)?))),
         "physics" => Ok(tool_result(api.physics(&parse::<PhysicsArgs>(args)?))),
         "section" => Ok(tool_result(api.section(&parse::<SectionArgs>(args)?))),
+        "schedule" => Ok(tool_result(api.schedule(&parse::<ScheduleArgs>(args)?))),
         "model" => Ok(tool_result(api.model(&parse::<ModelArgs>(args)?))),
         "frames" => Ok(tool_result(api.frames(&parse::<FramesArgs>(args)?))),
         "snapshot" => Ok(match api.snapshot(&parse::<SnapshotArgs>(args)?) {
@@ -376,6 +377,18 @@ pub fn tools_list() -> Value {
             }), &["file"]),
         },
         {
+            "name": "schedule",
+            "description": "Quantity schedule: parametric walls/slabs/doors/windows/stairs/roofs plus parts and general objects grouped by name and dimensions. Optional storey grouping, tag filter (empty string = untagged), unit override, and UTF-8 BOM CSV export.",
+            "inputSchema": schema(json!({
+                "file": s(FILE),
+                "by_storey": b("Group rows by storey"),
+                "tag": s("Filter by tag id or name; empty string means untagged"),
+                "unit": s("Display and CSV unit (mm, cm, m, km, in, ft, mi)"),
+                "out": s("Export UTF-8 BOM CSV to this path"),
+                "force": b(FORCE),
+            }), &["file"]),
+        },
+        {
             "name": "model",
             "description": "Mesh modeling (0.38.0): QEM decimate (target_faces or ratio), shell (thickness, open_top), bevel (width), Loop subsurf (levels 1-3). Writes back to the same object as a mesh; exactly one of out, in_place, dry_run.",
             "inputSchema": schema(json!({
@@ -474,7 +487,7 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_十三個且_schema_與_args_欄位防脫節() {
+    fn tools_list_十四個且_schema_與_args_欄位防脫節() {
         let tools = tools_list();
         let names: Vec<&str> = tools
             .as_array()
@@ -497,6 +510,7 @@ mod tests {
                 "collision",
                 "physics",
                 "section",
+                "schedule",
                 "model"
             ]
         );
@@ -515,6 +529,7 @@ mod tests {
             ("collision", "CollisionArgs"),
             ("physics", "PhysicsArgs"),
             ("section", "SectionArgs"),
+            ("schedule", "ScheduleArgs"),
             ("model", "ModelArgs"),
         ];
         for (tool_name, struct_name) in structs {
@@ -679,7 +694,7 @@ mod tests {
         assert_eq!(lines.len(), 3, "通知不回應，其餘三行各一回應：{text}");
         assert_eq!(lines[0]["id"], 1);
         assert_eq!(lines[1]["error"]["code"], -32700);
-        assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 13);
+        assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 14);
     }
 
     #[test]

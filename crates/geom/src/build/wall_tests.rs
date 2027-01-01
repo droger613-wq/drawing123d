@@ -78,3 +78,27 @@ fn changing_one_length_keeps_the_other_walls() {
     assert_eq!(room.lengths(), [5000.0, 3000.0, 5000.0, 3000.0]);
     assert!(room.set_length(9, 100.0).is_err() && room.set_length(0, f64::NAN).is_err());
 }
+
+#[test]
+fn area_and_volume_subtract_cuts_and_handle_invalid_walls() {
+    let mut w = wall(&ROOM, true, WallAlign::Center);
+    assert!((w.total_length() - 14000.0).abs() < 1e-6);
+    assert!((w.plan_area() - 14000.0 * 200.0).abs() < 1e-6);
+    assert!((w.face_area() - 14000.0 * 3000.0).abs() < 1e-6);
+    assert!((w.volume() - 14000.0 * 3000.0 * 200.0).abs() < 1e-3);
+
+    w.cuts = vec![Cut { spot: Spot { seg: 0, along: 1000.0, sill: 0.0 }, w: 900.0, h: 2100.0 }];
+    let net_area = 14000.0 * 3000.0 - 900.0 * 2100.0;
+    assert!((w.face_area() - net_area).abs() < 1e-6);
+    assert!((w.volume() - net_area * 200.0).abs() < 1e-3);
+
+    // Oversized cut clamps to zero instead of negative
+    w.cuts = vec![Cut { spot: Spot { seg: 0, along: 1000.0, sill: 0.0 }, w: 20000.0, h: 3000.0 }];
+    assert_eq!(w.face_area(), 0.0);
+    assert_eq!(w.volume(), 0.0);
+
+    let bad = Wall { t: 0.0, ..wall(&ROOM, true, WallAlign::Center) };
+    assert_eq!(bad.plan_area(), 0.0);
+    assert_eq!(bad.face_area(), 0.0);
+    assert_eq!(bad.volume(), 0.0);
+}

@@ -31,6 +31,7 @@ pub mod query_anim;
 pub mod raster;
 pub mod render_engine;
 pub mod run;
+pub mod schedule;
 pub mod selector;
 pub mod smooth;
 pub mod snapshot;

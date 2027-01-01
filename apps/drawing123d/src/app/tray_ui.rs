@@ -275,8 +275,14 @@ impl App {
                 });
             }
             TraySection::Tree => {
+                self.tree_tabs_ui(ui);
+                ui.separator();
+                let ctx = ui.ctx().clone();
                 ScrollArea::vertical().id_salt("tray_tree").auto_shrink([false, false]).show(ui, |ui| {
-                    self.object_tree_ui(ui);
+                    match self.schedule_ui.tab {
+                        super::schedule_ui::TreeTab::Objects => self.object_tree_ui(ui),
+                        super::schedule_ui::TreeTab::Schedule => self.schedule_tab_ui(ui, &ctx),
+                    }
                 });
             }
             TraySection::Parts => self.tray_library_ui(ui, Self::parts_panel_ui),
