@@ -628,6 +628,20 @@ impl ChromeCtx<'_> {
             )
             .active(measure_is(MeasureMode::Note)),
             tool(
+                "construct",
+                "tool.construct.label",
+                "tool.construct.tip",
+                Act::Measure(MeasureMode::Construct),
+            )
+            .active(measure_is(MeasureMode::Construct)),
+            tool(
+                "construct-angle",
+                "tool.construct_angle.label",
+                "tool.construct_angle.tip",
+                Act::Measure(MeasureMode::ConstructAngle),
+            )
+            .active(measure_is(MeasureMode::ConstructAngle)),
+            tool(
                 "measure",
                 "tool.contact.label",
                 "tool.contact.tip",

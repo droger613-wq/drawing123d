@@ -22,6 +22,10 @@ pub(crate) enum KeyAction {
     SelectAll,
     FitAll,
     SketchTool(SketchTool),
+    /// 畫圖時鎖定方向：紅、綠、藍軸。
+    LockAxis(u8),
+    /// 畫圖時鎖定和碰過的線平行或垂直。
+    LockAlong,
 }
 
 /// 綁定生效的狀態條件。
@@ -116,6 +120,11 @@ const fn draw(key: Key, tool_kind: SketchTool) -> Binding {
     Binding { when: When::IdleOrSketching, ..tool(key, Act::Sketch(tool_kind)) }
 }
 
+/// 草圖中鎖定方向的鍵，和 SketchUp 相同。
+const fn lock(key: Key, action: KeyAction) -> Binding {
+    Binding { shift: None, alt: None, when: When::Sketching, action, ..tool(key, Act::SelectTool) }
+}
+
 /// 任何時候都能切的檢視與選取工具。
 const fn anytime(key: Key, act: Act) -> Binding {
     Binding { when: When::Always, ..tool(key, act) }
@@ -150,6 +159,10 @@ const ARCHITECTURAL: &[Binding] = &[
         action: KeyAction::SketchTool(SketchTool::Dimension),
         ..tool(Key::D, Act::SelectTool)
     },
+    lock(Key::ArrowRight, KeyAction::LockAxis(0)),
+    lock(Key::ArrowLeft, KeyAction::LockAxis(1)),
+    lock(Key::ArrowUp, KeyAction::LockAxis(2)),
+    lock(Key::ArrowDown, KeyAction::LockAlong),
     // 畫完矩形不必先離開草圖就能推拉；按橡皮擦同理
     Binding { when: When::IdleOrSketching, ..tool(Key::P, Act::PushPull) },
     Binding { when: When::IdleOrSketching, ..tool(Key::E, Act::Erase) },

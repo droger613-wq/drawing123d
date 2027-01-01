@@ -130,6 +130,10 @@ pub struct GizmoController {
     pub hover: Option<GizmoHandle>,
     pub drag: Option<GizmoDragState>,
     pub prompt: Option<GizmoNumericPrompt>,
+    /// 每次移動都複製（給沒有鍵盤的觸控裝置）。
+    pub copy_mode: bool,
+    /// 這次拖拉放開後留下原件、在新位置放複本。
+    pub copying: bool,
 }
 
 impl GizmoController {
@@ -141,6 +145,8 @@ impl GizmoController {
             hover: None,
             drag: None,
             prompt: None,
+            copy_mode: false,
+            copying: false,
         }
     }
 
@@ -175,6 +181,7 @@ impl GizmoController {
     pub fn cancel(&mut self) {
         self.drag = None;
         self.prompt = None;
+        self.copying = false;
     }
 
     pub fn begin_drag(
@@ -191,6 +198,7 @@ impl GizmoController {
         base_transforms: HashMap<String, Transform>,
     ) -> bool {
         self.prompt = None;
+        self.copying = false;
         let (orig, dir) = camera.ray_from_screen(local_x, local_y, width, height);
         let p3 = pivot.as_vec3();
 
@@ -291,6 +299,9 @@ impl GizmoController {
 
         let (orig, dir) = camera.ray_from_screen(local_x, local_y, width, height);
         let p3 = d.pivot.as_vec3();
+        // 縮放沒有複製的意思
+        self.copying = (mods.copy || self.copy_mode)
+            && matches!(d.handle, GizmoHandle::Move(_) | GizmoHandle::Plane(_) | GizmoHandle::Rotate(_));
         let alt = mods.alt;
         let step = if !alt && snap_cfg.enabled { snap_cfg.grid_step_mm } else { 0.0 };
         let astep = match (mods.shift, !alt && snap_cfg.enabled) {

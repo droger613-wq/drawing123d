@@ -364,9 +364,7 @@ impl App {
             }
             ViewportEvent::GizmoDragEnd => {
                 self.face_snap_hover = None;
-                if let Some(cmd) = self.gizmo.end_drag(self.doc_rev) {
-                    self.exec_gizmo(cmd);
-                }
+                self.finish_gizmo_drag();
             }
             _ => unreachable!("viewport_event_gizmo 只收 gizmo 事件"),
         }

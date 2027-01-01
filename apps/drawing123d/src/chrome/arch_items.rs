@@ -102,7 +102,8 @@ pub(super) const MENUS: [(&str, &[Item]); 8] = [
         Sub("measure", "tool.cat.measure.label", &[
             A(Act::Measure(MeasureMode::Measure)), A(Act::Measure(MeasureMode::Dim)),
             A(Act::Measure(MeasureMode::Radius)), A(Act::Measure(MeasureMode::Angle)),
-            A(Act::Measure(MeasureMode::Note)),
+            A(Act::Measure(MeasureMode::Note)), Sep,
+            A(Act::Measure(MeasureMode::Construct)), A(Act::Measure(MeasureMode::ConstructAngle)),
         ]),
         Sub("section", "menu.bar.sub_inspect", &[
             A(Act::SectionQuery), A(Act::ContactCheck), A(Act::Deviation),
@@ -129,7 +130,10 @@ pub(super) const TOOLBAR: [&[Item]; 7] = [
         A(Act::PushPull), A(Act::Sketch(SketchTool::Offset)),
         A(Act::MoveGizmo), A(Act::RotateGizmo), A(Act::ScaleGizmo),
     ],
-    &[A(Act::Measure(MeasureMode::Measure)), A(Act::Paint)],
+    &[
+        A(Act::Measure(MeasureMode::Measure)), A(Act::Paint),
+        A(Act::Measure(MeasureMode::Construct)), A(Act::Measure(MeasureMode::ConstructAngle)),
+    ],
     &[A(Act::Nav(NavMode::Orbit)), A(Act::Nav(NavMode::Pan)), A(Act::Nav(NavMode::Zoom)), Item::FitAll],
     &[Item::AllTools, A(Act::AiPanel), A(Act::Animation), A(Act::InteractNodes)],
 ];

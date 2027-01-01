@@ -671,7 +671,7 @@ impl ChromeCtx<'_> {
                                 ui,
                                 &grid_label,
                                 grid_buf,
-                                44.0,
+                                72.0,
                                 unit,
                             );
                             if let Some(v) = g
@@ -684,7 +684,7 @@ impl ChromeCtx<'_> {
                                 ui,
                                 &angle_label,
                                 angle_buf,
-                                40.0,
+                                48.0,
                                 "°",
                             );
                             if let Some(v) = a

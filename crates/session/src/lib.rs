@@ -533,6 +533,7 @@ fn is_feature_command(cmd: &Command) -> bool {
         Command::AddAnnotation { .. } |
         Command::RemoveAnnotation { .. } |
         Command::ClearAnnotations |
+        Command::ClearConstruct |
         Command::AddNurbs { .. } |
         Command::SetNurbs { .. }
     )

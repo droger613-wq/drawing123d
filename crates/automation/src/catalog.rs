@@ -805,7 +805,7 @@ pub const OPS: &[OpDoc] = &[
             "annotation",
             "object",
             true,
-            "kind 決定欄位：dim（a、b 兩點，可加 offset、label）、radius（center、rim、labelPos、radius，可加 diameter、normal）、angle（vertex、arm1、arm2、arcRadius）、note（p、offset、text）",
+            "kind 決定欄位：dim（a、b 兩點，可加 offset、label）、radius（center、rim、labelPos、radius，可加 diameter、normal）、angle（vertex、arm1、arm2、arcRadius）、note（p、offset、text）、construct（輔助線：p、dir）",
         )],
         example: r#"{"op":"add_annotation","annotation":{"kind":"dim","a":[0,0,0],"b":[20,0,0],"offset":5},"as":"尺寸"}"#,
     },
@@ -817,7 +817,7 @@ pub const OPS: &[OpDoc] = &[
     },
     OpDoc {
         name: "clear_annotations",
-        summary: "清除全部標註；沒有標註時失敗。",
+        summary: "清除全部標註；沒有標註時失敗。輔助線不會清掉，要用 remove_annotation 刪。",
         params: &[],
         example: r#"{"op":"clear_annotations"}"#,
     },

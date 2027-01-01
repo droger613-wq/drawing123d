@@ -9,6 +9,7 @@
 
 mod constraints;
 mod drag;
+pub(crate) mod infer;
 mod preview;
 mod sketch_session;
 mod toolbar;

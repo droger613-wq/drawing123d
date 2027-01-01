@@ -28,6 +28,7 @@ mod brush_tools;
 #[cfg(test)]
 mod arch_flow_tests;
 mod chrome_ui;
+mod copy_series;
 mod cut_through;
 mod deviation_ui;
 mod dock_ui;

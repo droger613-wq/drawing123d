@@ -14,6 +14,10 @@ use ui_kit::icons::Icons;
 use viewport::measure::{pick_measure, MeasurePick, MeasureSnap};
 use viewport_egui::{PointMarker, ThickLineSegment};
 
+pub(crate) mod construct;
+
+pub(crate) use construct::construct_lines;
+
 type Point = [f64; 3];
 
 const TITLE: Color32 = Color32::from_rgb(29, 79, 148);
@@ -30,6 +34,10 @@ pub(crate) enum MeasureMode {
     Radius,
     Angle,
     Note,
+    /// 輔助線：和一條邊平行，或通過兩點。
+    Construct,
+    /// 量角器：通過一點、和一邊夾一個角度的輔助線。
+    ConstructAngle,
 }
 
 impl MeasureMode {
@@ -41,11 +49,17 @@ impl MeasureMode {
             Self::Radius => "panel.measure.title_radius",
             Self::Angle => "tool.angle.label",
             Self::Note => "tool.note.label",
+            Self::Construct => "tool.construct.label",
+            Self::ConstructAngle => "tool.construct_angle.label",
         }
     }
 
     fn icon(self) -> &'static str {
         if self == Self::Note { "annotate" } else { "measure" }
+    }
+
+    fn constructs(self) -> bool {
+        matches!(self, Self::Construct | Self::ConstructAngle)
     }
 }
 
@@ -98,17 +112,20 @@ pub(crate) struct MeasureTool {
     /// 測量模式第一點落在圓上時的圓，或半徑標註選定的圓。
     circle: Option<Circle>,
     focus_text: bool,
+    /// 正在拉的輔助線。
+    construct: construct::Pulling,
 }
 
 impl MeasureTool {
     fn new(mode: MeasureMode) -> Self {
-        Self { mode, hover: None, pull: None, points: Vec::new(), circle: None, focus_text: mode == MeasureMode::Note }
+        Self { mode, hover: None, pull: None, points: Vec::new(), circle: None, focus_text: mode == MeasureMode::Note, construct: Default::default() }
     }
 
     fn reset(&mut self) {
         self.points.clear();
         self.circle = None;
         self.pull = None;
+        self.construct = Default::default();
     }
 
     /// 正在拉出引線或弧線（此時游標不取點）。
@@ -166,7 +183,7 @@ impl MeasureTool {
             }
             MeasureMode::Radius => self.radius_annotation(self.pull?, prefs.diameter)?,
             MeasureMode::Angle => self.angle_annotation(hover, self.pull)?,
-            MeasureMode::Note => return None,
+            MeasureMode::Note | MeasureMode::Construct | MeasureMode::ConstructAngle => return None,
         };
         kind.validate().ok().map(|()| kind)
     }
@@ -196,6 +213,7 @@ impl MeasureTool {
                 _ => "panel.measure.hint_angle_4",
             },
             MeasureMode::Note => "panel.measure.hint_note",
+            MeasureMode::Construct | MeasureMode::ConstructAngle => self.construct_hint(),
         }
     }
 
@@ -211,6 +229,8 @@ impl MeasureTool {
             MeasureMode::Radius => "msg.measure.status_radius",
             MeasureMode::Angle => "msg.measure.status_angle",
             MeasureMode::Note => "msg.measure.status_note",
+            MeasureMode::Construct => "msg.measure.status_construct",
+            MeasureMode::ConstructAngle => "msg.measure.status_construct_angle",
         }
     }
 
@@ -229,6 +249,7 @@ impl MeasureTool {
 enum PanelAction {
     Place(AnnotationKind),
     PullRadius { diameter: bool },
+    PlaceConstruct,
     Restart,
     ToggleVisible,
     ClearAll,
@@ -337,6 +358,7 @@ impl ArrangeCtx<'_> {
             None => (self.measure_pick_at(x, y, w, h), None),
         };
         if let Some(t) = self.measure_tool() {
+            t.construct_hover(hover.as_ref());
             t.hover = hover;
             t.pull = pull;
         }
@@ -361,6 +383,10 @@ impl ArrangeCtx<'_> {
             return;
         }
         let Some(pick) = self.measure_pick_at(x, y, w, h) else { return };
+        if mode.constructs() {
+            self.construct_click(&pick);
+            return;
+        }
         let circle = self.circle_at(&pick);
         let picked = Picked { p: pick.point.as_dvec3().to_array(), normal: pick.normal.map(|n| n.as_dvec3().to_array()) };
         let note = self.annotation_prefs.note.trim().to_owned();
@@ -407,6 +433,7 @@ impl ArrangeCtx<'_> {
                 let offset = annot::note_offset(picked.normal.unwrap_or([0.0, 0.0, 1.0]));
                 self.place_annotation(AnnotationKind::Note { p: picked.p, offset, text: note });
             }
+            MeasureMode::Construct | MeasureMode::ConstructAngle => {}
         }
     }
 
@@ -444,13 +471,13 @@ impl ArrangeCtx<'_> {
                 ui.label(RichText::new(&shape.text).size(13.0).strong().color(ACTIVE));
             });
         }
+        self.construct_labels(ctx, &screen, &mut remove);
         if let Some(id) = remove {
             self.exec(Command::RemoveAnnotation { id });
         }
     }
 
     pub(crate) fn measure_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
-        let has_annotations = !self.core.doc.annotations.is_empty();
         let unit = self.core.unit;
         let mut prefs = std::mem::take(&mut *self.annotation_prefs);
         let mut t = match self.arrange.take() {
@@ -462,6 +489,8 @@ impl ArrangeCtx<'_> {
             }
         };
         let i18n = self.core.i18n;
+        let constructs = t.mode.constructs();
+        let has_annotations = self.core.doc.annotations.iter().any(|a| a.kind.is_construct() == constructs);
         let mut action = None;
         egui::Area::new(Id::unique("measure_panel"))
             .order(Order::Middle)
@@ -493,6 +522,11 @@ impl ArrangeCtx<'_> {
                                 }
                             }
                             MeasureMode::Angle => {}
+                            MeasureMode::Construct | MeasureMode::ConstructAngle => {
+                                if t.construct_field(ui, i18n, unit) {
+                                    action = Some(PanelAction::PlaceConstruct);
+                                }
+                            }
                             MeasureMode::Note => {
                                 ui.label(i18n.t("panel.measure.note"));
                                 let r = ui.add(egui::TextEdit::singleline(&mut prefs.note).desired_width(150.0));
@@ -536,7 +570,10 @@ impl ArrangeCtx<'_> {
                 }
             }
             Some(PanelAction::ToggleVisible) => self.annotation_prefs.visible ^= true,
-            Some(PanelAction::ClearAll) => self.exec(Command::ClearAnnotations),
+            Some(PanelAction::PlaceConstruct) => self.construct_place(),
+            Some(PanelAction::ClearAll) => {
+                self.exec(if constructs { Command::ClearConstruct } else { Command::ClearAnnotations });
+            }
             Some(PanelAction::Close) => *self.arrange = None,
             None => {}
         }
@@ -559,8 +596,14 @@ impl ArrangeView<'_> {
                     points.push(dot(p, ANN_LINE, 8.0));
                 }
             }
+            for (p, dir) in construct_lines(self.core.doc) {
+                lines.extend(construct::long_line(&self.core.camera, p, dir, construct::LINE));
+            }
         }
         let Some(Arrange::Measure(t)) = &self.arrange else { return };
+        if let Some((AnnotationKind::Construct { p, dir }, _)) = t.construct_preview(&self.core) {
+            lines.extend(construct::long_line(&self.core.camera, p, dir, ACTIVE_LINE));
+        }
         match t.preview(&self.annotation_prefs).and_then(|k| k.shape_with_unit(self.core.unit)) {
             Some(shape) => draw(&shape.segments, ACTIVE_LINE, 2.2),
             // 角度的第一邊還沒有夾角，只拉一條線

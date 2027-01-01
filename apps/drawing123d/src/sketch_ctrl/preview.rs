@@ -44,6 +44,7 @@ impl SketchSession {
             return;
         };
 
+        self.preview_infer(cur, &to_w, out_lines, out_dims, i18n);
         self.preview_shapes_a(world, cur, out_lines, out_dims);
         self.preview_shapes_b(world, cur, out_lines, out_dims, i18n);
         self.preview_shapes_c(world, cur, out_lines, out_dims, i18n);

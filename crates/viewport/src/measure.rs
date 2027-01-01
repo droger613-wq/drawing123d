@@ -57,6 +57,8 @@ pub struct MeasurePick {
     pub snap: MeasureSnap,
     /// 吸附在圓、圓弧或圓心上時的圓資訊。
     pub circle: Option<MeasureCircle>,
+    /// 落在直線邊或草圖直線上時的方向。
+    pub dir: Option<Vec3>,
     /// 命中實體表面時的實體 id（供呼叫端判斷圓柱、球等曲面）。
     pub solid_id: Option<String>,
 }
@@ -98,6 +100,14 @@ fn circle_of(mesh: &DisplayMesh, edge: u32, model: glam::Mat4) -> Option<Measure
     Some(MeasureCircle { center, radius, normal })
 }
 
+/// 整條折線都在同一直線上時的方向；曲線回 `None`。
+fn straight_dir(points: &[Vec3]) -> Option<Vec3> {
+    let (a, b) = (*points.first()?, *points.last()?);
+    let dir = (b - a).try_normalize()?;
+    let tol = a.distance(b) * 1e-4;
+    points.iter().all(|p| (*p - a).cross(dir).length() <= tol).then_some(dir)
+}
+
 /// 折線依長度取中點。
 fn polyline_mid(points: &[Vec3]) -> Option<Vec3> {
     let total: f32 = points.windows(2).map(|w| w[0].distance(w[1])).sum();
@@ -117,6 +127,7 @@ fn edge_candidate(view: &View, solids: &[SolidPickTarget], visible: &impl Fn(Vec
     let target = solids.iter().find(|t| t.solid_id == hit.solid_id)?;
     let circle = circle_of(target.mesh, hit.edge_index, target.model);
     let points = edge_points(target.mesh, hit.edge_index, target.model);
+    let dir = straight_dir(&points);
     let features: Vec<(Vec3, MeasureSnap, f32)> = if is_closed(target.mesh, hit.edge_index as usize) {
         circle.map(|c| (c.center, MeasureSnap::Center, CENTER_PX)).into_iter().collect()
     } else {
@@ -132,7 +143,7 @@ fn edge_candidate(view: &View, solids: &[SolidPickTarget], visible: &impl Fn(Vec
         .filter_map(|(p, snap, tol)| view.px(p).filter(|d| *d < tol).map(|d| (p, snap, d)))
         .min_by(|a, b| a.2.total_cmp(&b.2));
     let (point, snap, px) = feature.unwrap_or((hit.point, MeasureSnap::Edge, hit.px_dist));
-    Some(Candidate { pick: MeasurePick { point, normal: None, snap, circle, solid_id: None }, px })
+    Some(Candidate { pick: MeasurePick { point, normal: None, snap, circle, dir, solid_id: None }, px })
 }
 
 fn center_candidate(view: &View, solids: &[SolidPickTarget], visible: &impl Fn(Vec3) -> bool) -> Option<Candidate> {
@@ -155,7 +166,7 @@ fn center_candidate(view: &View, solids: &[SolidPickTarget], visible: &impl Fn(V
         }
     }
     best.map(|(px, _, c)| Candidate {
-        pick: MeasurePick { point: c.center, normal: Some(c.normal), snap: MeasureSnap::Center, circle: Some(c), solid_id: None },
+        pick: MeasurePick { point: c.center, normal: Some(c.normal), snap: MeasureSnap::Center, circle: Some(c), dir: None, solid_id: None },
         px,
     })
 }
@@ -179,7 +190,7 @@ fn sketch_candidate(view: &View, orig: Vec3, dir: Vec3, sketches: &[SketchPickTa
             }
             _ => None,
         };
-        let mut consider = |point: Vec3, snap: MeasureSnap, tier: u8, circle: Option<MeasureCircle>| {
+        let mut consider = |point: Vec3, snap: MeasureSnap, tier: u8, circle: Option<MeasureCircle>, dir: Option<Vec3>| {
             let Some(px) = view.px(point) else { return };
             if tier < 2 && px > SKETCH_PX {
                 return;
@@ -189,28 +200,32 @@ fn sketch_candidate(view: &View, orig: Vec3, dir: Vec3, sketches: &[SketchPickTa
                 tier < b.tier || (tier == b.tier && if tier == 2 { depth < b.depth } else { px < b.cand.px })
             });
             if better {
-                let pick = MeasurePick { point, normal: Some(normal), snap, circle, solid_id: None };
+                let pick = MeasurePick { point, normal: Some(normal), snap, circle, dir, solid_id: None };
                 best = Some(SketchCandidate { cand: Candidate { pick, px }, tier, depth });
             }
         };
         let local = ray_to_sketch_local(orig, dir, t.world).map(|p| [f64::from(p.x), f64::from(p.y)]);
         for e in t.entities {
+            let dir = match e {
+                SketchEntity::Line { a, b, .. } => (to_world(*b) - to_world(*a)).try_normalize(),
+                _ => None,
+            };
             for sp in sketch::snap_points(std::slice::from_ref(e)) {
                 let snap = match sp.kind {
                     SketchSnapKind::Mid => MeasureSnap::Mid,
                     SketchSnapKind::Center => MeasureSnap::Center,
                     _ => MeasureSnap::Vertex,
                 };
-                consider(to_world(sp.p), snap, 0, circle_for(e));
+                consider(to_world(sp.p), snap, 0, circle_for(e), dir);
             }
             if let Some(p) = local {
-                consider(to_world(sketch::closest_point_on_entity(e, p)), MeasureSnap::Edge, 1, circle_for(e));
+                consider(to_world(sketch::closest_point_on_entity(e, p)), MeasureSnap::Edge, 1, circle_for(e), dir);
             }
         }
         if let Some(p) = ray_to_sketch_local(orig, dir, t.world)
             && t.regions.iter().any(|r| point_in_region_tris(p, &r.tris))
         {
-            consider(to_world([f64::from(p.x), f64::from(p.y)]), MeasureSnap::Surface, 2, None);
+            consider(to_world([f64::from(p.x), f64::from(p.y)]), MeasureSnap::Surface, 2, None, None);
         }
     }
     best
@@ -240,6 +255,7 @@ pub fn pick_measure(
             normal: Some(s.normal),
             snap: MeasureSnap::FaceCenter,
             circle: None,
+            dir: None,
             solid_id: None,
         };
         Some(Candidate { pick, px })
@@ -267,6 +283,7 @@ pub fn pick_measure(
             normal: Some(s.normal),
             snap: MeasureSnap::Surface,
             circle: None,
+            dir: None,
             solid_id: Some(s.solid_id),
         });
     }
@@ -284,6 +301,7 @@ pub fn pick_measure(
         normal: Some(Vec3::Z),
         snap: MeasureSnap::Ground,
         circle: None,
+        dir: None,
         solid_id: None,
     })
 }

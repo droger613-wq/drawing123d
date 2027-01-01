@@ -194,7 +194,7 @@ pub fn set_explode_objects(session: &mut Session, kernel: &mut Kernel, ids: &[St
 pub fn add_annotation(session: &mut Session, kernel: &mut Kernel, kind: &AnnotationKind) -> Result<String, ApiError> {
     if matches!(kind, AnnotationKind::Other(_)) {
         return Err(ApiError::new(Code::Schema, "不認得的標註種類")
-            .with_hint("kind 可用 dim、radius、angle、note，欄位見 ops add_annotation"));
+            .with_hint("kind 可用 dim、radius、angle、note、construct，欄位見 ops add_annotation"));
     }
     run_checked(session, kernel, Command::AddAnnotation { kind: kind.clone() })
 }

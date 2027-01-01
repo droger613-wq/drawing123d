@@ -32,6 +32,7 @@ impl App {
         let scale_open = self.scale_panel_open();
         let arrange_hint = self.arrange_cursor_hint().map(str::to_owned);
         let explode_percent = self.explode_percent();
+        let copy_series_open = self.copy_series_open();
         let anim_path_picking = self.anim_path_picking();
         let anim_role_picking = self.anim.role_picking();
         let gizmo_custom_pivot = self
@@ -164,6 +165,7 @@ impl App {
                     sketch,
                     feature,
                     gizmo_enabled: self.gizmo.enabled,
+                    copy_series: copy_series_open,
                     gizmo_dragging: self.gizmo.is_dragging(),
                     gizmo_prompt_open: self.gizmo.prompt.is_some(),
                     gizmo_custom_pivot,
@@ -256,6 +258,8 @@ impl App {
                         ss.set_tool(tool);
                     }
                 }
+                InputExit::SketchLock(axis) => self.sketch_lock(axis),
+                InputExit::CopySeriesType(text) => self.copy_series_type(&text),
                 InputExit::ExitFeature => {
                     self.feature_session = None;
                     self.feature_preview = None;

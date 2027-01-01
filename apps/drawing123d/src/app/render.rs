@@ -16,7 +16,8 @@ impl App {
     pub(crate) fn build_render_instances(&self) -> Vec<RenderInstance> {
         let (preview_top_deltas, hide_target_solid_id) = self.render_preview_deltas();
         let resize = self.resize_preview();
-        let pattern_copies = self.pattern_preview();
+        let mut pattern_copies = self.pattern_preview();
+        pattern_copies.extend(self.copy_ghosts());
         let mut instances = Vec::new();
         let import_live = self.import_preview_live();
         // 點零件設角色時，會掉落／被撞才動的零件換上角色色
@@ -65,7 +66,8 @@ impl App {
 
     fn render_preview_deltas(&self) -> (HashMap<String, DMat4>, Option<String>) {
         let mut preview_top_deltas: HashMap<String, DMat4> = HashMap::new();
-        let dragging = self.gizmo.drag.as_ref().is_some_and(|d| d.moved);
+        // 複製時原件留在原位，複本另外畫（見 copy_series.rs）
+        let dragging = !self.gizmo.copying && self.gizmo.drag.as_ref().is_some_and(|d| d.moved);
         if dragging {
             for n in &self.session.doc.nodes {
                 if let Some(new_top) = self.gizmo.preview_top_matrix(n) {

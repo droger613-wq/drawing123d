@@ -18,6 +18,7 @@ impl App {
         vp_rect_for_prompt: Option<egui::Rect>,
     ) {
         let unit = self.unit();
+        self.sketch_infer_setup(ctx.input(|i| i.modifiers.shift));
         if let Some(vp_rect) = vp_rect_for_prompt
             && let Some(ss) = &mut self.sketch_session
         {
@@ -36,6 +37,30 @@ impl App {
             );
             let sid = ss.sketch_id.clone();
             self.sketch_ui_action(ctx, ui_act, sid);
+        }
+    }
+
+    /// 把介面模式、草圖平面與輔助線交給畫圖的推斷。
+    fn sketch_infer_setup(&mut self, hold: bool) {
+        let Some(ss) = &mut self.sketch_session else { return };
+        let Some(world) = self.session.doc.world_of(&ss.sketch_id) else { return };
+        let guides: Vec<_> = crate::measure_ctrl::construct_lines(&self.session.doc)
+            .filter(|_| self.annotation_prefs.visible)
+            .collect();
+        ss.infer_setup(self.profile == crate::UiProfile::Architectural, hold, world, &guides);
+    }
+
+    /// 方向鍵鎖定座標軸；`None` 是平行／垂直輪流切換。
+    pub(crate) fn sketch_lock(&mut self, axis: Option<u8>) {
+        use crate::sketch_ctrl::infer::DirLock;
+        let Some(ss) = &mut self.sketch_session else { return };
+        let done = match axis {
+            Some(a) => ss.toggle_lock(DirLock::Axis(a)),
+            None => ss.cycle_lock(),
+        };
+        if !done {
+            let key = if axis.is_some() { "err.sketch.lock_axis" } else { "err.sketch.lock_along" };
+            self.set_err(self.tr(key).to_owned());
         }
     }
 
