@@ -1,5 +1,6 @@
 //! 打開群組編輯：進出群組，以及哪些指令要先合起群組。
 use crate::exec::marks::is_mark_command;
+use crate::exec::sections::is_section_command;
 use crate::exec::storeys::is_storey_command;
 use crate::{Command, Session, is_interact_command, is_scene_command};
 use doc::DocData;
@@ -26,7 +27,7 @@ pub(crate) fn needs_closed(cmd: &Command) -> bool {
     );
     // 選取物件的標記與鎖定在群組裡也能改；整類的開關與刪除會影響群組本身
     let marks_only = matches!(cmd, Command::AddTag { .. } | Command::AssignTag { .. } | Command::SetLocked { .. });
-    whole || is_storey_command(cmd) || is_scene_command(cmd) || is_interact_command(cmd) || (is_mark_command(cmd) && !marks_only)
+    whole || is_storey_command(cmd) || is_section_command(cmd) || is_scene_command(cmd) || is_interact_command(cmd) || (is_mark_command(cmd) && !marks_only)
 }
 
 impl Session {

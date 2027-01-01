@@ -27,6 +27,7 @@ mod places;
 mod props;
 mod scenes;
 pub mod scenes_export;
+mod section_view;
 mod guide;
 mod guide_export;
 mod serde_io;
@@ -51,6 +52,7 @@ pub use node::{AssemblyInstance, AssemblyNode, AssemblyProto, AutoName,
 pub use places::{Route, RouteBy, entry_key};
 pub use props::Prop;
 pub use scenes::{DEFAULT_SCENE_NAME, MAIN_SCENE, ModelFrames, SceneContent, SceneSet, SceneSlot, SceneView};
+pub use section_view::SectionView;
 pub use serde_io::{DocData, History, ProjectFile};
 pub use thread::{FALLBACK_THREAD_TURNS, HoleSpec, ThreadCut, ThreadPreset,
                  ThreadProfile, THREAD_PRESETS, suggested_thread_turns,
@@ -207,6 +209,8 @@ pub struct Doc {
     pub(crate) links: scenes::Links,
     /// 正在編輯的場景的樓層，見 storey.rs。
     pub(crate) storeys: Storeys,
+    /// 正在編輯的場景存檔的剖面，見 section_view.rs。
+    pub(crate) sections: Vec<SectionView>,
     pub(crate) counters: HashMap<String, u32>,
     /// 打開編輯中的群組，由外到內；不存檔（見 open.rs）。
     pub(crate) open: Vec<open::Opened>,

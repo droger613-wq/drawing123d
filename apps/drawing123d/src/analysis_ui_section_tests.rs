@@ -32,7 +32,7 @@ fn refresh(state: &mut AnalysisState, meshes: &HashMap<String, DisplayMesh>, z: 
     let (doc, i18n) = (Doc::default(), I18n::new("zh-TW"));
     let mut exits = Vec::new();
     let flats = vec![("s_1".to_owned(), "face".to_owned(), DMat4::IDENTITY)];
-    let core = AnalysisCore { doc: &doc, i18n: &i18n, meshes, flats };
+    let core = AnalysisCore { doc: &doc, i18n: &i18n, meshes, flats, editing: false };
     AnalysisCtx { state, core, exits: &mut exits }.refresh_section_view();
     let removed = exits
         .iter()

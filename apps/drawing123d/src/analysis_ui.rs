@@ -13,6 +13,7 @@ use automation::{Api, Paths};
 use eframe::egui::{self, RichText};
 use geom::{BBox, DisplayMesh};
 use glam::{DMat4, DVec3, Vec3};
+use session::SectionEdit;
 use std::collections::HashMap;
 use viewport_egui::{SketchFillOverlay, ThickLineSegment};
 
@@ -32,6 +33,9 @@ pub(crate) struct AnalysisState {
     /// 每次重切換新的 key：顯示卡只認 key，同名不會重新上傳。
     clipped_gen: u64,
     pub deviation: crate::deviation_ui::DeviationState,
+    /// 存檔剖面清單正在打的名稱；清單變了就重讀（比照樓層清單）。
+    pub saved_seen: Vec<doc::SectionView>,
+    saved_names: Vec<String>,
 }
 
 impl Default for AnalysisState {
@@ -48,6 +52,8 @@ impl Default for AnalysisState {
             clipped_sig: String::new(),
             clipped_gen: 0,
             deviation: Default::default(),
+            saved_seen: Vec::new(),
+            saved_names: Vec::new(),
         }
     }
 }
@@ -305,6 +311,8 @@ pub(crate) struct AnalysisCore<'a> {
     pub(crate) i18n: &'a I18n,
     pub(crate) meshes: &'a HashMap<String, DisplayMesh>,
     pub(crate) flats: Vec<(String, String, DMat4)>,
+    /// 正在編輯零件或共用孔：存檔的剖面只能看、不能改（灰顯加原因）。
+    pub(crate) editing: bool,
 }
 
 pub(crate) enum AnalysisExit {
@@ -312,6 +320,8 @@ pub(crate) enum AnalysisExit {
     SetErr(String),
     InsertMesh(String, DisplayMesh),
     RemoveMesh(String),
+    /// 存檔剖面的新增／改名／更新／刪除，走 Command（單筆 Undo）。
+    Section(SectionEdit),
 }
 
 pub(crate) struct AnalysisCtx<'a> {
@@ -532,6 +542,74 @@ impl<'a> AnalysisCtx<'a> {
         self.tr(key).to_owned()
     }
 
+    /// 存檔的剖面清單：儲存目前剖面、點選套用、改名、更新為目前位置、刪除。
+    /// 舊入口（軸向、位置、查詢、滑桿、顯示、匯出 SVG／DXF、結果）都在上面不動。
+    fn saved_sections_ui(&mut self, ui: &mut egui::Ui) {
+        let (title, hint, save, empty, apply, update, update_tip, delete, editing_note) = (
+            self.tr("analysis.section_saved").to_owned(),
+            self.tr("analysis.section_saved_hint").to_owned(),
+            self.tr("analysis.section_save").to_owned(),
+            self.tr("analysis.section_saved_empty").to_owned(),
+            self.tr("analysis.section_apply").to_owned(),
+            self.tr("analysis.section_update").to_owned(),
+            self.tr("analysis.section_update_tip").to_owned(),
+            self.tr("analysis.section_delete").to_owned(),
+            self.tr("analysis.section_saved_editing").to_owned(),
+        );
+        let editing = self.core.editing;
+        let list = self.doc().sections().to_vec();
+        if self.state.saved_seen != list {
+            self.state.saved_names = list.iter().map(|s| s.name.clone()).collect();
+            self.state.saved_seen = list.clone();
+        }
+        ui.separator();
+        ui.label(RichText::new(title).strong());
+        ui.label(RichText::new(hint).weak().size(11.5));
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!editing, egui::Button::new(save)).clicked() {
+                let edit = SectionEdit::Add { name: None, axis: self.state.section_axis, offset: self.state.section_z };
+                self.exits.push(AnalysisExit::Section(edit));
+            }
+            if editing {
+                ui.label(RichText::new(editing_note).weak().size(11.5));
+            }
+        });
+        if list.is_empty() {
+            ui.label(RichText::new(empty).weak().size(11.5));
+        }
+        for (i, s) in list.iter().enumerate() {
+            ui.horizontal_wrapped(|ui| {
+                let at = format!("▶ {} = {:.0} mm", ["X", "Y", "Z"][s.axis], s.offset);
+                if ui.button(at).on_hover_text(apply.as_str()).clicked() {
+                    self.state.section_axis = s.axis;
+                    self.state.section_z = s.offset;
+                    self.state.section_view = true;
+                    let msg = self.tr_args("analysis.section_applied", &[("name", &s.name)]);
+                    self.exits.push(AnalysisExit::SetOk(msg));
+                }
+                let name = egui::TextEdit::singleline(&mut self.state.saved_names[i])
+                    .desired_width(110.0)
+                    .id_salt(("saved_section", &s.id));
+                let field = ui.add_enabled(!editing, name);
+                if field.lost_focus() && self.state.saved_names[i] != s.name {
+                    let edit = SectionEdit::Rename { id: s.id.clone(), name: self.state.saved_names[i].clone() };
+                    self.exits.push(AnalysisExit::Section(edit));
+                }
+                if ui.add_enabled(!editing, egui::Button::new(update.as_str())).on_hover_text(update_tip.as_str()).clicked() {
+                    let edit = SectionEdit::Update {
+                        id: s.id.clone(),
+                        axis: Some(self.state.section_axis),
+                        offset: Some(self.state.section_z),
+                    };
+                    self.exits.push(AnalysisExit::Section(edit));
+                }
+                if ui.add_enabled(!editing, egui::Button::new("✕")).on_hover_text(delete.as_str()).clicked() {
+                    self.exits.push(AnalysisExit::Section(SectionEdit::Delete { id: s.id.clone() }));
+                }
+            });
+        }
+    }
+
     pub(crate) fn analysis_windows_ui(&mut self, ctx: &egui::Context) {
         if self.state.section_open {
             let mut open = true;
@@ -575,6 +653,7 @@ impl<'a> AnalysisCtx<'a> {
                             export = Some("dxf");
                         }
                     });
+                    self.saved_sections_ui(ui);
                     if let Some(sec) = &self.state.section_result {
                         ui.label(
                             RichText::new(self.tr_args(

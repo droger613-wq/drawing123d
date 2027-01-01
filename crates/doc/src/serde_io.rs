@@ -216,6 +216,9 @@ pub struct DocData {
     /// 正在編輯的場景的樓層。沒有時不寫入；含此資料升版 21。
     #[serde(default, skip_serializing_if = "crate::Storeys::is_empty")]
     pub storeys: crate::Storeys,
+    /// 正在編輯的場景存檔的剖面。舊檔沒有此欄位時為空；沒有時不寫入；含此資料升版 21。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<crate::SectionView>,
     /// 解說步驟，跨場景。舊檔沒有此欄位時為空；空時不寫入。含此資料升版 18。
     #[serde(default, skip_serializing_if = "geom::guide::Guide::is_empty")]
     pub guide: geom::guide::Guide,
@@ -264,6 +267,7 @@ impl Doc {
             interact: self.interact.clone(),
             links: self.links.clone(),
             storeys: self.storeys.clone(),
+            sections: self.sections.clone(),
             guide: self.guide.clone(),
             scenes: self.scenes.clone(),
             rigs: self.rigs.clone(),
@@ -310,6 +314,7 @@ impl Doc {
         self.tags = data.tags;
         self.tags.iter().for_each(|t| reserve_id(&t.id));
         self.storeys = data.storeys;
+        self.sections = data.sections;
         self.refresh_tags();
         self.links = data.links;
         self.reserve_scene_ids();
@@ -444,6 +449,8 @@ impl Doc {
         }
         let floors = self.scenes.parked().map(|c| &c.storeys).chain([&self.storeys]);
         floors.flat_map(|s| s.list()).for_each(|s| reserve_id(&s.id));
+        let views = self.scenes.parked().map(|c| &c.sections).chain([&self.sections]);
+        views.flat_map(|v| v.iter()).for_each(|v| reserve_id(&v.id));
     }
 
     pub fn to_project_json(&self) -> Result<String, String> {
@@ -479,7 +486,7 @@ impl Doc {
         let custom_data = !used_materials.is_empty()
             || !used_textures.is_empty()
             || self.nodes_need_custom_material_format();
-        // 版本 21 才認得標記、鎖定與樓層、貼在面上的草圖、區塊顏色、單面材質與分面的曲面：舊版讀到會忽略、存回就遺失。
+        // 版本 21 才認得標記、鎖定、樓層與存檔的剖面、貼在面上的草圖、區塊顏色、單面材質與分面的曲面：舊版讀到會忽略、存回就遺失。
         // 版本 20 才認得自訂屬性：舊版讀到會忽略、存回就遺失。
         // 版本 19 才認得人物的骨架與動作：舊版讀到會忽略、存回就遺失。
         // 版本 18 才認得解說步驟：舊版讀到會忽略、存回就遺失。
@@ -501,7 +508,7 @@ impl Doc {
         let scenes = (!self.scenes.is_plain()).then(|| self.scenes.clone());
         let rigs = self.used_rigs();
         let split = solids.iter().any(|f| f.geom.has_split_nurbs());
-        let version = if self.has_face_sketches() || self.has_face_paints() || self.has_marks() || self.has_storeys() || self.has_builds() || split {
+        let version = if self.has_face_sketches() || self.has_face_paints() || self.has_marks() || self.has_storeys() || self.has_sections() || self.has_builds() || split {
             21
         } else if self.has_props() {
             20
@@ -576,6 +583,7 @@ impl Doc {
         }
         check_interact(&p.doc.interact)?;
         p.doc.storeys.check()?;
+        crate::section_view::check_sections(&p.doc.sections)?;
         p.doc.guide.validate()?;
         crate::figure::check_rigs(&p.rigs)?;
         p.doc.rigs = p.rigs;
