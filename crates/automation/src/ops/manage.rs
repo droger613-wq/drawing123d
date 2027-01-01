@@ -55,6 +55,7 @@ fn is_basic_b_op(op: &Op) -> bool {
     matches!(
         op,
         Op::SetColor { .. } | Op::SetHidden { .. } | Op::Rename { .. } | Op::SetProps { .. } | Op::Delete { .. } |
+        Op::SetTag { .. } | Op::EditTag { .. } | Op::SetLocked { .. } |
         Op::Group { .. } | Op::Ungroup { .. } | Op::Duplicate { .. }
     )
 }
@@ -267,6 +268,14 @@ fn apply_basic_b(session: &mut Session, kernel: &mut Kernel, _paths: &Paths, op:
         Op::SetProps { id, props } => {
             require_any(&session.doc, id)?;
             run_checked(session, kernel, super::props::command(id, props)?)
+        }
+        Op::SetTag { ids, tag } => super::tags::set(session, kernel, ids, tag),
+        Op::EditTag { tag, name, hidden, delete } => {
+            super::tags::edit(session, kernel, tag, name.as_deref(), *hidden, *delete)
+        }
+        Op::SetLocked { ids, locked } => {
+            ids.iter().try_for_each(|id| require_any(&session.doc, id))?;
+            run_checked(session, kernel, Command::SetLocked { ids: ids.clone(), locked: *locked })
         }
         Op::Delete { ids } => {
             require_top(&session.doc, ids)?;

@@ -75,6 +75,7 @@ mod tests {
     #[test]
     fn make_part_only_for_single_solid_outside_part_edit() {
         let solid = SceneNode::Solid(doc::SolidNode {
+            mark: Default::default(),
             id: "s1".into(),
             name: "方塊 1".into(),
             auto: None,
@@ -98,6 +99,7 @@ mod tests {
         // 多選／未選（single 為 None）不顯示
         assert_eq!(make_part_target(None, false), None);
         let group = SceneNode::Group(doc::GroupNode {
+            mark: Default::default(),
             id: "g1".into(),
             name: "群組".into(),
             auto: None,
@@ -113,6 +115,7 @@ mod tests {
             "群組不能整組變零件"
         );
         let instance = SceneNode::Instance(doc::InstanceNode {
+            mark: Default::default(),
             id: "i1".into(),
             name: "零件".into(),
             auto: None,
@@ -136,6 +139,7 @@ mod tests {
     #[test]
     fn mesh_node_detected_for_context_bar() {
         let mesh = SceneNode::Solid(doc::SolidNode {
+            mark: Default::default(),
             id: "m1".into(),
             name: "Mad_Hellbender_baseless_0".into(),
             auto: None,

@@ -6,12 +6,14 @@
 //!   或超量時依材質合併）。
 //! - `count`：轉換前用記憶化走訪算展開後的擺放數與面數，擋巢狀炸彈。
 //! - `prep`：略過隱藏擺放／隱藏標記，拿掉 SketchUp 雙面的背面複本。
+//! - `tags`：群組／元件的標記跟著物件進來；關著的標記照樣匯入，維持關著。
 //! - `codec`：給 OpenSKP 烘「上色 JPEG 貼圖」用的 image crate 編解碼。
 
 mod codec;
 mod convert;
 mod count;
 mod prep;
+mod tags;
 #[cfg(test)]
 mod tests;
 

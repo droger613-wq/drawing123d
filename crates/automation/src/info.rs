@@ -37,6 +37,7 @@ pub fn info_json(doc: &Doc, file: &str) -> Value {
         "display_unit": doc.display_unit.code(),
         "scenes": crate::ops::scenes::scenes_json(doc),
         "routes": crate::ops::places::routes_json(doc),
+        "tags": crate::ops::tags::tags_json(doc),
         "objects": doc.nodes.iter().map(|n| crate::ops::scenes::object_json(doc, n)).collect::<Vec<Value>>(),
         "counts": counts,
         "explode_percent": doc.explode_percent,
@@ -129,6 +130,12 @@ pub fn node_json(n: &SceneNode) -> Value {
     });
     if let Some(props) = crate::ops::props::props_json(n) {
         v["props"] = props;
+    }
+    if let Some(tag) = &n.mark().tag {
+        v["tag"] = json!(tag);
+    }
+    if n.mark().locked {
+        v["locked"] = json!(true);
     }
     // 草圖另外揭露圖元與約束（既有欄位不變、只加欄位），欄位名與 add_sketch／
     // add_constraint 的輸入一致，查到的 id 與值可直接拿去下操作。
@@ -501,11 +508,13 @@ mod tests {
         let dir = test_dir("info-tree");
         let mut session = Session::default();
         session.doc.nodes = vec![SceneNode::Group(GroupNode {
+            mark: Default::default(),
             id: "g1".into(),
             name: "群組 1".into(),
             auto: None,
             t: Transform::default(),
             children: vec![SceneNode::Solid(SolidNode {
+                mark: Default::default(),
                 id: "s1".into(),
                 name: "方塊 1".into(),
                 auto: None,
@@ -555,6 +564,7 @@ mod tests {
         let dir = test_dir("info-sketch");
         let mut session = Session::default();
         session.doc.nodes = vec![SceneNode::Sketch(SketchNode {
+            mark: Default::default(),
             id: "sketch_1".into(),
             name: "草圖 1".into(),
             auto: None,
@@ -674,6 +684,7 @@ mod tests {
         });
         session.doc.nodes = vec![
             SceneNode::Assembly(AssemblyNode {
+                mark: Default::default(),
                 id: "asm_1".into(),
                 name: "組裝".into(),
                 auto: None,
@@ -701,6 +712,7 @@ mod tests {
                 props: Vec::new(),
             }),
             SceneNode::Instance(InstanceNode {
+                mark: Default::default(),
                 id: "inst_1".into(),
                 name: "實例".into(),
                 auto: None,

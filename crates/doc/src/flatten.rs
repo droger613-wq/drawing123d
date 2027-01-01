@@ -59,7 +59,7 @@ impl Doc {
                     world: parent * t_to_mat(&s.t),
                     top_id,
                     instance_id: None,
-                    hidden: s.hidden,
+                    hidden: n.hidden(),
                 }),
                 SceneNode::Group(g) => {
                     let w = parent * t_to_mat(&g.t);
@@ -135,7 +135,7 @@ impl Doc {
                             world: w * DMat4::from_cols_array(&inst.matrix),
                             top_id,
                             instance_id: Some(&inst.id),
-                            hidden: a.hidden || inst.hidden,
+                            hidden: n.hidden() || inst.hidden,
                         });
                     }
                 }
@@ -171,7 +171,7 @@ impl Doc {
                             top_id,
                             // 它本身就是頂層節點，3D 點選走一般節點選取
                             instance_id: None,
-                            hidden: i.hidden,
+                            hidden: n.hidden(),
                         });
                     }
                 }

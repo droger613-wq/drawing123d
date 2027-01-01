@@ -151,6 +151,7 @@ fn a_sketch_keeps_its_host_only_when_the_host_is_there() {
     let host = cube(&mut doc, 0.0);
     let sketch = |id: &str| {
         SceneNode::Sketch(SketchNode {
+            mark: Default::default(),
             id: id.into(),
             name: id.into(),
             auto: None,

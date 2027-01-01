@@ -20,7 +20,8 @@ use super::settings::{bool_op_label};
 impl App {
     pub(crate) fn start_boolean(&mut self, op: BoolOp) {
         let ids = self.session.selection.clone();
-        match self.session.doc.make_boolean(op, &ids) {
+        let ready = self.session.refuse_locked(&ids);
+        match ready.and_then(|()| self.session.doc.make_boolean(op, &ids)) {
             Ok((geom, t, color, _mat)) => {
                 let req_id = self.next_req_id;
                 self.next_req_id += 1;

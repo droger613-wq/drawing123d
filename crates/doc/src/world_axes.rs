@@ -94,6 +94,7 @@ mod tests {
     fn doc_with(geom: Geom, s: Vec3) -> Doc {
         let q = DQuat::from_euler(glam::EulerRot::XYZ, 0.7, -0.4, 1.1);
         let solid = SolidNode {
+            mark: Default::default(),
             id: "a".into(),
             name: "a".into(),
             auto: None,

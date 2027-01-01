@@ -28,6 +28,8 @@ mod exec;
 mod extrude_cut;
 mod visit;
 
+use exec::marks::is_mark_command;
+
 pub use command::{Command, FeatureBoolMode, HoleSpecScope, ShellDir};
 pub use exec::face_sketch::outline_matrix;
 pub use extrude_cut::SketchSweep;
@@ -82,6 +84,12 @@ impl Session {
         }
         self.guard_part_edit(&cmd)?;
         self.guard_shared_hole_edit(&cmd)?;
+        self.guard_locked(&cmd)?;
+        self.run(cmd)
+    }
+
+    /// 執行並收尾；守門檢查由呼叫端先做。
+    fn run(&mut self, cmd: Command) -> Result<String, String> {
         // 場景指令、復原與重做換的是整份內容；編輯零件或共用孔時文件是暫時的
         let whole = is_scene_command(&cmd) || matches!(cmd, Command::Undo | Command::Redo) || self.editing_part();
         let models = (!whole).then(|| self.doc.model_frames());
@@ -108,6 +116,9 @@ impl Session {
         }
         if is_scene_command(&cmd) {
             return self.exec_scenes(cmd);
+        }
+        if is_mark_command(&cmd) {
+            return self.exec_marks(cmd);
         }
         if is_io_command(&cmd) {
             return self.exec_io(cmd);
@@ -293,6 +304,21 @@ impl Session {
         Ok(())
     }
 
+    /// 演練用的複本：內容一樣，沒有復原紀錄。
+    fn rehearsal(&self) -> Session {
+        Session {
+            doc: self.doc.clone(),
+            history: History::default(),
+            selection: self.selection.clone(),
+            dirty: self.dirty,
+            clipboard: self.clipboard.clone(),
+            paste_count: self.paste_count,
+            part_edit: None,
+            shared_hole_edit: None,
+            home: None,
+        }
+    }
+
     /// 預先演練指令會產生的新增或修改幾何（不修改當前工作階段狀態）。
     pub fn preview_geoms_for(&self, cmd: &Command) -> Result<Vec<Geom>, String> {
         Ok(self
@@ -311,17 +337,7 @@ impl Session {
             .into_iter()
             .map(|f| geom_key(&f.geom))
             .collect();
-        let mut staging = Session {
-            doc: self.doc.clone(),
-            history: History::default(),
-            selection: self.selection.clone(),
-            dirty: self.dirty,
-            clipboard: self.clipboard.clone(),
-            paste_count: self.paste_count,
-            part_edit: None,
-            shared_hole_edit: None,
-            home: None,
-        };
+        let mut staging = self.rehearsal();
         staging.execute(cmd.clone())?;
         Ok(staging
             .doc
@@ -354,6 +370,7 @@ impl Session {
         op: BoolOp,
         ids: Vec<String>,
     ) -> Result<String, String> {
+        self.refuse_locked(&ids)?;
         let (geom, t, color, mat) = self.doc.make_boolean(op, &ids)?;
         if geom.has_mesh() {
             return Err("含網格物件請走 mesh_boolean 路徑".into());

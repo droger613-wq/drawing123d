@@ -13,6 +13,8 @@ pub struct GlbImportItem {
     pub material: Option<usize>,
     /// 怎麼跟著 [`GlbImport::rig`] 動。
     pub skin: Option<crate::figure::Skin>,
+    /// 屬於 [`GlbImport::tags`] 的哪一個（SKP 匯入才有）。
+    pub tag: Option<usize>,
 }
 
 /// GLB 解析結果：物件、自訂材質定義、保留貼圖與提示（不支援的
@@ -24,6 +26,8 @@ pub struct GlbImport {
     pub materials: Vec<CustomMaterial>,
     pub textures: Vec<StoredTexture>,
     pub warnings: Vec<String>,
+    /// 標記名稱與是否關著。
+    pub tags: Vec<(String, bool)>,
     /// 骨架與動作；有的話整份是一個人物。
     pub rig: Option<crate::figure::Rig>,
     /// 來源格式名（匯入訊息用）；空字串代表 GLB。SKP 匯入填 "SKP"。
@@ -626,6 +630,7 @@ impl<'a> GlbParser<'a> {
         let hash = crate::hash_text(&data);
         self.out.items.push(GlbImportItem {
             name: name.clone(),
+            tag: None,
             skin: worn.map(|w| w.skin(&hash)),
             geom: Geom::Mesh {
                 data,

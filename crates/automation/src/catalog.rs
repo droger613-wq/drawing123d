@@ -130,6 +130,35 @@ pub const OPS: &[OpDoc] = &[
         example: r#"{"op":"set_hidden","ids":["$底座"],"hidden":true}"#,
     },
     OpDoc {
+        name: "set_tag",
+        summary: "物件歸到一個標記（分類）；沒有這個標記就新增。標記可以整類關掉顯示。",
+        params: &[
+            p("ids", "[string]", true, "物件，群組裡面的也可以"),
+            p("tag", "string", false, "標記的名稱或 id；省略或空字串表示拿掉標記"),
+        ],
+        example: r#"{"op":"set_tag","ids":["$底座"],"tag":"牆"}"#,
+    },
+    OpDoc {
+        name: "edit_tag",
+        summary: "標記改名、關掉或打開顯示，或刪除（物件都還在）。",
+        params: &[
+            p("tag", "string", true, "標記的名稱或 id"),
+            p("name", "string", false, "新名稱"),
+            p("hidden", "bool", false, "true 關掉整類的顯示、false 打開"),
+            p("delete", "bool", false, "true 刪除這個標記，不能和其他欄位一起用"),
+        ],
+        example: r#"{"op":"edit_tag","tag":"牆","hidden":true}"#,
+    },
+    OpDoc {
+        name: "set_locked",
+        summary: "鎖定或解除鎖定物件。鎖住的不能移動、修改或刪除。",
+        params: &[
+            p("ids", "[string]", true, "物件；鎖住群組時裡面的全部一起鎖"),
+            p("locked", "bool", true, "true 鎖定、false 解除"),
+        ],
+        example: r#"{"op":"set_locked","ids":["$底座"],"locked":true}"#,
+    },
+    OpDoc {
         name: "rename",
         summary: "重新命名物件。",
         params: &[

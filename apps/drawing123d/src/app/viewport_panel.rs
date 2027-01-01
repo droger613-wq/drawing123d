@@ -147,6 +147,7 @@ impl App {
             && self.arrange.is_none()
             && !self.input.moving_objects()
             && !self.session.selection.is_empty()
+            && !self.selection_locked()
             && self.sketch_session.is_none()
             && self.feature_session.is_none()
             && !self.anim.previewing

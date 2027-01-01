@@ -185,6 +185,9 @@ pub struct DocData {
     /// 一般物件的爆炸方向覆寫（0.33.5），key 是物件 id。空時不寫入。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub explode_overrides: BTreeMap<String, ExplodeOverride>,
+    /// 標記清單，跨場景。舊檔沒有此欄位時為空；空時不寫入。含此資料升版 21。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<crate::Tag>,
     /// 顯示單位（0.26.0）：只影響顯示與輸入解讀，內部座標永遠是 mm。
     /// 舊檔沒有此欄位時為 mm；mm 時不寫入檔案，舊版程式讀新檔不受影響。
     #[serde(default, skip_serializing_if = "LengthUnit::is_mm")]
@@ -249,6 +252,7 @@ impl Doc {
             explode_percent: self.explode_percent,
             explode_ids: self.explode_ids.clone(),
             explode_overrides: self.explode_overrides.clone(),
+            tags: self.tags.clone(),
             display_unit: self.display_unit,
             custom_materials: self.custom_materials.clone(),
             textures: self.textures.clone(),
@@ -298,6 +302,9 @@ impl Doc {
         self.rigs = data.rigs;
         self.rigs.iter().for_each(|r| reserve_id(&r.id));
         self.scenes = data.scenes.repaired();
+        self.tags = data.tags;
+        self.tags.iter().for_each(|t| reserve_id(&t.id));
+        self.refresh_tags();
         self.links = data.links;
         self.reserve_scene_ids();
         self.guide.steps.iter().for_each(|s| reserve_id(&s.id));
@@ -461,7 +468,7 @@ impl Doc {
         let custom_data = !used_materials.is_empty()
             || !used_textures.is_empty()
             || self.nodes_need_custom_material_format();
-        // 版本 21 才認得貼在面上的草圖、區塊顏色、單面材質與分面的曲面：舊版讀到會忽略、存回就遺失。
+        // 版本 21 才認得標記與鎖定、貼在面上的草圖、區塊顏色、單面材質與分面的曲面：舊版讀到會忽略、存回就遺失。
         // 版本 20 才認得自訂屬性：舊版讀到會忽略、存回就遺失。
         // 版本 19 才認得人物的骨架與動作：舊版讀到會忽略、存回就遺失。
         // 版本 18 才認得解說步驟：舊版讀到會忽略、存回就遺失。
@@ -483,7 +490,7 @@ impl Doc {
         let scenes = (!self.scenes.is_plain()).then(|| self.scenes.clone());
         let rigs = self.used_rigs();
         let split = solids.iter().any(|f| f.geom.has_split_nurbs());
-        let version = if self.has_face_sketches() || self.has_face_paints() || split {
+        let version = if self.has_face_sketches() || self.has_face_paints() || self.has_marks() || split {
             21
         } else if self.has_props() {
             20

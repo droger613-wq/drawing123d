@@ -432,7 +432,7 @@ impl App {
             .selection
             .iter()
             .any(|s| s == node.id() || s == top_id);
-        let hidden = node.hidden();
+        let hidden = node.hidden_itself();
         let text = self.tree_item_text(node);
         ui.horizontal_wrapped(|ui| {
             if let SceneNode::Assembly(a) = node {
@@ -466,6 +466,7 @@ impl App {
                     });
                 }
             }
+            self.lock_button_ui(ui, node);
             if ui.selectable_label(selected, text).clicked() {
                 let shift = ui.input(|i| i.modifiers.shift || i.modifiers.command);
                 if matches!(node, SceneNode::Sketch(_))

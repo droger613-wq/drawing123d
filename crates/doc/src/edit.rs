@@ -393,11 +393,16 @@ impl Doc {
 
     pub fn show_all(&mut self) -> Vec<String> {
         let mut shown = Vec::new();
+        let tags_off = self.tags.iter().any(|t| t.hidden);
         for n in &mut self.nodes {
             if n.hidden() {
                 n.set_hidden(false);
                 shown.push(n.id().to_owned());
             }
+        }
+        if tags_off {
+            self.tags.iter_mut().for_each(|t| t.hidden = false);
+            self.refresh_tags();
         }
         shown
     }
@@ -454,6 +459,7 @@ impl Doc {
             }
         };
         let g = SceneNode::Group(GroupNode {
+            mark: Default::default(),
             id: gid.clone(),
             name,
             auto,
@@ -547,6 +553,8 @@ impl Doc {
                 }
             }
             n.set_hidden(false);
+            // 複本要能馬上搬走
+            n.mark_mut().locked = false;
         }
         out
     }
@@ -674,6 +682,7 @@ impl Doc {
         self.nodes.insert(
             pos,
             SceneNode::Solid(SolidNode {
+                mark: Default::default(),
                 id: sid.clone(),
                 name,
                 auto: Some(auto),

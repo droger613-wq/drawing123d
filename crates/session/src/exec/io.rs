@@ -118,6 +118,7 @@ impl Session {
                 let mat_ids = self.import_glb_materials(&import);
                 let count = import.items.len();
                 let mut ids: Vec<String> = Vec::with_capacity(count);
+                let tags: Vec<_> = import.tags.iter().map(|(name, hidden)| self.doc.import_tag(name, *hidden)).collect();
                 for item in import.items {
                     let id = self.doc.add_solid(
                         item.geom,
@@ -149,6 +150,9 @@ impl Session {
                                 });
                             }
                         }
+                    }
+                    if let Some(tag) = item.tag.and_then(|i| tags.get(i)).and_then(Option::as_deref) {
+                        self.doc.assign_tag(std::slice::from_ref(&id), Some(tag))?;
                     }
                     ids.push(id);
                 }

@@ -129,6 +129,7 @@ impl App {
     pub(super) fn object_tree_ui(&mut self, ui: &mut Ui) {
         let nodes = self.doc().nodes.clone();
         self.scenes_mark_shared();
+        self.tags_ui(ui);
         if nodes.is_empty() {
             ui.weak(self.tr("panel.tree.empty"));
         }
@@ -139,19 +140,13 @@ impl App {
 
     /// 物件樹一列的文字：圖示、名稱、孔數、共用與隱藏標示。
     pub(super) fn tree_item_text(&self, node: &SceneNode) -> String {
-        let (icon, hidden) = match node {
-            SceneNode::Solid(s) => ("◆", s.hidden),
-            SceneNode::Group(g) => ("▣", g.hidden),
-            SceneNode::Sketch(sk) => (
-                if sk.face_contours.is_some() {
-                    "■"
-                } else {
-                    "✎"
-                },
-                sk.hidden,
-            ),
-            SceneNode::Assembly(a) => ("▦", a.hidden),
-            SceneNode::Instance(i) => ("◇", i.hidden),
+        let icon = match node {
+            SceneNode::Solid(_) => "◆",
+            SceneNode::Group(_) => "▣",
+            SceneNode::Sketch(sk) if sk.face_contours.is_some() => "■",
+            SceneNode::Sketch(_) => "✎",
+            SceneNode::Assembly(_) => "▦",
+            SceneNode::Instance(_) => "◇",
         };
         let mut label = crate::panels::node_label(node, &self.i18n);
         if let SceneNode::Instance(i) = node
@@ -176,7 +171,7 @@ impl App {
         if self.scene_shared(node.id()) {
             label = self.tr_args("panel.scene.shared_item", &[("label", label.as_str())]);
         }
-        if hidden {
+        if node.hidden() {
             self.tr_args(
                 "panel.tree.item_hidden",
                 &[("icon", icon), ("label", label.as_str())],
@@ -232,6 +227,7 @@ impl App {
         let mut quick = SketchQuickAction::None;
         egui::ScrollArea::vertical().id_salt("dock_props_scroll").auto_shrink([false, false]).show(ui, |ui| {
             (cmd, quick) = self.inspector_ui(ui, sel_bbox, sel_vol);
+            cmd = self.marks_ui(ui).or(cmd.take());
             cmd = self.scene_members_ui(ui).or(cmd.take());
         });
         if let Some(cmd) = cmd {

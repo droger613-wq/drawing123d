@@ -1,5 +1,5 @@
 //! 轉 GLB 前整理 OpenSKP 的場景：
-//! - SketchUp 不畫的不匯入：隱藏的群組／元件擺放、在隱藏標記（tag）上的。
+//! - 隱藏的群組／元件擺放不匯入；在關著的標記（tag）上的，放得下才匯入。
 //! - SketchUp 的面有正反兩面，OpenSKP 把背面另外輸出成反向三角形；
 //!   Drawing123D 的網格是單面的，背面複本會變成重疊的雙層面，
 //!   之後轉實體也會失敗，所以只留正面，並把沒用到的頂點收掉。
@@ -13,8 +13,10 @@ fn layer_is_hidden(layer_hidden: &BTreeMap<String, bool>, layer: &str) -> bool {
 }
 
 /// 保留群組／元件的場景：剪掉隱藏擺放，拿掉背面複本。
-pub(super) fn prepare_instanced(scene: &mut InstancedScene) {
-    let layer_hidden = &scene.layer_hidden;
+/// 關著的標記上的擺放，`keep_off_tags` 為真時留著。
+pub(super) fn prepare_instanced(scene: &mut InstancedScene, keep_off_tags: bool) {
+    let none = BTreeMap::new();
+    let layer_hidden = if keep_off_tags { &none } else { &scene.layer_hidden };
     prune_nodes(&mut scene.scene_hierarchy, layer_hidden);
     for res in &mut scene.mesh_resources {
         res.primitives.retain(|p| !p.unpainted_back);
