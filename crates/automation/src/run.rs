@@ -185,6 +185,11 @@ fn run_one(
         created = vec![session.doc.scenes().active().to_owned()];
     }
 
+    if matches!(op, Op::AddSection { .. }) {
+        // 別名指向剖面本身，之後 edit_section 的 section 可以用 $別名
+        created = session.doc.sections().last().map(|s| vec![s.id.clone()]).unwrap_or_default();
+    }
+
     if matches!(op, Op::AddOpening { .. } | Op::AddStorey { .. } | Op::AddComponent { .. }) {
         // 別名指向門窗或元件群組本身，裡面的子零件不算
         created.retain(|id| session.doc.get(id).is_some());
@@ -208,7 +213,7 @@ fn schema_field(message: &str) -> Option<String> {
     None
 }
 
-/// 把 id 引用欄位的 `$名稱` 換成實際的 id：單值欄位是 `id`、`sketch`、`host`、`wall`
+/// 把 id 引用欄位的 `$名稱` 換成實際的 id：單值欄位是 `id`、`sketch`、`host`、`wall`、`section`
 /// 與所有以 `_id` 結尾的鍵名（`sketch_id`、`constraint_id`、`part_id`、
 /// `spec_id`、`hole_id`、`assembly_id`、`instance_id`、`from_spec_id`…），
 /// 陣列欄位是 `ids` 與所有以 `_ids` 結尾的鍵名。巢狀物件／陣列裡的同名鍵
@@ -220,7 +225,7 @@ fn resolve_aliases(v: &mut Value, aliases: &BTreeMap<String, Vec<String>>, last:
     match v {
         Value::Object(map) => {
             for (key, val) in map.iter_mut() {
-                let single = matches!(key.as_str(), "id" | "sketch" | "host" | "wall") || key.ends_with("_id");
+                let single = matches!(key.as_str(), "id" | "sketch" | "host" | "wall" | "section") || key.ends_with("_id");
                 if single
                     && let Value::String(s) = val
                     && let Some(name) = s.strip_prefix('$')

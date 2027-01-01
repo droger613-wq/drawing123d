@@ -329,6 +329,11 @@ parts library, hole specs and custom materials are shared.
   moves everything above when the height changes, and full-height walls and stairs follow.
   `set_storey` switches the current storey, or moves `ids` to another one without moving them
   in space.
+- Saved sections: `add_section` (`name` optional, auto-numbered; `axis`: `x`/`y`/`z`,
+  default `z`; `offset` in mm along that axis) stores a section plane in the project, per
+  scene; there can be many. `edit_section` (`section` by name, id or `$alias`, then `name`,
+  `axis`, `offset` or `"delete": true`) changes or removes one. `info` lists them as
+  `sections` (`id`, `name`, `axis`, `offset`).
 - `set_tag` (`ids`, `tag`: name or id, created if missing, omit to clear) sorts objects
   into tags; `edit_tag` (`tag`, then `name`, `hidden` or `"delete": true`) renames, hides
   the whole kind, or deletes the tag and keeps its objects. `set_locked` (`ids`, `locked`)

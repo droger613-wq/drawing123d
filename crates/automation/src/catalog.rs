@@ -9,6 +9,7 @@ mod anim;
 mod components;
 mod interact;
 mod scene;
+mod section;
 mod storey;
 
 use crate::args::OpsArgs;
@@ -33,7 +34,7 @@ impl ParamDoc {
         self
     }
 
-    const fn values(mut self, enum_values: &'static [&'static str]) -> Self {
+    pub(crate) const fn values(mut self, enum_values: &'static [&'static str]) -> Self {
         self.enum_values = enum_values;
         self
     }
@@ -154,6 +155,8 @@ pub const OPS: &[OpDoc] = &[
     storey::ADD_STOREY,
     storey::EDIT_STOREY,
     storey::SET_STOREY,
+    section::ADD_SECTION,
+    section::EDIT_SECTION,
     OpDoc {
         name: "set_locked",
         summary: "鎖定或解除鎖定物件。鎖住的不能移動、修改或刪除。",

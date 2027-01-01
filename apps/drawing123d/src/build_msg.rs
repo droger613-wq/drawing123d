@@ -1,4 +1,4 @@
-//! 牆、樓板、樓梯、屋頂、門窗與樓層的訊息；用法和 `core_msg.rs` 的整句表相同。
+//! 牆、樓板、樓梯、屋頂、門窗、樓層與存檔剖面的訊息；用法和 `core_msg.rs` 的整句表相同。
 
 /// 整句固定的訊息：(中文原文, 翻譯 key)。
 pub(crate) const EXACT: &[(&str, &str)] = &[
@@ -45,6 +45,15 @@ pub(crate) const EXACT: &[(&str, &str)] = &[
     ("已經有同名的樓層", "err.core_session.storey_same"),
     ("檔案裡的樓層清單不正確", "err.core_session.storey_list"),
     ("樓層的高度要在 100～1000000 mm", "err.core_session.storey_range"),
+    ("已儲存剖面", "msg.core_session.section_saved"),
+    ("已更新剖面", "msg.core_session.section_updated"),
+    ("已刪除剖面", "msg.core_session.section_deleted"),
+    ("找不到這個剖面", "err.core_session.section_missing"),
+    ("剖面的名稱不能空白，最多 60 字", "err.core_session.section_name"),
+    ("已經有同名的剖面", "err.core_session.section_same"),
+    ("剖面軸向只能是 X、Y 或 Z", "err.core_session.section_axis"),
+    ("剖面位置必須是有限數值", "err.core_session.section_offset"),
+    ("檔案裡的剖面清單不正確", "err.core_session.section_list"),
     ("已放置內建元件", "msg.core_session.component_added"),
     ("找不到這個內建元件", "err.core_session.component_missing"),
     ("門窗元件要放在牆上", "err.core_session.component_opening_wall"),

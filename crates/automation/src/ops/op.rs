@@ -41,6 +41,8 @@ pub enum Op {
     AddStorey { #[serde(default)] name: Option<String>, #[serde(default)] height: Option<f64>, #[serde(default)] below: bool, #[serde(default)] copy_of: Option<String> },
     EditStorey { storey: String, #[serde(default)] name: Option<String>, #[serde(default)] height: Option<f64>, #[serde(default)] hidden: Option<bool>, #[serde(default)] delete: bool },
     SetStorey { #[serde(default)] storey: Option<String>, #[serde(default)] ids: Vec<String> },
+    AddSection { #[serde(default)] name: Option<String>, #[serde(default)] axis: Option<String>, #[serde(default)] offset: Option<f64> },
+    EditSection { section: String, #[serde(default)] name: Option<String>, #[serde(default)] axis: Option<String>, #[serde(default)] offset: Option<f64>, #[serde(default)] delete: bool },
     SetLocked { ids: Vec<String>, locked: bool },
     SetProps { id: String, #[serde(default)] props: Vec<super::props::PropSpec> },
     Delete { ids: Vec<String> },

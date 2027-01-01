@@ -34,6 +34,7 @@ use exec::open::{is_open_command, needs_closed};
 
 pub use command::{Command, FeatureBoolMode, HoleSpecScope, ShellDir};
 pub use exec::face_sketch::outline_matrix;
+pub use exec::sections::SectionEdit;
 pub use exec::storeys::StoreyEdit;
 pub use extrude_cut::SketchSweep;
 pub use edit_state::{PartEditState, SharedHoleEditState};
@@ -140,6 +141,9 @@ impl Session {
         }
         if let Command::Storey(edit) = cmd {
             return self.exec_storeys(edit);
+        }
+        if let Command::Section(edit) = cmd {
+            return self.exec_sections(edit);
         }
         if is_build_command(&cmd) {
             return self.exec_build(cmd);

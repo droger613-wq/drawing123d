@@ -37,6 +37,7 @@ pub mod props;
 pub mod storeys;
 pub mod tags;
 pub mod scenes;
+pub mod sections;
 pub mod section;
 pub mod shared_holes;
 pub mod sketch;

@@ -160,6 +160,8 @@ impl App {
                     i18n: &self.i18n,
                     meshes: &self.meshes,
                     flats,
+                    editing: self.session.part_editing().is_some()
+                        || self.session.shared_hole_editing().is_some(),
                 },
                 exits: &mut exits,
             };
@@ -174,6 +176,11 @@ impl App {
                 }
                 AnalysisExit::RemoveMesh(key) => {
                     self.meshes.remove(&key);
+                }
+                AnalysisExit::Section(edit) => {
+                    self.exec(session::Command::Section(edit));
+                    // 沒有成功的改名要換回原來的字
+                    self.analysis.saved_seen.clear();
                 }
             }
         }
