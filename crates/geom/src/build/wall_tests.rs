@@ -30,7 +30,9 @@ fn impossible_walls_are_refused() {
     assert!(bad(&[[0.0, 0.0]], false).contains("兩個點"));
     assert!(bad(&[[0.0, 0.0], [0.0, 0.0]], false).contains("重複"));
     assert!(bad(&[[0.0, 0.0], [900.0, 0.0], [10.0, 0.0]], false).contains("折返"));
-    assert!(bad(&[[0.0, 0.0], [1000.0, 0.0], [1000.0, 50.0], [2000.0, 50.0]], false).contains("太厚"));
+    // 轉角之間的距離比牆厚還短：往回繞的接不起來，錯開一小段的可以
+    assert!(bad(&[[0.0, 0.0], [1000.0, 0.0], [1000.0, 50.0], [0.0, 50.0]], false).contains("太厚"));
+    assert!(wall(&[[0.0, 0.0], [1000.0, 0.0], [1000.0, 50.0], [2000.0, 50.0]], false, WallAlign::Center).geom().is_ok());
     let knot = [[0.0, 0.0], [4000.0, 0.0], [4000.0, 2000.0], [2000.0, 2000.0], [2000.0, -2000.0]];
     assert!(bad(&knot, false).contains("交叉"));
     let thin = Wall { t: 0.0, ..wall(&ROOM, true, WallAlign::Center) };
@@ -57,6 +59,9 @@ fn an_opening_lands_on_the_closest_wall_that_has_room() {
     assert_eq!((spot, far), (Spot { seg: 1, along: 1500.0, sill: 900.0 }, 0.0));
     let (spot, _) = w.nearest(DVec3::new(3500.0, 0.0, 2500.0), 1200.0, 1200.0).unwrap();
     assert_eq!(spot, Spot { seg: 0, along: 3400.0, sill: 1800.0 }, "超出牆的推回來");
+    let (spot, _) = w.nearest(DVec3::new(50.0, -100.0, 0.0), 1200.0, 1200.0).unwrap();
+    assert_eq!(spot, Spot { seg: 0, along: 600.0, sill: 0.0 }, "點在牆角邊也放得上去");
+    assert!(w.nearest(DVec3::new(2000.0, 0.0, 5000.0), 900.0, 2100.0).is_none(), "整個離開牆的上面");
     assert!(w.nearest(DVec3::new(2000.0, 1500.0, 0.0), 900.0, 2100.0).is_none(), "離牆太遠");
     assert!(w.nearest(DVec3::ZERO, 900.0, 3100.0).is_none(), "比牆高");
     assert_eq!(w.drop_spot(DVec3::new(2000.0, 0.0, 1700.0), OpeningKind::Door, 900.0, 2100.0).unwrap().sill, 0.0);

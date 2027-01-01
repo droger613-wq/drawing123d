@@ -213,19 +213,20 @@ impl Wall {
         })
     }
 
-    /// 離 `p`（洞的底邊中央）最近又放得下的位置，和距離；離牆太遠回 `None`。
+    /// 離 `p`（洞的底邊中央）最近又放得下的位置，和距離。門窗有一部分還在牆的範圍裡就推回來，完全離開牆回 `None`。
     pub fn nearest(&self, p: DVec3, w: f64, h: f64) -> Option<(Spot, f64)> {
-        let (right, left) = self.sides();
+        let ((right, left), near) = (self.sides(), self.t.max(100.0));
         let spots = self.segs().into_iter().enumerate().filter_map(|(seg, s)| {
             let d = p.truncate() - s.from;
             let want = Spot { seg, along: d.dot(s.dir), sill: p.z };
             let spot = self.fit(&want, w, h)?;
             let side = d.dot(s.normal());
             let out = (right - side).max(side - left).max(0.0);
-            let far = DVec3::new(want.along - spot.along, out, want.sill - spot.sill).length();
-            Some((spot, far))
+            let (slide, lift) = (want.along - spot.along, want.sill - spot.sill);
+            let on = out <= near && slide.abs() <= w / 2.0 + near && lift.abs() <= h + near;
+            on.then(|| (spot, DVec3::new(slide, out, lift).length()))
         });
-        spots.min_by(|a, b| a.1.total_cmp(&b.1)).filter(|(_, far)| *far <= self.t.max(100.0))
+        spots.min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     /// 在 `p` 放新的門窗時的位置：門貼地、窗用預設的離地高度。
