@@ -25,6 +25,9 @@ impl App {
 
     pub(crate) fn material_tray_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        if self.input.armed == Some(Armed::Paint) {
+            self.face_paint_ui(ui);
+        }
         self.material_picker_ui(&ctx, Some(ui));
     }
 
@@ -98,14 +101,9 @@ impl App {
         let painting = self.input.armed == Some(Armed::Paint);
         let enabled = painting || !self.session.selection.is_empty();
         let action = match host {
-            Some(ui) => {
-                if painting {
-                    self.face_paint_ui(ui);
-                }
-                material_picker_stacked(
-                    ui, &mut self.mat.picker, enabled, &mat_texts, &self.mat.names, &custom_items, &builtin_items,
-                )
-            }
+            Some(ui) => material_picker_stacked(
+                ui, &mut self.mat.picker, enabled, &mat_texts, &self.mat.names, &custom_items, &builtin_items,
+            ),
             None => material_window_ui(
                 ctx, &mut self.mat.picker, enabled, &mat_texts, &self.mat.names, &custom_items, &builtin_items,
             ),
