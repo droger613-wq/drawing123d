@@ -30,7 +30,7 @@ fn locked_error(name: &str) -> String {
 impl Session {
     /// 先在複本上做一次：鎖住的物件被移動、修改或刪除就不執行。
     pub(crate) fn guard_locked(&self, cmd: &Command) -> Result<(), String> {
-        if is_mark_command(cmd) || replaces_doc(cmd) || self.editing_part() {
+        if is_mark_command(cmd) || replaces_doc(cmd) || super::open::is_open_command(cmd) || self.editing_part() {
             return Ok(());
         }
         let locked = self.doc.locked_nodes();

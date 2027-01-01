@@ -96,6 +96,7 @@ pub(crate) fn run_ops(
     let mut aliases: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut last_created: Vec<String> = Vec::new();
     let mut results = Vec::new();
+    let was_open = session.doc.group_open();
 
     for (i, raw) in ops.iter().enumerate() {
         let raw_op_name = raw.get("op").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -126,6 +127,10 @@ pub(crate) fn run_ops(
             "removed": step.removed,
             "modified": step.modified,
         }));
+    }
+    // 這一批自己打開的群組，做完就合起來
+    if !was_open {
+        session.doc.close_groups();
     }
     Ok(BatchOutcome { results, aliases })
 }
@@ -350,6 +355,8 @@ pub(crate) fn snapshot(doc: &Doc) -> Snapshot {
     for h in &doc.part_library.shared_holes {
         snap.push_extra(format!("shared\0{}", h.id), &h.id);
     }
+    // 打開群組不算改了物件
+    let doc = &*doc.closed();
     for v in doc.scene_views() {
         let scene = v.id;
         snap.push_extra(format!("scene\0{scene}"), scene);

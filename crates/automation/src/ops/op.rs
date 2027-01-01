@@ -43,6 +43,8 @@ pub enum Op {
     Delete { ids: Vec<String> },
     Group { ids: Vec<String> },
     Ungroup { id: String },
+    OpenGroup { id: String },
+    CloseGroup { #[serde(default)] all: bool },
     Duplicate { ids: Vec<String> },
     AddFace {
         kind: FaceKind,

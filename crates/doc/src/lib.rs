@@ -21,6 +21,7 @@ mod library;
 mod logic;
 mod mark;
 mod node;
+mod open;
 mod places;
 mod props;
 mod scenes;
@@ -201,6 +202,8 @@ pub struct Doc {
     /// 正在編輯的場景裡共用模型的物件，見 scenes/links.rs。
     pub(crate) links: scenes::Links,
     pub(crate) counters: HashMap<String, u32>,
+    /// 打開編輯中的群組，由外到內；不存檔（見 open.rs）。
+    pub(crate) open: Vec<open::Opened>,
 }
 
 pub fn vec2_zero() -> Vec2 {

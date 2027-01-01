@@ -15,6 +15,7 @@ pub(crate) mod interact;
 pub(crate) mod io;
 pub(crate) mod library;
 pub(crate) mod marks;
+pub(crate) mod open;
 pub(crate) mod modeling;
 pub(crate) mod scenes;
 pub(crate) mod sketch;

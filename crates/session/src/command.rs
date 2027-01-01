@@ -828,6 +828,14 @@ pub enum Command {
     SwitchScene {
         id: String,
     },
+    /// 打開群組，直接編輯裡面的物件；不進復原紀錄。
+    OpenGroup {
+        id: String,
+    },
+    /// 合起打開中的群組；`all` 時連外層一起合起。
+    CloseGroup {
+        all: bool,
+    },
     Undo,
     Redo,
 }

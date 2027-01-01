@@ -288,6 +288,7 @@ impl<'a> InputCtx<'a> {
     pub(crate) fn collect_solid_pick_targets(&self) -> Vec<SolidPickTarget<'_>> {
         crate::anim_ctrl::display_solids(self.core.doc, self.core.anim, self.core.explode_percent)
             .into_iter()
+            .filter(|flat| self.core.doc.in_open_group(flat.top_id))
             .filter_map(|flat| {
                 self.core
                     .meshes
@@ -306,6 +307,7 @@ impl<'a> InputCtx<'a> {
     pub(crate) fn collect_sketch_pick_targets(&self) -> Vec<SketchPickTarget<'_>> {
         crate::anim_ctrl::display_sketches(self.core.doc, self.core.anim, self.core.explode_percent)
             .into_iter()
+            .filter(|sk| self.core.doc.in_open_group(sk.top_id))
             .map(|sk| {
                 let sig = sk.node.region_sig();
                 let regs = self

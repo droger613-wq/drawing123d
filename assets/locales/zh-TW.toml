@@ -613,6 +613,10 @@ tip = "對選取的邊做圓角"
 label = "倒角"
 tip = "對選取的邊做倒角"
 
+[tool.ctx_open_group]
+label = "編輯群組"
+tip = "編輯群組：直接改裡面的物件，不用先解除（在 3D 畫面雙擊群組也可以）"
+
 [tool.ctx_make_part]
 label = "變零件"
 tip = "變零件：把這個實體納入零件庫，之後可重複加入零件（轉換後參數化編輯不保留）"
@@ -894,6 +898,15 @@ triangle = "60° 三角牙"
 left = "左旋"
 right = "右旋"
 lead = "上下導角"
+
+[panel.group_edit]
+title = "正在編輯群組：{name}"
+hint = "外面的物件變淡，暫時不能選"
+up = "上一層"
+done = "完成"
+
+[err.group]
+busy = "請先關閉互動、動畫或零件編輯，再打開群組"
 
 [panel.tags]
 title = "標記"
@@ -2241,6 +2254,8 @@ tag_assigned = "已更新物件的標記"
 tag_cleared = "已拿掉物件的標記"
 locked = "已鎖定選取物體"
 unlocked = "已解除鎖定"
+group_opened = "已打開群組，可以直接編輯裡面的物件"
+group_closed = "已完成群組編輯"
 face_painted = "已更新單面材質"
 lines_extruded = "已把線段擠出成面"
 face_divided = "線條已把這個面分成幾塊"
@@ -2380,6 +2395,11 @@ tag_name = "標記的名稱不能空白，最多 60 字"
 tag_taken = "已經有同名的標記"
 tag_missing = "找不到這個標記"
 is_locked = "「{a}」已鎖定，請先解除鎖定"
+group_none_open = "沒有打開中的群組"
+group_only = "只能打開群組"
+group_figure = "人物不能當成一般群組打開"
+group_hidden = "群組是隱藏的，請先顯示再打開"
+group_sheared = "群組拉伸後裡面的物件已經變斜，請解除群組再編輯"
 face_paint_solid = "只有實體的面能單獨上色"
 extrude_lines_missing = "找不到要擠出的線段"
 not_on_face = "這張草圖不在實體的面上"

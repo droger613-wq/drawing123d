@@ -96,4 +96,28 @@ mod tests {
         run(&mut s, &[json!({ "op": "edit_tag", "tag": "外牆", "delete": true })]).unwrap();
         assert_eq!(s.doc.flatten(false).len(), 2);
     }
+
+    #[test]
+    fn editing_inside_a_group_from_the_command_line() {
+        let mut api = Api::new(Paths::unrestricted());
+        let mut s = Session::default();
+        let out = api
+            .run_batch(&mut s, &[
+                json!({ "op": "add_prim", "kind": "box", "as": "a" }),
+                json!({ "op": "add_prim", "kind": "box", "pos": [40, 0, 0], "as": "b" }),
+                json!({ "op": "group", "ids": ["$a", "$b"], "as": "g" }),
+                json!({ "op": "open_group", "id": "$g" }),
+                json!({ "op": "translate", "ids": ["$a"], "delta": [0, 7, 0] }),
+                json!({ "op": "add_prim", "kind": "sphere", "as": "c" }),
+            ], &BatchOptions::default())
+            .unwrap();
+        assert!(!s.doc.group_open(), "整批做完就合起來");
+        assert_eq!(out["results"][3]["created"], json!([]), "打開群組沒有新增東西");
+        let objects = info_json(&s.doc, "x")["objects"].clone();
+        assert_eq!(objects.as_array().unwrap().len(), 1);
+        assert_eq!(objects[0]["children"].as_array().unwrap().len(), 3);
+        let a = s.doc.world_of(out["aliases"]["a"][0].as_str().unwrap()).unwrap();
+        assert!((a.w_axis.y - 7.0).abs() < 1e-9);
+        assert!(api.run_batch(&mut s, &[json!({ "op": "close_group" })], &BatchOptions::default()).is_err());
+    }
 }

@@ -56,7 +56,7 @@ fn is_basic_b_op(op: &Op) -> bool {
         op,
         Op::SetColor { .. } | Op::SetHidden { .. } | Op::Rename { .. } | Op::SetProps { .. } | Op::Delete { .. } |
         Op::SetTag { .. } | Op::EditTag { .. } | Op::SetLocked { .. } |
-        Op::Group { .. } | Op::Ungroup { .. } | Op::Duplicate { .. }
+        Op::Group { .. } | Op::Ungroup { .. } | Op::OpenGroup { .. } | Op::CloseGroup { .. } | Op::Duplicate { .. }
     )
 }
 
@@ -296,6 +296,11 @@ fn apply_basic_b(session: &mut Session, kernel: &mut Kernel, _paths: &Paths, op:
             }
             run_checked(session, kernel, Command::Ungroup { id: id.clone() })
         }
+        Op::OpenGroup { id } => {
+            require_top(&session.doc, std::slice::from_ref(id))?;
+            run_checked(session, kernel, Command::OpenGroup { id: id.clone() })
+        }
+        Op::CloseGroup { all } => run_checked(session, kernel, Command::CloseGroup { all: *all }),
         Op::Duplicate { ids } => {
             require_top(&session.doc, ids)?;
             run_checked(session, kernel, Command::Duplicate { ids: ids.clone() })

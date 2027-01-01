@@ -29,6 +29,7 @@ mod extrude_cut;
 mod visit;
 
 use exec::marks::is_mark_command;
+use exec::open::{is_open_command, needs_closed};
 
 pub use command::{Command, FeatureBoolMode, HoleSpecScope, ShellDir};
 pub use exec::face_sketch::outline_matrix;
@@ -84,6 +85,12 @@ impl Session {
         }
         self.guard_part_edit(&cmd)?;
         self.guard_shared_hole_edit(&cmd)?;
+        if is_open_command(&cmd) {
+            return self.exec_open(cmd);
+        }
+        if needs_closed(&cmd) {
+            self.doc.close_groups();
+        }
         self.guard_locked(&cmd)?;
         self.run(cmd)
     }
@@ -149,7 +156,7 @@ impl Session {
                     .ok_or("沒有可復原的操作")?;
                 // 顯示單位不進 Undo：復原幾何時保留目前單位，不被快照改掉
                 let unit = self.doc.display_unit;
-                self.doc.load_data(prev);
+                self.load_keeping_open(prev);
                 self.doc.display_unit = unit;
                 self.selection
                     .retain(|id| self.doc.get(id).is_some_and(|n| !n.hidden()));
@@ -162,7 +169,7 @@ impl Session {
                     .redo(&self.doc.to_data())
                     .ok_or("沒有可重做的操作")?;
                 let unit = self.doc.display_unit;
-                self.doc.load_data(next);
+                self.load_keeping_open(next);
                 self.doc.display_unit = unit;
                 self.selection
                     .retain(|id| self.doc.get(id).is_some_and(|n| !n.hidden()));
