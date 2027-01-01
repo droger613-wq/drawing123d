@@ -27,6 +27,7 @@ mod places;
 mod props;
 mod scenes;
 pub mod scenes_export;
+pub mod schedule;
 mod guide;
 mod guide_export;
 mod serde_io;

@@ -3,8 +3,8 @@ mod output;
 
 use automation::{
     Api, ApiError, Code, CollisionArgs, ExportArgs, FramesArgs, InfoArgs, LintArgs, MaterialAction,
-    ApiResult, MaterialArgs, ModelArgs, NewArgs, OpsArgs, Paths, PhysicsArgs, QueryArgs, RunArgs, SectionArgs,
-    SnapshotArgs,
+    ApiResult, MaterialArgs, ModelArgs, NewArgs, OpsArgs, Paths, PhysicsArgs, QueryArgs, RunArgs,
+    ScheduleArgs, SectionArgs, SnapshotArgs,
 };
 use std::process::ExitCode;
 
@@ -77,7 +77,7 @@ fn is_basic_command(name: &str) -> bool {
 }
 
 fn is_check_command(name: &str) -> bool {
-    matches!(name, "lint" | "section" | "model" | "ops")
+    matches!(name, "lint" | "section" | "schedule" | "model" | "ops")
 }
 
 fn is_output_command(name: &str) -> bool {
@@ -153,6 +153,14 @@ fn dispatch_check(api: &mut Api, m: &clap::ArgMatches, name: &str) -> ApiResult 
             file: text("file"),
             axis: m.get_one::<String>("axis").cloned(),
             offset: m.get_one::<f64>("offset").copied().unwrap_or(0.0),
+            out: m.get_one::<String>("out").cloned(),
+            force: m.get_flag("force"),
+        }),
+        "schedule" => api.schedule(&ScheduleArgs {
+            file: text("file"),
+            by_storey: m.get_flag("by_storey"),
+            tag: m.get_one::<String>("tag").cloned(),
+            unit: m.get_one::<String>("unit").cloned(),
             out: m.get_one::<String>("out").cloned(),
             force: m.get_flag("force"),
         }),

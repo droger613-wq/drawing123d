@@ -69,6 +69,7 @@ mod render;
 mod resize_commit;
 mod places_ui;
 mod scenes_ui;
+mod schedule_ui;
 mod settings;
 mod skp_import;
 mod sketch_toolbar;

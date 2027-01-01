@@ -105,16 +105,25 @@ impl App {
                 });
         });
         ui.separator();
+        let show_tabs = matches!(tab, DockTab::Props | DockTab::Anim);
+        if show_tabs {
+            self.tree_tabs_ui(ui);
+            ui.separator();
+        }
         // 爆炸圖面板 0.33.5 起移到右側「動畫」分頁的「爆炸圖轉動畫」區。
         let footer = tab.footer_key().map(|k| self.tr(k).to_owned());
         let reserve = if footer.is_some() { 44.0 } else { 0.0 };
         let body_h = (ui.available_height() - reserve).max(60.0);
+        let ctx = ui.ctx().clone();
         egui::ScrollArea::vertical()
             .id_salt("dock_left_scroll")
             .max_height(body_h)
             .auto_shrink([false, false])
             .show(ui, |ui| match tab {
-                DockTab::Props | DockTab::Anim => self.object_tree_ui(ui),
+                DockTab::Props | DockTab::Anim => match self.schedule_ui.tab {
+                    super::schedule_ui::TreeTab::Objects => self.object_tree_ui(ui),
+                    super::schedule_ui::TreeTab::Schedule => self.schedule_tab_ui(ui, &ctx),
+                },
                 DockTab::Parts => self.parts_panel_ui(ui, DefView::Uses),
                 DockTab::Shared => self.shared_holes_window_ui(ui, DefView::Uses),
                 DockTab::Holes => self.holes_panel_ui(ui, DefView::Uses),
