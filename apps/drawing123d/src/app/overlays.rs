@@ -40,6 +40,7 @@ impl App {
         self.section_overlay(&mut sketch_fills, &mut thick_lines);
         self.analysis.deviation.overlay(&mut sketch_fills);
         self.place_face_overlays(&mut sketch_fills, &mut thick_lines, &mut point_markers);
+        self.build_ghost_overlays(&mut thick_lines);
         self.annotation_overlays(&mut thick_lines, &mut point_markers);
         self.arrange_overlays(
             vp_h,

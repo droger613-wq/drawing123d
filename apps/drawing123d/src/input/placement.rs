@@ -65,14 +65,14 @@ impl InputCtx<'_> {
             Armed::Text => false,
             // 草圖平面必須由點擊決定（點空白處就是水平面），不能用既有選取直接開始
             Armed::SketchPlane(_) => false,
-            Armed::Erase | Armed::Paint => false,
+            Armed::Erase | Armed::Paint | Armed::Opening(_) | Armed::Stand(_) => false,
         }
     }
 
     fn start_armed(&mut self, a: Armed) {
         match a {
             // 理論上不會走到（armed_ready 永遠 false）；防禦性重新進入待定位
-            Armed::Text | Armed::SketchPlane(_) | Armed::Erase | Armed::Paint => {
+            Armed::Text | Armed::SketchPlane(_) | Armed::Erase | Armed::Paint | Armed::Opening(_) | Armed::Stand(_) => {
                 self.state.armed = Some(a);
                 self.queue_set_ok(a.prompt(self.core.profile, self.i18n()).to_owned());
             }
@@ -111,7 +111,7 @@ impl InputCtx<'_> {
             | (_, Some(FeatureTag::Fillet | FeatureTag::Chamfer | FeatureTag::EdgeTweak)) => {
                 PickFilter::Edge
             }
-            (Some(Armed::Erase | Armed::Paint), _) => PickFilter::Solid,
+            (Some(Armed::Erase | Armed::Paint | Armed::Opening(_) | Armed::Stand(_)), _) => PickFilter::Solid,
             (Some(Armed::PushPull | Armed::Shell | Armed::Text | Armed::SketchPlane(_)), _)
             | (_, Some(FeatureTag::Shell | FeatureTag::Text)) => PickFilter::Face,
             _ => self.core.pick_filter,
@@ -166,12 +166,17 @@ impl InputCtx<'_> {
 
     // ---------- 文字：點面任意定位 ----------
 
-    /// 射線與地面（Z = 0）的交點；平行或交點在背後回 `None`。
-    fn ground_point(orig: Vec3, dir: Vec3) -> Option<Vec3> {
+    /// 目前樓層的地面高度；不分樓層時是 0。
+    fn floor_z(&self) -> f32 {
+        self.core.default_sketch_transform.p[2] as f32
+    }
+
+    /// 射線與地面（Z = `floor`）的交點；平行或交點在背後回 `None`。
+    pub(crate) fn ground_point(orig: Vec3, dir: Vec3, floor: f32) -> Option<Vec3> {
         if dir.z.abs() < 1e-6 {
             return None;
         }
-        let t = -orig.z / dir.z;
+        let t = (floor - orig.z) / dir.z;
         (t > 0.0 && t.is_finite()).then(|| orig + dir * t)
     }
 
@@ -210,7 +215,7 @@ impl InputCtx<'_> {
                 self.queue_set_err(self.tr("err.feature.text_need_plane").to_owned());
                 TextPlaceStep::Done
             }
-            None => match Self::ground_point(orig, dir) {
+            None => match Self::ground_point(orig, dir, self.floor_z()) {
                 Some(p) => {
                     self.state.armed = None;
                     self.begin_text_at(p, Vec3::Z, None, None);
@@ -247,7 +252,7 @@ impl InputCtx<'_> {
                 self.queue_set_err(self.tr("err.feature.text_need_plane").to_owned());
                 FeatureClickStep::Done
             }
-            None => match Self::ground_point(orig, dir) {
+            None => match Self::ground_point(orig, dir, self.floor_z()) {
                 Some(p) => {
                     self.queue(InputExit::TextReanchor {
                         anchor: p,

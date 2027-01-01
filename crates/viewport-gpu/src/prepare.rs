@@ -173,7 +173,7 @@ impl GpuViewport {
                 params.camera.pos.x,
                 params.camera.pos.y,
                 params.camera.pos.z,
-                1.0,
+                params.grid_z,
             ],
             flags: [
                 if params.show_grid && !params.mode.hides_grid() {

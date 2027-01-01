@@ -122,6 +122,13 @@ impl App {
         mat_to_t(DMat4::from_cols_array(&frame_from_face(origin, normal)))
     }
 
+    /// 預設平面移到目前樓層的地面。
+    pub(crate) fn sketch_plane_on_floor(&self, choice: input::SketchPlaneChoice) -> Transform {
+        let mut t = Self::default_sketch_transform_for(choice);
+        t.p[2] += f64::from(self.work_z());
+        t
+    }
+
     pub(crate) fn start_new_sketch(&mut self, now_sec: f64) {
         let (t, host_id) = match &self.sub_sel {
             Some(SubSelection::Faces {
@@ -134,7 +141,7 @@ impl App {
                 let m = DMat4::from_cols_array(&frame_from_face(*last_point, *last_normal));
                 (mat_to_t(m), Some(solid_id.clone()))
             }
-            _ => (Self::default_sketch_transform(), None),
+            _ => (self.sketch_plane_on_floor(input::SketchPlaneChoice::Ground), None),
         };
         self.start_sketch_at(t, host_id, now_sec);
     }

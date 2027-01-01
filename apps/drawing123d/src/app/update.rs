@@ -104,6 +104,7 @@ impl eframe::App for App {
         self.act_tick(&ctx);
         self.shots_tick(&ctx);
         self.group_tick();
+        self.build_tick();
         self.rig_tick(&ctx);
         self.shots_show();
         self.blocks_marks();

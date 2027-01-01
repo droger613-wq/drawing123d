@@ -38,6 +38,7 @@ pub fn info_json(doc: &Doc, file: &str) -> Value {
         "scenes": crate::ops::scenes::scenes_json(doc),
         "routes": crate::ops::places::routes_json(doc),
         "tags": crate::ops::tags::tags_json(doc),
+        "storeys": crate::ops::storeys::storeys_json(doc),
         "objects": doc.nodes.iter().map(|n| crate::ops::scenes::object_json(doc, n)).collect::<Vec<Value>>(),
         "counts": counts,
         "explode_percent": doc.explode_percent,
@@ -134,9 +135,13 @@ pub fn node_json(n: &SceneNode) -> Value {
     if let Some(tag) = &n.mark().tag {
         v["tag"] = json!(tag);
     }
+    if let Some(storey) = &n.mark().storey {
+        v["storey"] = json!(storey);
+    }
     if n.mark().locked {
         v["locked"] = json!(true);
     }
+    crate::ops::build::add_json(&mut v, n);
     // 草圖另外揭露圖元與約束（既有欄位不變、只加欄位），欄位名與 add_sketch／
     // add_constraint 的輸入一致，查到的 id 與值可直接拿去下操作。
     if let SceneNode::Sketch(sk) = n {
@@ -508,12 +513,14 @@ mod tests {
         let dir = test_dir("info-tree");
         let mut session = Session::default();
         session.doc.nodes = vec![SceneNode::Group(GroupNode {
+            opening: None,
             mark: Default::default(),
             id: "g1".into(),
             name: "群組 1".into(),
             auto: None,
             t: Transform::default(),
             children: vec![SceneNode::Solid(SolidNode {
+                build: None,
                 mark: Default::default(),
                 id: "s1".into(),
                 name: "方塊 1".into(),

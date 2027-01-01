@@ -6,6 +6,7 @@
 //! catalog 不再直接讀各領域狀態，灰顯條件集中可查。
 
 use super::{Act, ChromeCtx};
+use crate::input::Armed;
 use crate::measure_ctrl::MeasureMode;
 use crate::nurbs_ctrl::NurbsKind;
 use crate::panels::PlaceKind;
@@ -104,6 +105,7 @@ impl ChromeCtx<'_> {
             self.cat_prim(),
             self.cat_sketch(),
             self.cat_construct(),
+            self.cat_build(),
             self.cat_modify(),
             self.cat_pattern(),
             self.cat_group(),

@@ -735,6 +735,7 @@ mod tests {
     fn collect_part_instances_covers_nodes_groups_and_linked_assembly() {
         let nodes = vec![
             SceneNode::Group(GroupNode {
+                opening: None,
                 mark: Default::default(),
                 id: "g1".into(),
                 name: "群組".into(),

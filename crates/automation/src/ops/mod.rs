@@ -6,6 +6,8 @@
 
 pub mod anim;
 pub mod assembly;
+pub mod build;
+mod stairs_roof;
 pub mod camera;
 pub mod check;
 pub mod combine;
@@ -32,6 +34,7 @@ mod section_tests;
 pub mod op;
 pub mod places;
 pub mod props;
+pub mod storeys;
 pub mod tags;
 pub mod scenes;
 pub mod section;

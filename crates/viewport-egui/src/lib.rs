@@ -23,6 +23,8 @@ pub struct ViewportCallback {
     pub camera: Camera,
     pub mode: DisplayMode,
     pub show_grid: bool,
+    /// 格線的高度。
+    pub grid_z: f32,
     pub exposure: f32,
     pub environment: RenderEnvironment,
     pub background: RenderBackground,
@@ -62,6 +64,7 @@ impl CallbackTrait for ViewportCallback {
             camera: &self.camera,
             mode: self.mode,
             show_grid: self.show_grid,
+            grid_z: self.grid_z,
             exposure: self.exposure,
             environment: self.environment,
             background: self.background,
@@ -129,6 +132,8 @@ pub struct ViewportParams<'a> {
     pub rect: Rect,
     pub mode: DisplayMode,
     pub show_grid: bool,
+    /// 格線的高度。
+    pub grid_z: f32,
     pub exposure: f32,
     pub environment: RenderEnvironment,
     pub background: RenderBackground,
@@ -646,6 +651,7 @@ fn add_paint_callback(
             camera: camera.clone(),
             mode: params.mode,
             show_grid: params.show_grid,
+            grid_z: params.grid_z,
             exposure: params.exposure,
             environment: params.environment,
             background: params.background,

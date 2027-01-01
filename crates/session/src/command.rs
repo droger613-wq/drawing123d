@@ -3,6 +3,7 @@
 use doc::annot::AnnotationKind;
 use doc::{FaceLink, HoleCountersink, HoleDepth, HoleTarget, SharedHoleTarget};
 use geom::align::AlignHandle;
+use geom::build::{Build, Opening, WallSpec};
 use geom::face_prim::FacePrimKind;
 use geom::{Axis3D, BBox, BoolOp, CustomMaterial, EndPoint, Geom, MaterialSpec, PointRef, PrimKind, SketchConstraint, SketchEntity, StepAssembly, StepImport, StoredTexture, Transform, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
@@ -554,6 +555,8 @@ pub enum Command {
         ids: Vec<String>,
         locked: bool,
     },
+    /// 樓層，見 exec/storeys.rs。
+    Storey(crate::StoreyEdit),
     /// 換掉物件的全部自訂屬性。
     SetProps {
         id: String,
@@ -720,6 +723,39 @@ pub enum Command {
         /// 連同和這些線首尾相接的線一起拉。
         connected: bool,
         dist: f64,
+    },
+    /// 草圖的線變成牆；`consume` 是做完把草圖刪掉。
+    BuildWalls {
+        sketch_id: String,
+        /// 圖元 id；空的是全部。
+        lines: Vec<String>,
+        spec: WallSpec,
+        consume: bool,
+    },
+    /// 草圖的封閉區域變成樓板，`points` 每一點指出一塊。
+    BuildSlabs {
+        sketch_id: String,
+        points: Vec<Vec2>,
+        t: f64,
+        /// 畫的線是樓板頂面。
+        top: bool,
+        consume: bool,
+    },
+    AddBuild {
+        build: Box<Build>,
+        t: Transform,
+    },
+    SetBuild {
+        id: String,
+        build: Box<Build>,
+    },
+    AddOpening {
+        wall: String,
+        opening: Opening,
+    },
+    SetOpening {
+        id: String,
+        opening: Opening,
     },
     RevolveSketch {
         sketch_id: String,

@@ -92,6 +92,14 @@ impl App {
         let Some(tool) = self.input.armed.filter(|a| a.is_brush()) else {
             return false;
         };
+        if let Armed::Opening(kind) = tool {
+            self.opening_click(super::interact_ui::Cursor { x, y, w, h }, kind);
+            return true;
+        }
+        if let Armed::Stand(kind) = tool {
+            self.stand_click(super::interact_ui::Cursor { x, y, w, h }, kind);
+            return true;
+        }
         let hit = self.brush_hits(&[[x, y]], w, h).pop();
         match (tool, hit) {
             (Armed::Paint, Some(Hit::Top(_))) if self.faces.one_face => self.paint_face(super::interact_ui::Cursor { x, y, w, h }),

@@ -6,6 +6,7 @@
 pub mod anim;
 pub mod anim_export;
 pub mod annot;
+mod build;
 pub mod construction;
 pub mod face_link;
 mod face_paints;
@@ -29,9 +30,11 @@ pub mod scenes_export;
 mod guide;
 mod guide_export;
 mod serde_io;
+mod storey;
 mod thread;
 mod world_axes;
 
+pub use build::BuildFrames;
 pub use flatten::{EXPLODE_PERCENT_MAX, ExplodeOverride};
 pub use face_link::{FaceLink, HostFrames, RegionFill, StaleFace};
 pub use figure::{Figure, FigurePlan};
@@ -39,6 +42,7 @@ pub use guide::StepLook;
 pub use holes::{HoleCountersink, HoleDepth, HoleFeature, HoleTarget,
                 SharedHole, SharedHoleFeature, SharedHoleTarget};
 pub use mark::{Mark, Tag};
+pub use storey::{Storey, Storeys};
 pub use library::{InstanceNode, PartLibrary, PartLibraryEntry};
 pub use logic::{LOGIC_AXES, logic_axes, logic_object};
 pub use node::{AssemblyInstance, AssemblyNode, AssemblyProto, AutoName,
@@ -201,6 +205,8 @@ pub struct Doc {
     pub(crate) scenes: SceneSet,
     /// 正在編輯的場景裡共用模型的物件，見 scenes/links.rs。
     pub(crate) links: scenes::Links,
+    /// 正在編輯的場景的樓層，見 storey.rs。
+    pub(crate) storeys: Storeys,
     pub(crate) counters: HashMap<String, u32>,
     /// 打開編輯中的群組，由外到內；不存檔（見 open.rs）。
     pub(crate) open: Vec<open::Opened>,

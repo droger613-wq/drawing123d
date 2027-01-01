@@ -6,11 +6,14 @@
 use super::catalog::{Tool, tool};
 use super::menus::FILE_ITEMS;
 use super::{Act, ChromeCtx};
+use crate::app::build_stand_ui::StandKind;
+use crate::app::build_ui::DrawKind;
 use crate::input::{Armed, with_shortcut};
 use crate::measure_ctrl::MeasureMode;
 use crate::nurbs_ctrl::NurbsKind;
 use crate::pattern_ctrl::PatKind;
 use crate::sketch_ctrl::SketchTool;
+use geom::build::OpeningKind;
 use geom::face_prim::FacePrimKind;
 use geom::{BoolOp, PrimKind};
 use viewport::gizmo::GizmoMode;
@@ -68,6 +71,11 @@ pub(super) const MENUS: [(&str, &[Item]); 8] = [
         A(Act::Sketch(SketchTool::Offset)), A(Act::Sketch(SketchTool::Fillet)), A(Act::Sketch(SketchTool::Trim)),
         A(Act::Sketch(SketchTool::Extend)), A(Act::Sketch(SketchTool::Project)), Sep,
         A(Act::Text),
+        Sub("wall", "tool.cat.build.label", &[
+            A(Act::Build(DrawKind::Wall)), A(Act::Build(DrawKind::Slab)),
+            A(Act::Opening(OpeningKind::Door)), A(Act::Opening(OpeningKind::Window)),
+            A(Act::Stand(StandKind::Stairs)), A(Act::Stand(StandKind::Roof)),
+        ]),
         Sub("face-rect", "menu.bar.sub_faces", &[
             A(Act::Face(FacePrimKind::Rect)), A(Act::Face(FacePrimKind::Circle)),
             A(Act::Face(FacePrimKind::Ellipse)), A(Act::Face(FacePrimKind::Polygon)),
@@ -119,7 +127,7 @@ pub(super) const MENUS: [(&str, &[Item]); 8] = [
 ];
 
 /// 左側工具列：每組之間一條分隔線，兩欄由左到右、由上到下。
-pub(super) const TOOLBAR: [&[Item]; 7] = [
+pub(super) const TOOLBAR: [&[Item]; 8] = [
     &[A(Act::Undo), A(Act::Redo)],
     &[A(Act::SelectTool), A(Act::Erase)],
     &[
@@ -135,6 +143,11 @@ pub(super) const TOOLBAR: [&[Item]; 7] = [
         A(Act::Measure(MeasureMode::Construct)), A(Act::Measure(MeasureMode::ConstructAngle)),
     ],
     &[A(Act::Nav(NavMode::Orbit)), A(Act::Nav(NavMode::Pan)), A(Act::Nav(NavMode::Zoom)), Item::FitAll],
+    &[
+        A(Act::Build(DrawKind::Wall)), A(Act::Build(DrawKind::Slab)),
+        A(Act::Opening(OpeningKind::Door)), A(Act::Opening(OpeningKind::Window)),
+        A(Act::Stand(StandKind::Stairs)), A(Act::Stand(StandKind::Roof)),
+    ],
     &[Item::AllTools, A(Act::AiPanel), A(Act::Animation), A(Act::InteractNodes)],
 ];
 
@@ -152,6 +165,8 @@ fn armed_act(armed: Armed) -> Option<Act> {
         Armed::SketchPlane(t) => Act::Sketch(t),
         Armed::Erase => Act::Erase,
         Armed::Paint => Act::Paint,
+        Armed::Opening(kind) => Act::Opening(kind),
+        Armed::Stand(kind) => Act::Stand(kind),
     })
 }
 

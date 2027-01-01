@@ -97,12 +97,12 @@ fn same_assembly(a: &AssemblyNode, b: &AssemblyNode) -> bool {
 fn same_model(a: &SceneNode, b: &SceneNode) -> bool {
     match (a, b) {
         (SceneNode::Solid(a), SceneNode::Solid(b)) => {
-            let SolidNode { mark: _, id: _, name, auto, t: _, geom, color, mat, paints, hidden: _, holes, shared_holes, skin, props } = a;
+            let SolidNode { mark: _, id: _, name, auto, t: _, geom, color, mat, paints, hidden: _, holes, shared_holes, skin, props, build } = a;
             (name, auto, color, mat) == (&b.name, &b.auto, &b.color, &b.mat)
                 && (holes, shared_holes) == (&b.holes, &b.shared_holes)
                 && geom == &b.geom
                 && paints == &b.paints
-                && (skin, props) == (&b.skin, &b.props)
+                && (skin, props, build) == (&b.skin, &b.props, &b.build)
         }
         (SceneNode::Sketch(a), SceneNode::Sketch(b)) => {
             let SketchNode { mark: _, id: _, name, auto, t: _, entities, constraints, face_contours, host_id: _, split, on_face, fills, hidden: _ } = a;
@@ -268,6 +268,7 @@ impl Doc {
         }
         let content = Arc::make_mut(slot);
         let mut placed = HashSet::new();
+        let first_new = content.nodes.len();
         for mut n in fresh {
             let mut renamed = HashMap::new();
             let keys: Vec<(String, String)> =
@@ -293,6 +294,9 @@ impl Doc {
                 sk.host_id = sk.host_id.take().and_then(|h| there.get(here.get(&h)?).cloned());
             }
         });
+        for n in &mut content.nodes[first_new..] {
+            crate::build::rehost_openings(n, &|h| there.get(here.get(h)?).cloned());
+        }
         self.links = here;
         Ok(true)
     }

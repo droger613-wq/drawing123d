@@ -41,6 +41,9 @@ pub struct SceneContent {
     /// 和其他場景共用模型的物件（物件 id → 共用編號），見 links.rs。
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub links: Links,
+    /// 這個場景的樓層（見 storey.rs）。
+    #[serde(skip_serializing_if = "crate::Storeys::is_empty")]
+    pub storeys: crate::Storeys,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -125,7 +128,7 @@ impl SceneSet {
         if !slots || !seen.contains(self.active.as_str()) {
             return Err("檔案裡的場景清單不正確".into());
         }
-        self.parked().try_for_each(|c| check_interact(&c.interact))
+        self.parked().try_for_each(|c| check_interact(&c.interact).and_then(|()| c.storeys.check()))
     }
 
     /// 開場場景不在了就回到預設。
@@ -240,6 +243,7 @@ impl Doc {
             physics: self.physics.clone(),
             interact: self.interact.clone(),
             links: self.links.clone(),
+            storeys: self.storeys.clone(),
         }
     }
 
@@ -265,6 +269,7 @@ impl Doc {
             physics: c.physics,
             interact: c.interact,
             links: c.links,
+            storeys: c.storeys,
             part_library: std::mem::take(&mut self.part_library),
             hole_specs: std::mem::take(&mut self.hole_specs),
             tags: std::mem::take(&mut self.tags),

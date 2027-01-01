@@ -122,6 +122,10 @@ impl Doc {
         !self.open.is_empty()
     }
 
+    pub(crate) fn opened_groups(&self) -> impl Iterator<Item = &GroupNode> {
+        self.open.iter().map(|o| &o.group)
+    }
+
     /// 打開中的群組，由外到內：(id, 名稱)。
     pub fn open_path(&self) -> Vec<(String, String)> {
         self.open.iter().map(|o| (o.group.id.clone(), o.group.name.clone())).collect()

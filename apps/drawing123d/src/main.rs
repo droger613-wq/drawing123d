@@ -6,6 +6,7 @@ mod app;
 mod anim;
 mod anim_ctrl;
 mod anim_export_ui;
+mod build_msg;
 mod scenes_export_ui;
 mod anim_frames;
 mod arrange_ctrl;

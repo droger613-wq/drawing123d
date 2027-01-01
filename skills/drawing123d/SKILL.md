@@ -305,6 +305,26 @@ parts library, hole specs and custom materials are shared.
 - `open_group` (`id`) lets the following operations in the same batch edit the objects
   inside a group directly and adds new objects to it; `close_group` (`all`) leaves it.
   Groups left open are closed when the batch ends.
+- Building elements: `add_wall` (`points` + `closed`, or `sketch` to turn a sketch's lines
+  into walls; `thickness`, `height`, `align`) joins corners by itself. `add_slab` does the
+  same for a closed outline. `add_opening` (`wall`, `kind`: door / window, `segment`,
+  `along`, `sill`, `width`, `height`) places a door or window and cuts the wall; moving,
+  copying or deleting it updates the hole, and it follows when the wall moves. Change them
+  with `edit_wall`, `edit_slab` and `edit_opening`. `info` shows `wall`, `slab` and
+  `opening`; `wall.editable` is false once another tool has reshaped the wall. Lengths are
+  in mm.
+- `add_stairs` (`height`, `steps`, `going`, `shape`: straight / left / right / back_left /
+  back_right) starts at the middle of the first step and climbs toward +Y; `turn` rotates it.
+  `add_roof` takes a `wall` and covers it, or `width` + `depth` + `pos`; `kind` is gable,
+  hip or shed, with `angle`, `overhang` and `gable` (gable-end wall thickness, 0 = none).
+  Change them with `edit_stairs` and `edit_roof`. Cut the slab opening above stairs yourself.
+- `add_storey` (`name`, `height`, `below` for a basement, or `copy_of` to repeat a whole
+  storey right above it) also makes that storey current, so new objects belong to it.
+  Coordinates stay in world space: read each storey's floor `z` from `storeys` in `info`.
+  `edit_storey` (`storey` by name or id, then `name`, `height`, `hidden` or `"delete": true`)
+  moves everything above when the height changes, and full-height walls and stairs follow.
+  `set_storey` switches the current storey, or moves `ids` to another one without moving them
+  in space.
 - `set_tag` (`ids`, `tag`: name or id, created if missing, omit to clear) sorts objects
   into tags; `edit_tag` (`tag`, then `name`, `hidden` or `"delete": true`) renames, hides
   the whole kind, or deletes the tag and keeps its objects. `set_locked` (`ids`, `locked`)

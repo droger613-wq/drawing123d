@@ -38,6 +38,9 @@ pub enum Op {
     Rename { id: String, name: String },
     SetTag { ids: Vec<String>, #[serde(default)] tag: String },
     EditTag { tag: String, #[serde(default)] name: Option<String>, #[serde(default)] hidden: Option<bool>, #[serde(default)] delete: bool },
+    AddStorey { #[serde(default)] name: Option<String>, #[serde(default)] height: Option<f64>, #[serde(default)] below: bool, #[serde(default)] copy_of: Option<String> },
+    EditStorey { storey: String, #[serde(default)] name: Option<String>, #[serde(default)] height: Option<f64>, #[serde(default)] hidden: Option<bool>, #[serde(default)] delete: bool },
+    SetStorey { #[serde(default)] storey: Option<String>, #[serde(default)] ids: Vec<String> },
     SetLocked { ids: Vec<String>, locked: bool },
     SetProps { id: String, #[serde(default)] props: Vec<super::props::PropSpec> },
     Delete { ids: Vec<String> },
@@ -46,6 +49,109 @@ pub enum Op {
     OpenGroup { id: String },
     CloseGroup { #[serde(default)] all: bool },
     Duplicate { ids: Vec<String> },
+    /// 牆：給折線的點，或用一張草圖的線。
+    AddWall {
+        #[serde(default)]
+        points: Vec<[f64; 2]>,
+        #[serde(default)]
+        closed: bool,
+        sketch: Option<String>,
+        #[serde(default)]
+        lines: Vec<String>,
+        thickness: Option<f64>,
+        height: Option<f64>,
+        #[serde(default)]
+        align: geom::build::WallAlign,
+        #[serde(default)]
+        pos: [f64; 3],
+    },
+    AddSlab {
+        #[serde(default)]
+        points: Vec<[f64; 2]>,
+        sketch: Option<String>,
+        point: Option<[f64; 2]>,
+        thickness: Option<f64>,
+        #[serde(default)]
+        below: bool,
+        #[serde(default)]
+        pos: [f64; 3],
+    },
+    AddOpening {
+        wall: String,
+        kind: geom::build::OpeningKind,
+        segment: Option<usize>,
+        along: Option<f64>,
+        sill: Option<f64>,
+        width: Option<f64>,
+        height: Option<f64>,
+        flip: Option<bool>,
+        turn: Option<bool>,
+    },
+    EditWall {
+        id: String,
+        thickness: Option<f64>,
+        height: Option<f64>,
+        align: Option<geom::build::WallAlign>,
+        points: Option<Vec<[f64; 2]>>,
+        segment: Option<usize>,
+        length: Option<f64>,
+    },
+    EditSlab { id: String, thickness: f64 },
+    EditOpening {
+        id: String,
+        segment: Option<usize>,
+        along: Option<f64>,
+        sill: Option<f64>,
+        width: Option<f64>,
+        height: Option<f64>,
+        flip: Option<bool>,
+        turn: Option<bool>,
+    },
+    AddStairs {
+        height: Option<f64>,
+        width: Option<f64>,
+        steps: Option<usize>,
+        going: Option<f64>,
+        thickness: Option<f64>,
+        shape: Option<geom::build::StairShape>,
+        #[serde(default)]
+        pos: [f64; 3],
+        #[serde(default)]
+        turn: f64,
+    },
+    EditStairs {
+        id: String,
+        height: Option<f64>,
+        width: Option<f64>,
+        steps: Option<usize>,
+        going: Option<f64>,
+        thickness: Option<f64>,
+        shape: Option<geom::build::StairShape>,
+    },
+    AddRoof {
+        wall: Option<String>,
+        width: Option<f64>,
+        depth: Option<f64>,
+        kind: Option<geom::build::RoofKind>,
+        angle: Option<f64>,
+        overhang: Option<f64>,
+        thickness: Option<f64>,
+        gable: Option<f64>,
+        #[serde(default)]
+        pos: [f64; 3],
+        #[serde(default)]
+        turn: f64,
+    },
+    EditRoof {
+        id: String,
+        width: Option<f64>,
+        depth: Option<f64>,
+        kind: Option<geom::build::RoofKind>,
+        angle: Option<f64>,
+        overhang: Option<f64>,
+        thickness: Option<f64>,
+        gable: Option<f64>,
+    },
     AddFace {
         kind: FaceKind,
         #[serde(default)]

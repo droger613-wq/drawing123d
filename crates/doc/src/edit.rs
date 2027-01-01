@@ -404,6 +404,9 @@ impl Doc {
             self.tags.iter_mut().for_each(|t| t.hidden = false);
             self.refresh_tags();
         }
+        if self.storeys.list.iter().any(|s| s.hidden) {
+            let _ = self.show_storey(None);
+        }
         shown
     }
 
@@ -459,6 +462,7 @@ impl Doc {
             }
         };
         let g = SceneNode::Group(GroupNode {
+            opening: None,
             mark: Default::default(),
             id: gid.clone(),
             name,
@@ -521,7 +525,12 @@ impl Doc {
                         k.host_id = Some(new.clone());
                     }
                 }
-                SceneNode::Group(g) => g.children.iter_mut().for_each(|c| rehost(c, map)),
+                SceneNode::Group(g) => {
+                    if let Some(o) = &mut g.opening {
+                        o.host = o.host.take().map(|h| map.get(&h).cloned().unwrap_or(h));
+                    }
+                    g.children.iter_mut().for_each(|c| rehost(c, map));
+                }
                 // 組裝的 parent 已在 reid 時 remap
                 SceneNode::Assembly(_) => {}
                 SceneNode::Solid(_) | SceneNode::Instance(_) => {}
@@ -682,6 +691,7 @@ impl Doc {
         self.nodes.insert(
             pos,
             SceneNode::Solid(SolidNode {
+                build: None,
                 mark: Default::default(),
                 id: sid.clone(),
                 name,

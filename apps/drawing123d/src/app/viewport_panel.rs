@@ -99,6 +99,7 @@ impl App {
             sketch_snap_hit, crosshair_cursor,
         ) = self.viewport_frame_data(rect, gizmo_center, g_scale);
         let watching = self.watching();
+        let grid_z = if watching { 0.0 } else { self.work_z() };
         let events = show_viewport(
             ui,
             &mut self.camera,
@@ -106,6 +107,7 @@ impl App {
                 rect,
                 mode: self.view.display_mode,
                 show_grid: self.view.show_grid && !watching,
+                grid_z,
                 exposure: self.view.render_exposure,
                 environment: self.view.render_env,
                 background: self.view.render_bg,
@@ -460,7 +462,7 @@ impl App {
     ) {
         self.input.pointer_on_stage = true;
         let cursor = Cursor { x: local_x, y: local_y, w: width, h: height };
-        if self.blocks_pick_hover(cursor) || self.figure_rig_hover(cursor) || self.figure_motion_hover(cursor) || self.places_hover(cursor) || self.interact_hover(cursor, ctx.input(|i| i.modifiers.alt)) {
+        if self.build_hover(cursor) || self.blocks_pick_hover(cursor) || self.figure_rig_hover(cursor) || self.figure_motion_hover(cursor) || self.places_hover(cursor) || self.interact_hover(cursor, ctx.input(|i| i.modifiers.alt)) {
             return;
         }
         let pick_filter = self.effective_pick_filter();

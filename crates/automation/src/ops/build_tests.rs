@@ -1,0 +1,135 @@
+use crate::info::info_json;
+use crate::{Api, BatchOptions, Paths, topology};
+use kernel_api::GeometryKernel;
+use serde_json::{Value, json};
+use session::Session;
+
+struct House {
+    api: Api,
+    s: Session,
+}
+
+impl House {
+    fn new() -> Self {
+        Self { api: Api::new(Paths::unrestricted()), s: Session::default() }
+    }
+
+    fn run(&mut self, ops: Value) -> crate::ApiResult {
+        let ops: Vec<Value> = serde_json::from_value(ops).unwrap();
+        self.api.run_batch(&mut self.s, &ops, &BatchOptions::default())
+    }
+
+    /// 第一個有這個欄位的物件。
+    fn object(&self, key: &str) -> Value {
+        let info = info_json(&self.s.doc, "x");
+        info["objects"].as_array().unwrap().iter().find(|o| !o[key].is_null()).cloned().unwrap_or_else(|| panic!("{info}"))
+    }
+
+    /// 體積，單位 10⁶ mm³，到小數一位。
+    fn volume(&mut self, key: &str) -> f64 {
+        let id = self.object(key)["id"].as_str().unwrap().to_owned();
+        let flat = self.s.doc.flatten(false);
+        let f = flat.iter().find(|f| f.id == id).unwrap();
+        let out = self.api.kernel.mesh(&f.geom).unwrap();
+        (topology::world_volume(&out.mesh, &f.world) / 1e5).round() / 10.0
+    }
+
+    fn wall_volume(&mut self) -> f64 {
+        self.volume("wall")
+    }
+}
+
+/// 6×4 公尺的房間，牆厚 150、高 3000：20000 × 150 × 3000 mm³。
+#[test]
+fn a_room_with_a_door_and_windows() {
+    let mut h = House::new();
+    h.run(json!([{"op": "add_wall", "points": [[0,0],[6000,0],[6000,4000],[0,4000]], "closed": true, "as": "牆"},
+        {"op": "add_opening", "wall": "$牆", "kind": "door", "as": "試"},
+        {"op": "edit_opening", "id": "$試", "width": 1000}, {"op": "delete", "ids": ["$試"]}])).unwrap();
+    assert_eq!(h.wall_volume(), 9000.0);
+    let wall = h.object("wall")["id"].clone();
+    h.run(json!([
+        {"op": "add_opening", "wall": wall, "kind": "door", "along": 1000},
+        {"op": "add_opening", "wall": wall, "kind": "window", "segment": 2},
+    ]))
+    .unwrap();
+    // 門 0.9×2.1、窗 1.2×1.2，共 3.33 平方公尺
+    assert_eq!(h.wall_volume(), 9000.0 - 499.5);
+    let door = h.object("opening");
+    assert_eq!((&door["opening"]["kind"], &door["opening"]["along"]), (&json!("door"), &json!(1000.0)));
+    h.run(json!([{"op": "edit_opening", "id": door["id"], "width": 1500, "along": 2000}, {"op": "edit_wall", "id": wall, "thickness": 200}])).unwrap();
+    // 門 1.5×2.1、窗 1.2×1.2，共 4.59 平方公尺
+    assert_eq!(h.wall_volume(), 12000.0 - 918.0);
+    h.run(json!([{"op": "delete", "ids": [door["id"]]}])).unwrap();
+    assert_eq!(h.wall_volume(), 12000.0 - 288.0);
+    for bad in [
+        json!({"op": "add_opening", "wall": wall, "kind": "door", "segment": 9}),
+        json!({"op": "add_opening", "wall": wall, "kind": "window", "width": 9000}),
+        json!({"op": "edit_wall", "id": wall, "segment": 0}),
+        json!({"op": "edit_slab", "id": wall, "thickness": 9}),
+    ] {
+        assert!(h.run(json!([bad.clone()])).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn walls_and_slabs_from_a_sketch() {
+    let mut h = House::new();
+    let line = |a: [f64; 2], b: [f64; 2]| json!({"type": "line", "a": a, "b": b});
+    let plan = [line([0.0, 0.0], [5000.0, 0.0]), line([5000.0, 0.0], [5000.0, 3000.0]), line([5000.0, 3000.0], [0.0, 3000.0]), line([0.0, 3000.0], [0.0, 0.0])];
+    h.run(json!([
+        {"op": "add_sketch", "entities": plan, "as": "平面"},
+        {"op": "add_wall", "sketch": "$平面", "thickness": 100, "height": 2500, "align": "left"},
+        {"op": "add_slab", "sketch": "$平面", "thickness": 200, "below": true, "as": "樓板"},
+        {"op": "edit_slab", "id": "$樓板", "thickness": 120},
+    ]))
+    .unwrap();
+    // 線是外牆面：(5×3 − 4.8×2.8) 平方公尺
+    assert_eq!(h.wall_volume(), 3900.0);
+    assert_eq!(h.volume("slab"), 1800.0);
+    assert!(h.run(json!([{"op": "add_slab", "points": [[0,0],[10,0]]}])).is_err());
+}
+
+/// 樓梯：10 階、每階 180、踏面 300、寬 1000、梯板 150。
+#[test]
+fn stairs_of_every_shape() {
+    let mut h = House::new();
+    h.run(json!([{"op": "add_stairs", "height": 1800, "steps": 10, "going": 300}])).unwrap();
+    let waist = 150.0 * 180.0_f64.hypot(300.0) / 300.0;
+    let side = 9.0 * 300.0 * 180.0 / 2.0 + 2700.0 * waist - waist * waist * 300.0 / 180.0 / 2.0;
+    assert!((h.volume("stairs") - side / 1000.0).abs() < 0.1);
+    let id = h.object("stairs")["id"].clone();
+    let mut last = h.volume("stairs");
+    for shape in ["left", "right", "back_left", "back_right"] {
+        h.run(json!([{"op": "edit_stairs", "id": id, "shape": shape}])).unwrap();
+        let v = h.volume("stairs");
+        // 少一階踏面，多一塊平台；左右對稱的一樣大
+        assert!(v > 500.0 && (shape.ends_with("left") || (v - last).abs() < 0.2), "{shape} {v} {last}");
+        last = v;
+    }
+    assert!(h.run(json!([{"op": "edit_stairs", "id": id, "steps": 2}])).is_err());
+}
+
+#[test]
+fn roofs_of_every_kind_on_a_wall() {
+    let mut h = House::new();
+    h.run(json!([
+        {"op": "add_wall", "points": [[0,0],[6000,0],[6000,4000],[0,4000]], "closed": true, "align": "left", "height": 2500, "as": "牆"},
+        {"op": "add_roof", "wall": "$牆", "angle": 30, "overhang": 500, "thickness": 150, "gable": 0},
+    ]))
+    .unwrap();
+    let id = h.object("roof")["id"].clone();
+    let rise = 150.0 / 30.0_f64.to_radians().cos();
+    // 斜板的體積等於平面範圍乘上垂直厚度
+    let flat = 7000.0 * 5000.0 * rise / 1e6;
+    assert!((h.volume("roof") - flat).abs() < 0.2);
+    h.run(json!([{"op": "edit_roof", "id": id, "kind": "shed"}])).unwrap();
+    assert!((h.volume("roof") - flat).abs() < 0.2);
+    h.run(json!([{"op": "edit_roof", "id": id, "kind": "hip"}])).unwrap();
+    assert!((h.volume("roof") - flat).abs() < 10.0, "{} {flat}", h.volume("roof"));
+    for kind in ["gable", "shed"] {
+        h.run(json!([{"op": "edit_roof", "id": id, "kind": kind, "gable": 200}])).unwrap();
+        assert!(h.volume("roof") > flat + 400.0, "補上山牆");
+    }
+    assert!(h.run(json!([{"op": "add_roof", "width": 9}])).is_err());
+}
