@@ -1,14 +1,19 @@
-//! 建築元件：牆、樓板、門窗。只存參數，形狀由參數算出來，改參數就重算。
+//! 建築元件：牆、樓板、樓梯、屋頂、門窗。只存參數，形狀由參數算出來，改參數就重算。
 
 mod opening;
+mod roof;
+mod stairs;
 mod trace;
 mod wall;
 
 pub use opening::{Opening, OpeningKind, OpeningPart, Spot};
+pub use roof::{Roof, RoofKind};
+pub use stairs::{StairShape, Stairs};
 pub use trace::{WallSpec, walls_from_lines};
 pub use wall::{Cut, Wall, WallAlign};
 
-use crate::{Geom, ProfileRef, SketchEntity, Vec2};
+use crate::{Geom, Operand, ProfileRef, SketchEntity, Vec2};
+use glam::DMat4;
 use serde::{Deserialize, Serialize};
 
 /// 牆和樓板最薄、最矮的尺寸（mm）。
@@ -20,6 +25,8 @@ const MIN_SIZE: f64 = 1.0;
 pub enum Build {
     Wall(Wall),
     Slab(Slab),
+    Stairs(Stairs),
+    Roof(Roof),
 }
 
 /// 樓板：封閉區域加厚度。
@@ -38,6 +45,8 @@ impl Build {
         match self {
             Self::Wall(w) => w.geom(),
             Self::Slab(s) => s.geom(),
+            Self::Stairs(s) => s.geom(),
+            Self::Roof(r) => r.geom(),
         }
     }
 }
@@ -55,6 +64,10 @@ impl Slab {
 
 fn size_ok(v: f64) -> Result<(), String> {
     if v.is_finite() && v >= MIN_SIZE { Ok(()) } else { Err("建築元件的尺寸至少要 1 mm".into()) }
+}
+
+fn operand(geom: Geom, m: DMat4) -> Operand {
+    Operand { geom, m: m.to_cols_array() }
 }
 
 /// 頂點依序連成封閉的線。

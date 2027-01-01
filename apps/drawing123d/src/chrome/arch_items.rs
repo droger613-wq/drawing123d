@@ -6,6 +6,7 @@
 use super::catalog::{Tool, tool};
 use super::menus::FILE_ITEMS;
 use super::{Act, ChromeCtx};
+use crate::app::build_stand_ui::StandKind;
 use crate::app::build_ui::DrawKind;
 use crate::input::{Armed, with_shortcut};
 use crate::measure_ctrl::MeasureMode;
@@ -73,6 +74,7 @@ pub(super) const MENUS: [(&str, &[Item]); 8] = [
         Sub("wall", "tool.cat.build.label", &[
             A(Act::Build(DrawKind::Wall)), A(Act::Build(DrawKind::Slab)),
             A(Act::Opening(OpeningKind::Door)), A(Act::Opening(OpeningKind::Window)),
+            A(Act::Stand(StandKind::Stairs)), A(Act::Stand(StandKind::Roof)),
         ]),
         Sub("face-rect", "menu.bar.sub_faces", &[
             A(Act::Face(FacePrimKind::Rect)), A(Act::Face(FacePrimKind::Circle)),
@@ -144,6 +146,7 @@ pub(super) const TOOLBAR: [&[Item]; 8] = [
     &[
         A(Act::Build(DrawKind::Wall)), A(Act::Build(DrawKind::Slab)),
         A(Act::Opening(OpeningKind::Door)), A(Act::Opening(OpeningKind::Window)),
+        A(Act::Stand(StandKind::Stairs)), A(Act::Stand(StandKind::Roof)),
     ],
     &[Item::AllTools, A(Act::AiPanel), A(Act::Animation), A(Act::InteractNodes)],
 ];
@@ -163,6 +166,7 @@ fn armed_act(armed: Armed) -> Option<Act> {
         Armed::Erase => Act::Erase,
         Armed::Paint => Act::Paint,
         Armed::Opening(kind) => Act::Opening(kind),
+        Armed::Stand(kind) => Act::Stand(kind),
     })
 }
 

@@ -81,9 +81,9 @@ fn clicking_a_wall_places_a_window_where_the_outline_was() {
     let p = app.camera.world_to_screen(Vec3::new(2000.0, y, 1500.0), W, H).expect("要在畫面內");
     let c = Cursor { x: p[0], y: p[1], w: W, h: H };
     app.input.armed = Some(Armed::Opening(OpeningKind::Window));
-    assert!(app.opening_hover(c));
+    assert!(app.build_hover(c));
     let mut lines = Vec::new();
-    app.opening_overlays(&mut lines);
+    app.build_ghost_overlays(&mut lines);
     assert_eq!(lines.len(), 4, "先看到外框");
     assert!(app.brush_click(c.x, c.y, W, H));
     let cuts = walls(&app)[0].cuts.clone();

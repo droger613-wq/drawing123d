@@ -3,6 +3,7 @@
 //! 這些狀態都要跨幀保存（待選工具、拖拉中、尺寸欄焦點），集中一處
 //! 是為了讓各輸入子模組共用同一份，而不是各自藏在 App 欄位裡。
 use crate::UiProfile;
+use crate::app::build_stand_ui::StandKind;
 use crate::sketch_ctrl::SketchTool;
 use geom::build::OpeningKind;
 use glam::{DVec3, Vec3};
@@ -29,12 +30,14 @@ pub(crate) enum Armed {
     Paint,
     /// 門窗：點牆就放一個，用到換工具為止。
     Opening(OpeningKind),
+    /// 樓梯、屋頂：點一下放一個。
+    Stand(StandKind),
 }
 
 impl Armed {
     /// 點一下就作用、作用後不結束的工具；不走「選到目標就開始」的流程。
     pub(crate) fn is_brush(self) -> bool {
-        matches!(self, Self::Erase | Self::Paint | Self::Opening(_))
+        matches!(self, Self::Erase | Self::Paint | Self::Opening(_) | Self::Stand(_))
     }
 
     /// 已翻譯的操作提示（狀態列與游標提示共用），顯示時才翻譯。
@@ -54,6 +57,8 @@ impl Armed {
             Self::Erase => "panel.hint.armed_erase",
             Self::Paint => "panel.hint.armed_paint",
             Self::Opening(_) => "panel.hint.armed_opening",
+            Self::Stand(StandKind::Stairs) => "panel.hint.armed_stairs",
+            Self::Stand(StandKind::Roof) => "panel.hint.armed_roof",
         })
     }
 }

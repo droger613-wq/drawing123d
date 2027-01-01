@@ -20,7 +20,7 @@ use crate::input::Armed;
 use crate::sketch_ctrl::SketchTool;
 
 /// 手機上也按得到的高度。
-const ROW: f32 = 28.0;
+pub(super) const ROW: f32 = 28.0;
 /// 一段一段列出長度的上限；圓弧切出來的牆太多段，不列。
 const MAX_ROWS: usize = 12;
 
@@ -42,27 +42,35 @@ pub(super) struct BuildState {
     spec: WallSpec,
     slab: f64,
     drawing: Option<Drawing>,
-    /// 游標下的門窗外框。
-    ghost: Vec<[Vec3; 2]>,
+    /// 一層樓的高度，新樓梯用。
+    pub(super) storey: f64,
+    /// 游標下要放的東西的外框。
+    pub(super) ghost: Vec<[Vec3; 2]>,
 }
 
 impl Default for BuildState {
     fn default() -> Self {
-        Self { spec: WallSpec::default(), slab: 150.0, drawing: None, ghost: Vec::new() }
+        Self { spec: WallSpec::default(), slab: 150.0, drawing: None, storey: 3000.0, ghost: Vec::new() }
     }
 }
 
-/// 離開欄位時才回傳新的長度，打到一半不動文件。
-fn length_field(ui: &mut Ui, id: Id, now: f64, unit: LengthUnit) -> Option<f64> {
+/// 離開欄位時才回傳新的值，打到一半不動文件。
+pub(super) fn typed_field(ui: &mut Ui, id: Id, shown: String, parse: impl Fn(&str) -> Option<f64>) -> Option<f64> {
     let typed = ui.data(|d| d.get_temp::<String>(id));
-    let mut text = typed.unwrap_or_else(|| unit.format_mm(now));
+    let mut text = typed.unwrap_or(shown);
     let field = ui.add_sized([84.0, ROW], TextEdit::singleline(&mut text).id(id.with("field")));
     if field.has_focus() {
         ui.data_mut(|d| d.insert_temp(id, text));
         return None;
     }
     ui.data_mut(|d| d.remove::<String>(id));
-    parse_length(&text, unit).filter(|v| field.lost_focus() && (v - now).abs() > 1e-9)
+    parse(&text).filter(|_| field.lost_focus())
+}
+
+fn length_field(ui: &mut Ui, id: Id, now: f64, unit: LengthUnit) -> Option<f64> {
+    let shown = unit.format_mm(now);
+    let parse = |s: &str| (s != shown).then(|| parse_length(s, unit)).flatten();
+    typed_field(ui, id, shown.clone(), parse).filter(|v| (v - now).abs() > 1e-9)
 }
 
 fn outline(at: DMat4, w: f64, h: f64) -> Vec<[Vec3; 2]> {
@@ -173,9 +181,15 @@ impl App {
         Ok((hit.solid_id, o, at))
     }
 
-    pub(super) fn opening_hover(&mut self, c: Cursor) -> bool {
-        let Some(Armed::Opening(kind)) = self.input.armed else { return false };
-        self.build.ghost = self.opening_under(c, kind).map(|(_, o, at)| outline(at, o.w, o.h)).unwrap_or_default();
+    /// 放建築元件的工具作用中時，更新游標下的外框。
+    pub(super) fn build_hover(&mut self, c: Cursor) -> bool {
+        match self.input.armed {
+            Some(Armed::Opening(kind)) => {
+                self.build.ghost = self.opening_under(c, kind).map(|(_, o, at)| outline(at, o.w, o.h)).unwrap_or_default();
+            }
+            Some(Armed::Stand(kind)) => self.stand_hover(c, kind),
+            _ => return false,
+        }
         true
     }
 
@@ -186,8 +200,8 @@ impl App {
         }
     }
 
-    pub(super) fn opening_overlays(&self, lines: &mut Vec<ThickLineSegment>) {
-        if matches!(self.input.armed, Some(Armed::Opening(_))) {
+    pub(super) fn build_ghost_overlays(&self, lines: &mut Vec<ThickLineSegment>) {
+        if matches!(self.input.armed, Some(Armed::Opening(_) | Armed::Stand(_))) {
             let line = |[a, b]: &[Vec3; 2]| ThickLineSegment { a: *a, b: *b, color: [0.1, 0.45, 0.95, 1.0], width_px: 3.0, depth_test: false };
             lines.extend(self.build.ghost.iter().map(line));
         }
@@ -210,20 +224,26 @@ impl App {
         let new = match build {
             Build::Wall(w) => Build::Wall(self.wall_fields_ui(ui, &id, w)?),
             Build::Slab(s) => Build::Slab(self.slab_fields_ui(ui, &id, s)?),
+            Build::Stairs(s) => Build::Stairs(self.stairs_fields_ui(ui, &id, &s)?),
+            Build::Roof(r) => Build::Roof(self.roof_fields_ui(ui, &id, &r)?),
         };
         Some(Command::SetBuild { id, build: Box::new(new) })
     }
 
-    fn title_ui(&self, ui: &mut Ui, key: &'static str) {
+    pub(super) fn title_ui(&self, ui: &mut Ui, key: &'static str) {
         ui.separator();
         ui.label(RichText::new(self.tr(key)).strong().size(13.0));
     }
 
+    pub(super) fn row_name(&self, ui: &mut Ui, key: &'static str) {
+        ui.add_sized([84.0, ROW], egui::Label::new(self.tr(key)));
+    }
+
     /// 一排「名稱＋長度欄位」；有改才回傳新的值。
-    fn length_row(&self, ui: &mut Ui, id: &str, key: &'static str, now: f64) -> Option<f64> {
+    pub(super) fn length_row(&self, ui: &mut Ui, id: &str, key: &'static str, now: f64) -> Option<f64> {
         let unit = self.unit();
         ui.horizontal(|ui| {
-            ui.add_sized([84.0, ROW], egui::Label::new(self.tr(key)));
+            self.row_name(ui, key);
             let v = length_field(ui, Id::new(("build", id, key)), now, unit);
             ui.weak(unit.code());
             v
@@ -247,7 +267,7 @@ impl App {
         };
         ui.horizontal(|ui| {
             ui.spacing_mut().interact_size.y = ROW;
-            ui.add_sized([84.0, ROW], egui::Label::new(self.tr("panel.build.align")));
+            self.row_name(ui, "panel.build.align");
             ComboBox::from_id_salt("wall_align").selected_text(self.tr(name(w.align))).show_ui(ui, |ui| {
                 for a in [WallAlign::Center, WallAlign::Left, WallAlign::Right] {
                     ui.selectable_value(&mut new.align, a, self.tr(name(a)));

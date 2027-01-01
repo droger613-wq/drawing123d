@@ -165,6 +165,12 @@ impl Wall {
         Ok(loops)
     }
 
+    /// 牆外緣的角點。
+    pub(super) fn outer_points(&self) -> Option<Vec<DVec2>> {
+        let loops = self.outline(&self.check().ok()?).ok()?;
+        Some(loops.iter().flatten().map(|p| DVec2::from_array(*p)).collect())
+    }
+
     pub(super) fn geom(&self) -> Result<Geom, String> {
         let segs = self.check()?;
         let loops = self.outline(&segs)?;

@@ -7,6 +7,7 @@
 pub mod anim;
 pub mod assembly;
 pub mod build;
+mod stairs_roof;
 pub mod camera;
 pub mod check;
 pub mod combine;

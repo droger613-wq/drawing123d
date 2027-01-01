@@ -313,6 +313,11 @@ parts library, hole specs and custom materials are shared.
   with `edit_wall`, `edit_slab` and `edit_opening`. `info` shows `wall`, `slab` and
   `opening`; `wall.editable` is false once another tool has reshaped the wall. Lengths are
   in mm.
+- `add_stairs` (`height`, `steps`, `going`, `shape`: straight / left / right / back_left /
+  back_right) starts at the middle of the first step and climbs toward +Y; `turn` rotates it.
+  `add_roof` takes a `wall` and covers it, or `width` + `depth` + `pos`; `kind` is gable,
+  hip or shed, with `angle`, `overhang` and `gable` (gable-end wall thickness, 0 = none).
+  Change them with `edit_stairs` and `edit_roof`. Cut the slab opening above stairs yourself.
 - `set_tag` (`ids`, `tag`: name or id, created if missing, omit to clear) sorts objects
   into tags; `edit_tag` (`tag`, then `name`, `hidden` or `"delete": true`) renames, hides
   the whole kind, or deletes the tag and keeps its objects. `set_locked` (`ids`, `locked`)

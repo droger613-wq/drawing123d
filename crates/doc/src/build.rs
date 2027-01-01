@@ -209,6 +209,8 @@ impl Doc {
         let (key, name, color) = match &build {
             Build::Wall(_) => ("panel.node.wall", "牆", "#d9d4c7"),
             Build::Slab(_) => ("panel.node.slab", "樓板", "#b9bcc0"),
+            Build::Stairs(_) => ("panel.node.stairs", "樓梯", "#c8b79a"),
+            Build::Roof(_) => ("panel.node.roof", "屋頂", "#9c5b4a"),
         };
         let id = self.add_auto_solid(geom, t, key, name, Some(color));
         if let Some(SceneNode::Solid(s)) = self.find_mut(&id) {
@@ -219,11 +221,11 @@ impl Doc {
 
     /// 換參數；牆上的洞由門窗決定，照舊。
     pub fn set_build(&mut self, id: &str, mut build: Build) -> Result<(), String> {
-        let old = self.live_build(id).ok_or("這個物件的形狀已經不是由牆或樓板的參數決定")?;
+        let old = self.live_build(id).ok_or("這個物件的形狀已經不是由建築元件的參數決定")?;
         match (&mut build, old) {
             (Build::Wall(new), Build::Wall(old)) => new.cuts.clone_from(&old.cuts),
-            (Build::Slab(_), Build::Slab(_)) => {}
-            _ => return Err("牆和樓板不能互換".into()),
+            (new, old) if std::mem::discriminant(new) == std::mem::discriminant(old) => {}
+            _ => return Err("不能換成另一種建築元件".into()),
         }
         let geom = build.geom()?;
         if let Some(SceneNode::Solid(s)) = self.find_mut(id) {

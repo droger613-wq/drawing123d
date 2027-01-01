@@ -89,3 +89,47 @@ fn walls_and_slabs_from_a_sketch() {
     assert_eq!(h.volume("slab"), 1800.0);
     assert!(h.run(json!([{"op": "add_slab", "points": [[0,0],[10,0]]}])).is_err());
 }
+
+/// 樓梯：10 階、每階 180、踏面 300、寬 1000、梯板 150。
+#[test]
+fn stairs_of_every_shape() {
+    let mut h = House::new();
+    h.run(json!([{"op": "add_stairs", "height": 1800, "steps": 10, "going": 300}])).unwrap();
+    let waist = 150.0 * 180.0_f64.hypot(300.0) / 300.0;
+    let side = 9.0 * 300.0 * 180.0 / 2.0 + 2700.0 * waist - waist * waist * 300.0 / 180.0 / 2.0;
+    assert!((h.volume("stairs") - side / 1000.0).abs() < 0.1);
+    let id = h.object("stairs")["id"].clone();
+    let mut last = h.volume("stairs");
+    for shape in ["left", "right", "back_left", "back_right"] {
+        h.run(json!([{"op": "edit_stairs", "id": id, "shape": shape}])).unwrap();
+        let v = h.volume("stairs");
+        // 少一階踏面，多一塊平台；左右對稱的一樣大
+        assert!(v > 500.0 && (shape.ends_with("left") || (v - last).abs() < 0.2), "{shape} {v} {last}");
+        last = v;
+    }
+    assert!(h.run(json!([{"op": "edit_stairs", "id": id, "steps": 2}])).is_err());
+}
+
+#[test]
+fn roofs_of_every_kind_on_a_wall() {
+    let mut h = House::new();
+    h.run(json!([
+        {"op": "add_wall", "points": [[0,0],[6000,0],[6000,4000],[0,4000]], "closed": true, "align": "left", "height": 2500, "as": "牆"},
+        {"op": "add_roof", "wall": "$牆", "angle": 30, "overhang": 500, "thickness": 150, "gable": 0},
+    ]))
+    .unwrap();
+    let id = h.object("roof")["id"].clone();
+    let rise = 150.0 / 30.0_f64.to_radians().cos();
+    // 斜板的體積等於平面範圍乘上垂直厚度
+    let flat = 7000.0 * 5000.0 * rise / 1e6;
+    assert!((h.volume("roof") - flat).abs() < 0.2);
+    h.run(json!([{"op": "edit_roof", "id": id, "kind": "shed"}])).unwrap();
+    assert!((h.volume("roof") - flat).abs() < 0.2);
+    h.run(json!([{"op": "edit_roof", "id": id, "kind": "hip"}])).unwrap();
+    assert!((h.volume("roof") - flat).abs() < 10.0, "{} {flat}", h.volume("roof"));
+    for kind in ["gable", "shed"] {
+        h.run(json!([{"op": "edit_roof", "id": id, "kind": kind, "gable": 200}])).unwrap();
+        assert!(h.volume("roof") > flat + 400.0, "補上山牆");
+    }
+    assert!(h.run(json!([{"op": "add_roof", "width": 9}])).is_err());
+}
