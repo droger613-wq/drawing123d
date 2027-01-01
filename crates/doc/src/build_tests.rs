@@ -175,7 +175,7 @@ fn every_building_element_survives_saving() {
         let mut back = Doc::default();
         back.load_data(Doc::parse_project_json(&text).unwrap());
         for (id, build) in &made {
-            assert_eq!(back.live_build(id).as_ref(), Some(build));
+            assert_eq!(back.live_build(id), Some(build));
         }
     }
 }
