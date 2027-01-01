@@ -568,7 +568,8 @@ impl Doc {
     }
 
     pub fn parse_project_json(text: &str) -> Result<DocData, String> {
-        let mut p: ProjectFile = serde_json::from_str(text)
+        let fixed = fix_roof_kind(text);
+        let mut p: ProjectFile = serde_json::from_str(fixed.as_deref().unwrap_or(text))
             .map_err(|_| "檔案格式不正確（不是 Drawing123D 專案檔）".to_owned())?;
         if p.format != "Drawing123D" && p.format != "Design123" {
             return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
@@ -593,6 +594,13 @@ impl Doc {
         }
         Ok(p.doc)
     }
+}
+
+/// 0.62.0 之後的開發版把屋頂形式也存成 `kind`，和類別撞名而讀不回來；改名後照常讀。
+/// 字串內容裡的引號會跳脫，這段不會改到名稱或文字。
+fn fix_roof_kind(text: &str) -> Option<String> {
+    const BAD: &str = r#""kind":"roof","kind":"#;
+    text.contains(BAD).then(|| text.replace(BAD, r#""kind":"roof","form":"#))
 }
 
 // Undo/Redo 用整份 Doc 快照而非操作反演：文件不大、正確性優先；
