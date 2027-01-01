@@ -2,6 +2,7 @@
 //! 階層與關鍵影格，三角化每個不重複的網格後交給 `geom::glb::write_glb_scene`。
 //! 桌面、網頁（背景工作）與 CLI／MCP 共用這一份。
 
+use crate::glb_soup::Soup;
 use geom::figure::{Bounds, Script};
 use geom::glb::{GlbAnimation, GlbItem, GlbSceneNode, write_glb_figures};
 use geom::bevy_project::BevyPart;
@@ -9,7 +10,7 @@ use crate::bevy_scenes::bevy_scenes;
 use crate::scenes_html::{HtmlScenes, scenes_html};
 use geom::viewer_html::{ViewerLang, ViewerParts, ViewerStyle, viewer_html};
 use geom::import2d::in_face;
-use geom::{ExportFace, ExportItem, Geom, export_pairs};
+use geom::{ExportFace, ExportItem};
 use kernel_api::GeometryKernel;
 use serde_json::Value;
 
@@ -70,9 +71,8 @@ fn bounds(tris: &[f32]) -> Option<Bounds> {
 
 /// 三角化好的網格與面。
 pub(crate) struct Shapes {
-    tris: Vec<Vec<f32>>,
-    uv: Vec<Option<Vec<f32>>>,
-    colors: Vec<String>,
+    solids: Vec<Soup>,
+    faces: Vec<Vec<f32>>,
 }
 
 impl Shapes {
@@ -82,40 +82,20 @@ impl Shapes {
         faces: &[ExportFace],
         linear: f64,
     ) -> Result<Self, String> {
-        let mut out = Self { tris: Vec::new(), uv: Vec::new(), colors: Vec::new() };
-        for item in meshes {
-            let (tris, uv) = match geom::glb::mesh_uv_soup(item) {
-                Some((tris, uv)) => (tris, Some(uv)),
-                None => (kernel.export_stl(&export_pairs(std::slice::from_ref(item)), linear)?, None),
-            };
-            out.tris.push(tris);
-            out.uv.push(uv);
-            out.colors.push(item.effective_color());
-        }
-        for face in faces {
-            out.tris.push(face_tris(kernel, face)?);
-        }
-        Ok(out)
+        let solids = meshes.iter().map(|item| Soup::new(kernel, item, linear)).collect::<Result<_, _>>()?;
+        let faces = faces.iter().map(|face| face_tris(kernel, face)).collect::<Result<_, _>>()?;
+        Ok(Self { solids, faces })
     }
 
     /// 每個網格的外框，面接在後面。
     pub(crate) fn boxes(&self) -> Vec<Option<Bounds>> {
-        self.tris.iter().map(|t| bounds(t)).collect()
+        self.solids.iter().map(|s| &s.tris).chain(&self.faces).map(|t| bounds(t)).collect()
     }
 
     pub(crate) fn items<'a>(&'a self, meshes: &'a [ExportItem], faces: &'a [ExportFace]) -> Vec<GlbItem<'a>> {
-        let solid = |(i, item): (usize, &'a ExportItem)| GlbItem {
-            tris: &self.tris[i],
-            name: &item.name,
-            color: &self.colors[i],
-            mat: item.mat.as_ref(),
-            custom: item.custom.as_ref(),
-            double_sided: matches!(&item.geom, Geom::Nurbs { capped: false, .. }),
-            uv: self.uv[i].as_deref(),
-            textures: &item.textures,
-        };
         let flat = |(i, face): (usize, &'a ExportFace)| GlbItem {
-            tris: &self.tris[meshes.len() + i],
+            parts: Vec::new(),
+            tris: &self.faces[i],
             name: &face.name,
             color: FACE_COLOR,
             mat: None,
@@ -124,7 +104,7 @@ impl Shapes {
             uv: None,
             textures: &[],
         };
-        meshes.iter().enumerate().map(solid).chain(faces.iter().enumerate().map(flat)).collect()
+        self.solids.iter().zip(meshes).map(|(s, item)| s.glb(item)).chain(faces.iter().enumerate().map(flat)).collect()
     }
 }
 

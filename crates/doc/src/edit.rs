@@ -212,6 +212,7 @@ impl Doc {
             match n {
                 SceneNode::Solid(s) => {
                     s.color = c.to_owned();
+                    s.paints.clear();
                     if let Some(m) = &mut s.mat
                         && m.preset != "default"
                     {
@@ -243,6 +244,7 @@ impl Doc {
             match n {
                 SceneNode::Solid(s) => {
                     s.mat = Some(mat.clone());
+                    s.paints.clear();
                     if let Some(c) = color {
                         s.color = c.to_owned();
                     }
@@ -278,9 +280,7 @@ impl Doc {
                 .iter()
                 .map(|n| match n {
                     SceneNode::Solid(s) => usize::from(
-                        s.mat
-                            .as_ref()
-                            .is_some_and(|m| m.custom.as_deref() == Some(id)),
+                        s.mats().any(|m| m.custom.as_deref() == Some(id)),
                     ),
                     SceneNode::Group(g) => walk(&g.children, id),
                     _ => 0,
@@ -354,7 +354,7 @@ impl Doc {
         fn walk(nodes: &[SceneNode]) -> bool {
             nodes.iter().any(|n| match n {
                 SceneNode::Solid(s) => {
-                    s.mat.as_ref().is_some_and(|m| m.custom.is_some()) || s.geom.has_uv()
+                    s.mats().any(|m| m.custom.is_some()) || s.geom.has_uv()
                 }
                 SceneNode::Group(g) => walk(&g.children),
                 _ => false,
@@ -666,6 +666,7 @@ impl Doc {
         let props = ids.first().and_then(|id| self.get(id)).map(|n| n.props().to_vec()).unwrap_or_default();
         let sid = new_id("s");
         self.rehost_faces(ids, &sid, &t);
+        let paints = self.paints_of(ids, &t);
         self.remove(ids);
         self.links.extend(shared.map(|key| (sid.clone(), key)));
         let (name, auto) = self.next_auto(bool_name_key(op), &format!("{}實體", op.display_name()));
@@ -680,6 +681,7 @@ impl Doc {
                 geom,
                 color,
                 mat,
+                paints,
                 hidden: false,
                 holes: Vec::new(),
                 shared_holes: Vec::new(),

@@ -26,10 +26,23 @@ use import::*;
 pub use skin::GlbSkin;
 pub use import::{GlbImportItem, GlbImport, parse_glb};
 
+/// 一個物件裡用另一種材質的一段三角形。
+#[derive(Clone)]
+pub struct GlbPart<'a> {
+    /// 從 `GlbItem::tris` 的第幾個 f32 開始。
+    pub from: usize,
+    pub color: String,
+    pub mat: Option<&'a MaterialSpec>,
+    pub custom: Option<&'a CustomMaterial>,
+    pub textures: &'a [StoredTexture],
+}
+
 /// 匯出 GLB 的一個物件：世界座標三角形 soup（mm，每 9 個 f32 一個三角形，
 /// 與 kernel `export_stl` 輸出同格式，鏡像繞向已由 kernel 處理）＋名稱＋
 /// 實際顯示色 hex＋材質預設引用。
 pub struct GlbItem<'a> {
+    /// 塗了別的材質的面：從 `tris` 的哪裡開始，到下一段或結尾；前面的用物件自己的材質。
+    pub parts: Vec<GlbPart<'a>>,
     pub tris: &'a [f32],
     pub name: &'a str,
     /// 實際顯示色（effective color）hex，如 "#8aa4c2"。
@@ -403,6 +416,24 @@ impl GlbWriter {
     /// 加入一個網格（mm Z-up 的三角形 soup，換成公尺 Y-up），回傳 mesh 索引。
     /// 三角形不足或焊接後為空回 `None`。
     fn add_mesh(&mut self, item: &GlbItem, skin: Option<&GlbSkin>) -> Option<usize> {
+        let ends = item.parts.iter().map(|p| p.from).skip(1).chain([item.tris.len()]);
+        let cut = |from: usize, to: usize| (&item.tris[from..to], item.uv.and_then(|u| u.get(from / 3 * 2..to / 3 * 2)));
+        let (tris, uv) = cut(0, item.parts.first().map_or(item.tris.len(), |p| p.from));
+        let base = GlbItem { parts: Vec::new(), tris, uv, ..*item };
+        let pieces = item.parts.iter().zip(ends).map(|(p, to)| {
+            let (tris, uv) = cut(p.from, to);
+            GlbItem { parts: Vec::new(), tris, uv, color: &p.color, mat: p.mat, custom: p.custom, textures: p.textures, ..*item }
+        });
+        let primitives: Vec<Value> = std::iter::once(base).chain(pieces).filter_map(|one| self.primitive(&one, skin)).collect();
+        if primitives.is_empty() {
+            return None;
+        }
+        self.meshes.push(json!({ "name": item.name, "primitives": primitives }));
+        Some(self.meshes.len() - 1)
+    }
+
+    /// 同一種材質的三角形。
+    fn primitive(&mut self, item: &GlbItem, skin: Option<&GlbSkin>) -> Option<Value> {
         if item.tris.len() < 9 {
             return None;
         }
@@ -576,16 +607,7 @@ impl GlbWriter {
         if let Some(skin) = skin {
             self.wear(skin, &positions_mm, &mut attributes);
         }
-        let mesh_id = self.meshes.len();
-        self.meshes.push(json!({
-            "name": item.name,
-            "primitives": [{
-                "attributes": Value::Object(attributes),
-                "indices": idx_acc,
-                "material": material_id,
-            }],
-        }));
-        Some(mesh_id)
+        Some(json!({ "attributes": Value::Object(attributes), "indices": idx_acc, "material": material_id }))
     }
 
     /// 浮點 accessor（動畫取樣器用，不設 buffer target）。

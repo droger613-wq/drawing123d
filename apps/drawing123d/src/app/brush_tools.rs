@@ -94,6 +94,7 @@ impl App {
         };
         let hit = self.brush_hits(&[[x, y]], w, h).pop();
         match (tool, hit) {
+            (Armed::Paint, Some(Hit::Top(_))) if self.faces.one_face => self.paint_face(super::interact_ui::Cursor { x, y, w, h }),
             (Armed::Paint, Some(Hit::Top(id))) => self.paint(id),
             (Armed::Paint, Some(Hit::Region(id, point))) => self.paint_region(id, point),
             (Armed::Paint, _) => self.set_err(self.tr("err.paint.need_solid").to_owned()),

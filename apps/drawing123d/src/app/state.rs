@@ -267,6 +267,8 @@ pub(crate) struct App {
     /// 橡皮擦拖到一半劃過的東西。
     pub(super) erase_stroke: Option<super::brush_tools::EraseStroke>,
     pub(super) face_work: super::face_sketch::FaceWork,
+    /// 單面材質：顏料桶的選項與拆開的網格。
+    pub(super) faces: super::face_paint::FacePaintState,
     pub(crate) last_vp_aspect: f32,
     pub(crate) doc_rev: u64,
     pub(crate) gizmo: GizmoController,
@@ -380,6 +382,7 @@ impl App {
             tray: Default::default(),
             erase_stroke: None,
             face_work: Default::default(),
+            faces: Default::default(),
             last_vp_aspect: 16.0 / 9.0,
             doc_rev: 0,
             gizmo: GizmoController::new(),

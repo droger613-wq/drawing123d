@@ -9,7 +9,7 @@ use geom::sketch::sample_entity;
 use kernel_api::GeometryKernel;
 use serde_json::{json, Value};
 use doc::{Doc, FlatSketch, FlatSolid};
-use geom::DisplayMesh;
+use geom::{DisplayMesh, MaterialSpec};
 
 const MIN_SIDE: u32 = 64;
 const MAX_SIDE: u32 = 4096;
@@ -143,20 +143,17 @@ pub fn render_png_doc<K: GeometryKernel>(
 /// 實體的三角形（與邊線，渲染模式不畫）加進場景，位置套 `f.world`。
 pub(crate) fn push_solid(scene: &mut Scene, m: &DisplayMesh, f: &FlatSolid<'_>, doc: &Doc) {
     let world = f.world.to_cols_array();
-    // 材質自己的顏色和畫面上一樣：預設材質沒勾「疊加物件顏色」就用材質的
-    let color = match f.mat {
-        Some(m) if doc.resolve_custom(f.mat).is_none() => {
-            parse_color(&geom::material::effective_color(Some(&m.preset), m.overlay, &f.color))
-        }
-        _ => parse_color(&f.color),
-    };
-    let mat = tri_mat(f, doc);
+    let (color, mat) = look(f.mat, &f.color, doc);
+    // 塗過的面用自己的材質
+    let painted: Vec<_> = f.paints.iter().map(|p| look(p.mat.as_ref(), &p.color, doc)).collect();
+    let own = owners(m, f.paints);
     let pos = |i: u32| {
         let i = i as usize * 3;
         xform(&world, [m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64])
     };
     let turn = f.world.inverse().transpose();
-    for t in m.indices.chunks_exact(3) {
+    for (k, t) in m.indices.chunks_exact(3).enumerate() {
+        let (color, mat) = own.get(k).copied().flatten().map_or((color, mat), |i| painted[i]);
         // 鏡射過的物件三角形繞向會反，玻璃要靠繞向分裡外
         let (b, c) = if f.world.determinant() < 0.0 { (t[2], t[1]) } else { (t[1], t[2]) };
         let v = [t[0], b, c].map(pos);
@@ -182,9 +179,32 @@ fn given(turn: &glam::DMat4, m: &DisplayMesh, corners: [u32; 3]) -> Option<[[f64
     Some(out)
 }
 
+/// 每個三角形用第幾個塗色；沒塗過任何一面是空的。
+fn owners(m: &DisplayMesh, paints: &[geom::FacePaint]) -> Vec<Option<usize>> {
+    let mut own = Vec::new();
+    if !paints.is_empty() {
+        own.resize(m.indices.len() / 3, None);
+        for (r, which) in m.faces.iter().zip(geom::face_paint::painted_faces(m, paints)) {
+            own[r.start as usize..(r.start + r.count) as usize].fill(which);
+        }
+    }
+    own
+}
+
+/// 顯示的顏色與材質數值；預設材質沒勾「疊加物件顏色」就用材質的顏色，和畫面上一樣。
+fn look(mat: Option<&MaterialSpec>, color: &str, doc: &Doc) -> ([u8; 3], TriMat) {
+    let shown = match mat {
+        Some(m) if doc.resolve_custom(mat).is_none() => {
+            parse_color(&geom::material::effective_color(Some(&m.preset), m.overlay, color))
+        }
+        _ => parse_color(color),
+    };
+    (shown, tri_mat(mat, doc))
+}
+
 /// 材質數值（渲染模式用）：自訂材質優先，否則 preset，否則預設。
-fn tri_mat(f: &FlatSolid<'_>, doc: &Doc) -> TriMat {
-    if let Some(c) = doc.resolve_custom(f.mat) {
+fn tri_mat(mat: Option<&MaterialSpec>, doc: &Doc) -> TriMat {
+    if let Some(c) = doc.resolve_custom(mat) {
         // 鏤空（Mask）只有全有全無，這裡當不透明
         let opacity = if matches!(c.alpha_mode, geom::AlphaMode::Blend) { c.opacity() } else { 1.0 };
         return TriMat {
@@ -197,7 +217,7 @@ fn tri_mat(f: &FlatSolid<'_>, doc: &Doc) -> TriMat {
             normals: None,
         };
     }
-    let Some(m) = f.mat else { return TriMat::default() };
+    let Some(m) = mat else { return TriMat::default() };
     let p = geom::material::material_preset(&m.preset);
     TriMat {
         metalness: p.metalness,

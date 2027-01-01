@@ -1948,6 +1948,17 @@ title = "Drawing123D 操作說明 ({version})"
 title = "材質與顏色"
 need_selection = "請先選取至少一個物體再調整材質或顏色。"
 
+[panel.paint]
+target = "塗在"
+whole = "整個物件"
+one_face = "單一面"
+drag = "拖曳貼圖"
+move = "移動"
+turn = "旋轉"
+angle = "角度"
+scale = "大小"
+reset = "還原"
+
 [panel.material]
 overlay = "套用顏色疊加"
 overlay_hint = "勾選後以上面顏色覆蓋材質；預設材質一律使用此顏色。"
@@ -2194,6 +2205,7 @@ builtin = "內建黑體"
 text = "備註"
 
 [msg.core_session]
+face_painted = "已更新單面材質"
 face_divided = "線條已把這個面分成幾塊"
 region_filled = "已更新區塊顏色"
 scene_unshared = "已改成這個場景獨立的物件"
@@ -2327,6 +2339,7 @@ guide_unchanged = "解說步驟沒有變更"
 guide_updated = "已更新解說步驟"
 
 [err.core_session]
+face_paint_solid = "只有實體的面能單獨上色"
 not_on_face = "這張草圖不在實體的面上"
 scene_not_other = "只能選目前以外的場景"
 scene_place_empty = "請先選取要放進場景的物件"
@@ -4379,6 +4392,7 @@ expand = "展開托盤"
 need_line = "沒有點到線或物體；要刪除草圖，請點它的線"
 
 [err.paint]
+face_solid_only = "只有一般實體的面能單獨上色，組裝和零件請先整個上色"
 region_color_only = "草圖的區塊目前只能上顏色，請在材質面板改選顏色"
 need_solid = "這裡沒有可以上色的物體"
 

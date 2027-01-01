@@ -98,6 +98,10 @@ drawing123d-cli snapshot part-out.d123 --out part.png --view iso
   (`union` / `cut` / `common`). The result is a new object; inputs are
   consumed. For cut tools, overshoot the target (e.g. a hole cylinder
   starting below the plate and ending above it) for a clean cut.
+- **One face, one material:** `paint_face` colours a single face (or
+  gives it a preset or custom material, with texture `offset`,
+  `angle_deg`, `scale`); `set_material` / `set_color` repaint the whole
+  object and replace it. Kept in GLB, HTML and Bevy exports only.
 - **Dividing a face:** `divide_face` cuts a flat face into pieces with
   polylines (world coordinates; both ends must reach the face's edges).
   It adds a sketch on that face and leaves the solid unchanged. Read each

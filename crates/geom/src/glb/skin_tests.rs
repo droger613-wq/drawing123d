@@ -46,7 +46,7 @@ impl Read {
 
 #[test]
 fn a_mesh_follows_its_bones() {
-    let item = GlbItem { tris: &TRIS, name: "板", color: "#808080", mat: None, custom: None, double_sided: false, uv: None, textures: &[] };
+    let item = GlbItem { parts: Vec::new(), tris: &TRIS, name: "板", color: "#808080", mat: None, custom: None, double_sided: false, uv: None, textures: &[] };
     let nodes = [node("人", None, None), node("板", Some(0), Some(0)), node("根", Some(0), None), node("手", Some(2), None)];
     let turn = std::f64::consts::FRAC_1_SQRT_2;
     let channels = vec![GlbChannel { node: 3, path: GlbPath::Rotation, times: vec![0.0, 1.0], values: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, turn, turn] }];
@@ -71,7 +71,7 @@ fn a_mesh_follows_its_bones() {
 
 #[test]
 fn nothing_changes_without_people() {
-    let item = GlbItem { tris: &TRIS, name: "板", color: "#808080", mat: None, custom: None, double_sided: false, uv: None, textures: &[] };
+    let item = GlbItem { parts: Vec::new(), tris: &TRIS, name: "板", color: "#808080", mat: None, custom: None, double_sided: false, uv: None, textures: &[] };
     let read = Read::new(&write_glb_figures(&[item], &[node("板", None, Some(0))], &[], &[], &[0], None).unwrap());
     assert!(read.json.get("skins").is_none() && read.json["nodes"][0].get("skin").is_none());
     assert!(read.json["meshes"][0]["primitives"][0]["attributes"].get("JOINTS_0").is_none());

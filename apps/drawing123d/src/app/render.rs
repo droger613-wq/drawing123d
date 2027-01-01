@@ -40,6 +40,7 @@ impl App {
                 &import_live,
                 &mut instances,
             );
+            self.split_painted(&flat, &mut instances, start);
             let hex = roles
                 .as_ref()
                 .and_then(|m| m.get(flat.id))

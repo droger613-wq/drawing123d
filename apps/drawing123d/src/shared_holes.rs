@@ -847,6 +847,7 @@ mod tests {
                 geom: Geom::Prim { kind: PrimKind::Box, params: Default::default() },
                 color: "#8aa4c2".into(),
                 mat: None,
+                paints: Vec::new(),
                 hidden: false,
                 holes: vec![],
                 shared_holes: vec![

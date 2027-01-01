@@ -790,6 +790,22 @@ pub const OPS: &[OpDoc] = &[
         example: r#"{"op":"set_sketch_entities","id":"$草圖","entities":[{"type":"circle","c":[0,0],"r":5}]}"#,
     },
     OpDoc {
+        name: "paint_face",
+        summary: "只替實體的一個面上色或換材質，其他面不變；實體改尺寸後會跟著同一面。整個物件用 set_material／set_color（會蓋掉單面的設定）。GLB、HTML 與 Bevy 匯出會帶上；3MF、STEP、STL 不帶。",
+        params: &[
+            p("id", "string", true, "實體"),
+            p("face", "u32 | selector", true, "面：編號，或單數語意選擇器（同 face_extrude）"),
+            p("color", "string", false, "#rrggbb；沒給就用物件原本的顏色"),
+            p("preset", "string", false, "材質名稱，同 set_material"),
+            p("custom", "string", false, "文件裡的自訂材質 id（info 的 custom_materials），有貼圖的材質用這個"),
+            p("offset", "[f64;2]", false, "貼圖在面上移動多少（mm）").default("[0,0]"),
+            p("angle_deg", "f64", false, "貼圖轉幾度").default("0"),
+            p("scale", "f64", false, "貼圖放大倍率，預設 1").default("1"),
+            p("clear", "bool", false, "拿掉這一面自己的材質").default("false"),
+        ],
+        example: r##"{"op":"paint_face","id":"$底座","face":"top_face","color":"#c0603a"}"##,
+    },
+    OpDoc {
         name: "divide_face",
         summary: "用線把實體的一個平面分成幾塊，產生一張貼在面上的草圖；實體不變。之後用 query 看各塊的 area 與 point，再用 extrude 推拉其中一塊，或 fill_region 上色。實體移動或改尺寸時草圖跟著更新。",
         params: &[

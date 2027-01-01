@@ -63,6 +63,7 @@ fn accessor_f32s(root: &Value, bin: &[u8], acc: usize) -> Vec<f32> {
 fn glb_結構與座標轉換() {
     let tris = box_tris();
     let item = GlbItem {
+            parts: Vec::new(),
         tris: &tris,
         name: "方塊",
         color: "#8aa4c2",
@@ -127,6 +128,7 @@ fn glb_顏色_srgb_轉_linear() {
     assert!((linear_to_srgb(srgb_to_linear(0.3)) - 0.3).abs() < 1e-6);
     let tris = box_tris();
     let item = GlbItem {
+            parts: Vec::new(),
         tris: &tris,
         name: "灰",
         color: "#808080",
@@ -165,6 +167,7 @@ fn glb_材質去重與擴充() {
         .find(|p| p.clearcoat > 0.0);
     let mut items = vec![
         GlbItem {
+            parts: Vec::new(),
             tris: &tris,
             name: "甲",
             color: "#ff0000",
@@ -175,6 +178,7 @@ fn glb_材質去重與擴充() {
             textures: &[],
         },
         GlbItem {
+            parts: Vec::new(),
             tris: &tris,
             name: "乙",
             color: "#FF0000",
@@ -197,6 +201,7 @@ fn glb_材質去重與擴充() {
     });
     if let Some(s) = &glass_spec {
         items.push(GlbItem {
+            parts: Vec::new(),
             tris: &tris,
             name: "丙",
             color: "#00ff00",
@@ -209,6 +214,7 @@ fn glb_材質去重與擴充() {
     }
     if let Some(s) = &gloss_spec {
         items.push(GlbItem {
+            parts: Vec::new(),
             tris: &tris,
             name: "丁",
             color: "#0000ff",
@@ -250,6 +256,7 @@ fn glb_空物件跳過全空報錯() {
     let empty: &[f32] = &[];
     let items = [
         GlbItem {
+            parts: Vec::new(),
             tris: empty,
             name: "空",
             color: "#ffffff",
@@ -260,6 +267,7 @@ fn glb_空物件跳過全空報錯() {
             textures: &[],
         },
         GlbItem {
+            parts: Vec::new(),
             tris: &tris,
             name: "實",
             color: "#ffffff",
@@ -274,6 +282,7 @@ fn glb_空物件跳過全空報錯() {
     assert_eq!(root["nodes"].as_array().unwrap().len(), 1);
     assert_eq!(root["nodes"][0]["name"], "實");
     let only_empty = [GlbItem {
+            parts: Vec::new(),
         tris: empty,
         name: "空",
         color: "#ffffff",
@@ -323,6 +332,7 @@ fn glb_往返_材質貼圖_uv_保留() {
     };
     let textures = [stored];
     let item = GlbItem {
+            parts: Vec::new(),
         tris: &tris,
         name: "木塊",
         color: "#ffffff",
@@ -392,6 +402,7 @@ fn glb_往返_材質貼圖_uv_保留() {
         soup_uv.extend_from_slice(&uv_all[i as usize * 2..i as usize * 2 + 2]);
     }
     let item2 = GlbItem {
+            parts: Vec::new(),
         tris: &soup,
         name: "木塊",
         color: "#ffffff",

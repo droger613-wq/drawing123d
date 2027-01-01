@@ -150,6 +150,9 @@ pub fn node_json(n: &SceneNode) -> Value {
     // 一般實體揭露螺孔與共用孔已挖洞（欄位與 add_hole／
     // apply_shared_hole 輸入一致）。
     if let SceneNode::Solid(sol) = n {
+        if !sol.paints.is_empty() {
+            v["paints"] = json!(sol.paints);
+        }
         // 材質：preset 名稱與自訂材質 id（見 custom_materials）；沒設過為 null
         v["material"] = match &sol.mat {
             Some(mat) => json!({"preset": mat.preset, "custom": mat.custom}),
@@ -510,6 +513,7 @@ mod tests {
                 geom: Geom::Prim { kind: PrimKind::Box, params: BTreeMap::new() },
                 color: "#ff0000".into(),
                 mat: None,
+                paints: Vec::new(),
                 hidden: false,
                 holes: Vec::new(),
                 shared_holes: Vec::new(),

@@ -25,6 +25,9 @@ impl App {
 
     pub(crate) fn material_tray_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        if self.input.armed == Some(Armed::Paint) {
+            self.face_paint_ui(ui);
+        }
         self.material_picker_ui(&ctx, Some(ui));
     }
 

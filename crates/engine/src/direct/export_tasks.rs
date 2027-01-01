@@ -262,48 +262,7 @@ fn export_glb_task(
     items: Vec<ExportItem>,
     linear: f64,
 ) -> WorkerDone {
-    // 逐物件取三角形（世界座標烘入），名稱與 PBR 材質一起寫入
-    let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
-    let mut uv_list: Vec<Option<Vec<f32>>> = Vec::with_capacity(items.len());
-    let mut result: Result<Vec<u8>, String> = Ok(Vec::new());
-    for item in &items {
-        // 含 UV 的網格走 soup＋UV 路徑保留 TEXCOORD_0，其餘走 kernel
-        if let Some((tris, uv)) = geom::glb::mesh_uv_soup(item) {
-            tris_list.push(tris);
-            uv_list.push(Some(uv));
-            continue;
-        }
-        match kernel.export_stl(&export_pairs(std::slice::from_ref(item)), linear) {
-            Ok(tris) => {
-                tris_list.push(tris);
-                uv_list.push(None);
-            }
-            Err(e) => {
-                result = Err(e);
-                break;
-            }
-        }
-    }
-    if result.is_ok() {
-        let colors: Vec<String> = items.iter().map(|i| i.effective_color()).collect();
-        let glb_items: Vec<geom::glb::GlbItem<'_>> = items
-            .iter()
-            .zip(&tris_list)
-            .zip(&uv_list)
-            .zip(&colors)
-            .map(|(((item, tris), uv), color)| geom::glb::GlbItem {
-                tris,
-                name: &item.name,
-                color: color.as_str(),
-                mat: item.mat.as_ref(),
-                custom: item.custom.as_ref(),
-                double_sided: matches!(&item.geom, Geom::Nurbs { capped: false, .. }),
-                uv: uv.as_deref(),
-                textures: &item.textures,
-            })
-            .collect();
-        result = geom::glb::write_glb(&glb_items);
-    }
+    let result = crate::static_glb(kernel, &items, linear);
     #[cfg(not(target_arch = "wasm32"))]
     {
         let message = result

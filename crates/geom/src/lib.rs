@@ -4,6 +4,7 @@ pub mod anim;
 pub mod app_dirs;
 pub mod b64;
 pub mod dx123;
+pub mod face_paint;
 pub mod face_prim;
 pub mod glb;
 pub mod guide;
@@ -43,7 +44,7 @@ pub mod nurbs_step;
 pub mod physics;
 
 // 型別依主題分檔，對外名稱維持在 crate 根（`geom::Geom` 等不變）。
-mod export_item;
+pub mod export_item;
 mod geom_def;
 mod hash;
 mod keys;
@@ -52,6 +53,7 @@ mod mesh_data;
 mod prim;
 mod sketch_entity;
 
+pub use face_paint::{FacePaint, TexturePlace};
 pub use export_item::{ExportFace, ExportItem, export_pairs, referenced_textures};
 pub use geom_def::{Axis3D, Geom, Operand, ProfileRef};
 pub use hash::{hash_bytes, hash_text};

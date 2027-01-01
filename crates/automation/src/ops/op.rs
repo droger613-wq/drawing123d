@@ -337,6 +337,23 @@ pub enum Op {
     },
     ShowAll {},
     SetSketchEntities { id: String, entities: Vec<EntitySpec> },
+    PaintFace {
+        id: String,
+        face: FaceOne,
+        #[serde(default)]
+        color: Option<String>,
+        #[serde(default)]
+        preset: Option<String>,
+        #[serde(default)]
+        custom: Option<String>,
+        #[serde(default)]
+        offset: [f64; 2],
+        #[serde(default)]
+        angle_deg: f64,
+        scale: Option<f64>,
+        #[serde(default)]
+        clear: bool,
+    },
     DivideFace { id: String, face: FaceOne, lines: Vec<Vec<[f64; 3]>> },
     FillRegion {
         id: String,

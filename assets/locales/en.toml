@@ -1948,6 +1948,17 @@ title = "Drawing123D Help ({version})"
 title = "Material & Color"
 need_selection = "Select at least one object before changing its material or color."
 
+[panel.paint]
+target = "Paint"
+whole = "Whole object"
+one_face = "One face"
+drag = "Drag texture to"
+move = "Move"
+turn = "Turn"
+angle = "Angle"
+scale = "Size"
+reset = "Reset"
+
 [panel.material]
 overlay = "Apply color overlay"
 overlay_hint = "When checked, the color above overrides the material. The default material always uses this color."
@@ -2194,6 +2205,7 @@ builtin = "Built-in Sans"
 text = "Note"
 
 [msg.core_session]
+face_painted = "Face material updated"
 face_divided = "The line has divided this face into pieces"
 region_filled = "Piece color updated"
 scene_unshared = "The objects are now independent in this scene"
@@ -2327,6 +2339,7 @@ guide_unchanged = "Guide steps unchanged"
 guide_updated = "Guide steps updated"
 
 [err.core_session]
+face_paint_solid = "Only faces of a solid can be painted on their own"
 not_on_face = "This sketch is not on a face of a solid"
 scene_not_other = "Choose a scene other than the current one"
 scene_place_empty = "Select the objects to place in the scene first"
@@ -4379,6 +4392,7 @@ expand = "Expand tray"
 need_line = "Nothing to erase here; to delete a sketch, click its lines"
 
 [err.paint]
+face_solid_only = "Only faces of ordinary solids can be painted one by one; paint assemblies and parts as a whole"
 region_color_only = "Sketch pieces can only take a plain color for now; pick a color in the material panel"
 need_solid = "There is no object to paint here"
 

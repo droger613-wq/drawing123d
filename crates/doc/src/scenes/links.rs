@@ -97,10 +97,11 @@ fn same_assembly(a: &AssemblyNode, b: &AssemblyNode) -> bool {
 fn same_model(a: &SceneNode, b: &SceneNode) -> bool {
     match (a, b) {
         (SceneNode::Solid(a), SceneNode::Solid(b)) => {
-            let SolidNode { id: _, name, auto, t: _, geom, color, mat, hidden: _, holes, shared_holes, skin, props } = a;
+            let SolidNode { id: _, name, auto, t: _, geom, color, mat, paints, hidden: _, holes, shared_holes, skin, props } = a;
             (name, auto, color, mat) == (&b.name, &b.auto, &b.color, &b.mat)
                 && (holes, shared_holes) == (&b.holes, &b.shared_holes)
                 && geom == &b.geom
+                && paints == &b.paints
                 && (skin, props) == (&b.skin, &b.props)
         }
         (SceneNode::Sketch(a), SceneNode::Sketch(b)) => {

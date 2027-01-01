@@ -52,6 +52,7 @@ impl Session {
             Command::SetPrimParams { .. } |
             Command::SetColor { .. } |
             Command::SetMaterial { .. } |
+            Command::SetFacePaints { .. } |
             Command::DeleteCustomMaterial { .. }
         ) {
             return self.exec_modeling_appearance(cmd);
@@ -333,6 +334,19 @@ impl Session {
                 self.doc.set_material(&ids, mat, norm_color.as_deref());
                 self.dirty = true;
                 Ok("已套用材質設定".into())
+            }
+            Command::SetFacePaints { id, mut paints } => {
+                for p in &mut paints {
+                    p.color = normalize_hex(&p.color).ok_or_else(|| "色碼格式不正確（例如 #3fa34d）".to_owned())?;
+                    p.place.scale = if p.place.scale.is_finite() { p.place.scale.clamp(0.01, 1000.0) } else { 1.0 };
+                }
+                let before = self.doc.to_data();
+                if !self.doc.set_face_paints(&id, paints) {
+                    return Err("只有實體的面能單獨上色".into());
+                }
+                self.history.push(&before);
+                self.dirty = true;
+                Ok("已更新單面材質".into())
             }
             Command::DeleteCustomMaterial { id } => {
                 let Some(name) = self.doc.custom_material(&id).map(|m| m.name.clone()) else {

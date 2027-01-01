@@ -387,6 +387,7 @@ impl App {
                     mat: s.mat.cloned(),
                     custom,
                     textures,
+                    paints: self.session.doc.export_paints(s.paints),
                 }
             })
             .collect()

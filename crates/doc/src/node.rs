@@ -83,6 +83,9 @@ pub struct SolidNode {
     pub color: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mat: Option<MaterialSpec>,
+    /// 個別的面自己的材質。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paints: Vec<geom::FacePaint>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
     /// 螺紋孔（V0.21.2 起一般實體也能打，不必先變零件）：host-local，
@@ -359,6 +362,7 @@ pub struct FlatSolid<'a> {
     pub geom: std::borrow::Cow<'a, Geom>,
     pub color: std::borrow::Cow<'a, str>,
     pub mat: Option<&'a MaterialSpec>,
+    pub paints: &'a [geom::FacePaint],
     pub world: DMat4,
     pub top_id: &'a str,
     /// `Some` 表示這是組裝實例（值同 `id`）；`None` 表示一般 Solid。
@@ -524,6 +528,7 @@ impl Doc {
             geom,
             color: color.unwrap_or(DEFAULT_COLOR).to_owned(),
             mat: None,
+            paints: Vec::new(),
             hidden: false,
             holes: Vec::new(),
             shared_holes: Vec::new(),

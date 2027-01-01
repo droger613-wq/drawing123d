@@ -55,6 +55,7 @@ impl Doc {
                     },
                     color: std::borrow::Cow::Borrowed(&s.color),
                     mat: s.mat.as_ref(),
+                    paints: &s.paints,
                     world: parent * t_to_mat(&s.t),
                     top_id,
                     instance_id: None,
@@ -130,6 +131,7 @@ impl Doc {
                             geom: std::borrow::Cow::Owned(geom),
                             color: std::borrow::Cow::Borrowed(color),
                             mat: None,
+                            paints: &[],
                             world: w * DMat4::from_cols_array(&inst.matrix),
                             top_id,
                             instance_id: Some(&inst.id),
@@ -164,6 +166,7 @@ impl Doc {
                             geom: std::borrow::Cow::Owned(geom),
                             color: std::borrow::Cow::Borrowed(color),
                             mat: None,
+                            paints: &[],
                             world: parent * t_to_mat(&i.t),
                             top_id,
                             // 它本身就是頂層節點，3D 點選走一般節點選取
