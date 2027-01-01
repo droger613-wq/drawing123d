@@ -33,3 +33,15 @@ fn the_underside_goes_through_the_edge_of_the_wall() {
         assert!(bad.geom().is_err(), "{bad:?}");
     }
 }
+
+#[test]
+fn area_and_volume_account_for_overhang_and_slope() {
+    let r = Roof { angle: 60.0, over: 500.0, t: 200.0, ..Roof::new(4000.0, 3000.0) };
+    // (4000+1000) * (3000+1000) / cos(60°) = 5000 * 4000 * 2
+    assert!((r.area() - 40_000_000.0).abs() < 1e-3);
+    assert!((r.volume() - 40_000_000.0 * 200.0).abs() < 1.0);
+
+    let bad = Roof { angle: 0.0, ..r };
+    assert_eq!(bad.area(), 0.0);
+    assert_eq!(bad.volume(), 0.0);
+}

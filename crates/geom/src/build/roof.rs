@@ -87,6 +87,23 @@ impl Roof {
         run * self.slope() + self.rise()
     }
 
+    /// 斜面屋頂總面積（mm²）。
+    pub fn area(&self) -> f64 {
+        if self.check().is_err() {
+            return 0.0;
+        }
+        ((self.w + 2.0 * self.over) * (self.d + 2.0 * self.over)) / self.angle.to_radians().cos()
+    }
+
+    /// 屋頂板體積（mm³）。
+    pub fn volume(&self) -> f64 {
+        if self.check().is_err() {
+            return 0.0;
+        }
+        // shortcut: uses sloped roof board area * thickness (excludes gable infill and 1 mm hip rim), revisit if masonry gable volume is requested
+        self.area() * self.t
+    }
+
     pub(super) fn geom(&self) -> Result<Geom, String> {
         self.check()?;
         if self.kind == RoofKind::Hip {

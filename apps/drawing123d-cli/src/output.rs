@@ -44,6 +44,7 @@ fn print_text(command: &str, data: &Value) {
             );
         }
         "query" => print_query(data),
+        "schedule" => print_schedule(data),
         "lint" => print_lint(data),
         "run" => print_run(data),
         "ops" => print_ops(data),
@@ -419,5 +420,26 @@ fn print_error(e: &ApiError) {
     eprintln!("錯誤 [{}]{}{}：{}", e.code.as_str(), op, field, e.message);
     if let Some(hint) = &e.hint {
         eprintln!("提示：{hint}");
+    }
+}
+
+fn print_schedule(data: &Value) {
+    let unit = data["unit"].as_str().unwrap_or("mm");
+    let rows = data["rows"].as_array();
+    if rows.is_none_or(|r| r.is_empty()) {
+        println!("沒有可統計的物件");
+    } else {
+        for r in rows.unwrap() {
+            let floor = r["storey_name"].as_str().map(|s| format!("[{s}] ")).unwrap_or_default();
+            let name = r["name"].as_str().unwrap_or_default();
+            let spec = r["spec"].as_str().unwrap_or_default();
+            let count = r["count"].as_u64().unwrap_or(0);
+            println!("{floor}{name} ({spec}) × {count}");
+        }
+    }
+    let t = &data["totals"];
+    println!("共 {} 件（單位：{unit}）", t["count"].as_u64().unwrap_or(0));
+    if let Some(out) = data["out"].as_str() {
+        println!("已匯出 {out}（{} 位元組）", data["bytes"]);
     }
 }

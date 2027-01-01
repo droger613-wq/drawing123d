@@ -162,6 +162,27 @@ impl Stairs {
         let (min, max) = pts.iter().fold((pts[0], pts[0]), |(a, b), p| (a.min(*p), b.max(*p)));
         ([min.x, min.y], [max.x, max.y])
     }
+
+    /// 樓梯踏面與平台的水平面積總和（mm²）。
+    pub fn area(&self) -> f64 {
+        if self.check().is_err() {
+            return 0.0;
+        }
+        let (flights, landing) = self.layout();
+        let steps: f64 = flights.iter().map(|f| f.treads as f64 * self.going * self.w).sum();
+        steps + landing.map_or(0.0, |(_, [w, d])| w * d)
+    }
+
+    /// 樓梯體積（mm³）。
+    pub fn volume(&self) -> f64 {
+        if self.check().is_err() {
+            return 0.0;
+        }
+        let (flights, landing) = self.layout();
+        let flights_v: f64 = flights.iter().map(|f| crate::sketch::signed_area_2d(&self.side(f)).abs() * self.w).sum();
+        let land_v = landing.map_or(0.0, |(at, [w, d])| w * d * (self.t + self.riser()).min(at.z));
+        flights_v + land_v
+    }
 }
 
 #[cfg(test)]

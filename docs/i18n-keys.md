@@ -46,3 +46,4 @@
 - 擠出草圖的線：`panel.kind.line_extrude`、`panel.feature.connected`、`msg.sketch.lines_selected`；核心訊息 `msg.core_session.lines_extruded`、`err.core_session.extrude_lines_missing`。
 - 繞轉角掃掠：`err.nurbs_core.{path_branch,profile_branch,path_kind,path_touch,path_tangent,path_sharp,path_tight,profile_parallel,profile_square}`。
 - 建築元件：工具分類 `tool.cat.build`、`tool.{wall,slab,door,window,stairs,roof}`，屬性面板 `panel.build.*`，物件名稱 `panel.node.{wall,slab,door,window,stairs,roof}`，放門窗的提示 `panel.hint.armed_{opening,stairs,roof}`、`err.build.*`；核心訊息收在 `build_msg.rs`（`msg.core_session.{build_*,opening_*,walls_built,slabs_built}`、`err.core_session.{build_*,wall_*,opening_*,slab_area,not_opening,stairs_*,roof_*}`）。
+- 數量表：物件樹分頁 `panel.schedule.*`（`tab_*`、`by_storey*`、`all_tags`、`untagged`、`tag_empty`、`export_*`、`summary_*`、`metric_*`、`kind_*`、`col_*`），匯出訊息 `msg.schedule.exported`、`err.schedule.export_failed`。
