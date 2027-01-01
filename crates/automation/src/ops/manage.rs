@@ -103,7 +103,7 @@ fn is_shared_extra_op(op: &Op) -> bool {
         Op::DeleteSharedHoleUse { .. } | Op::UpdateSharedHole { .. } | Op::Nurbs { .. } | Op::SetNurbsPoints { .. } |
         Op::SnapFace { .. } | Op::SmartScale { .. } | Op::TextExtrude { .. } | Op::FaceToSketch { .. } |
         Op::EdgeTweak { .. } | Op::SetMaterial { .. } | Op::ShowAll { .. } | Op::SetSketchEntities { .. } |
-        Op::DivideFace { .. } | Op::FillRegion { .. } |
+        Op::PaintFace { .. } | Op::DivideFace { .. } | Op::FillRegion { .. } |
         Op::SetExplodeObjects { .. } | Op::AddAnnotation { .. } | Op::RemoveAnnotation { .. } | Op::ClearAnnotations { .. }
     )
 }
@@ -547,6 +547,11 @@ fn apply_shared_extra(session: &mut Session, kernel: &mut Kernel, _paths: &Paths
         }
         Op::ShowAll {} => extra::show_all(session, kernel),
         Op::SetSketchEntities { id, entities } => extra::set_sketch_entities(session, kernel, id, entities),
+        Op::PaintFace { id, face, color, preset, custom, offset, angle_deg, scale, clear } => {
+            let place = geom::TexturePlace { offset: *offset, angle: *angle_deg, scale: scale.unwrap_or(1.0) };
+            let look = (!clear).then_some(super::face_paint::Look { color: color.as_deref(), preset: preset.as_deref(), custom: custom.as_deref(), place });
+            super::face_paint::paint_face(session, kernel, id, face, look)
+        }
         Op::DivideFace { id, face, lines } => super::face_sketch::divide_face(session, kernel, id, face, lines),
         Op::FillRegion { id, point, color } => super::face_sketch::fill_region(session, kernel, id, *point, color.as_deref()),
         Op::SetExplodeObjects { ids, percent } => extra::set_explode_objects(session, kernel, ids, *percent),

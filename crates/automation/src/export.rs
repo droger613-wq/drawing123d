@@ -48,6 +48,7 @@ impl Api {
                     mat: f.mat.cloned(),
                     custom,
                     textures,
+                    paints: session.doc.export_paints(f.paints),
                 }
             })
             .collect();
@@ -215,41 +216,7 @@ impl Api {
         if !(linear > 0.0) {
             return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
         }
-        // 逐物件網格＋名稱＋PBR 材質（顏色/金屬度/粗糙度/透明度/清漆）
-        let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
-        let mut uv_list: Vec<Option<Vec<f32>>> = Vec::with_capacity(items.len());
-        for item in items {
-            // 含 UV 的網格走 soup＋UV 路徑保留 TEXCOORD_0，其餘走 kernel
-            if let Some((tris, uv)) = geom::glb::mesh_uv_soup(item) {
-                tris_list.push(tris);
-                uv_list.push(Some(uv));
-            } else {
-                let tris = self
-                    .kernel
-                    .export_stl(&export_pairs(std::slice::from_ref(item)), linear)
-                    .map_err(|e| ApiError::new(Code::Kernel, e))?;
-                tris_list.push(tris);
-                uv_list.push(None);
-            }
-        }
-        let colors: Vec<String> = items.iter().map(|i| i.effective_color()).collect();
-        let glb_items: Vec<geom::glb::GlbItem<'_>> = items
-            .iter()
-            .zip(&tris_list)
-            .zip(&uv_list)
-            .zip(&colors)
-            .map(|(((item, tris), uv), color)| geom::glb::GlbItem {
-                tris,
-                name: &item.name,
-                color: color.as_str(),
-                mat: item.mat.as_ref(),
-                custom: item.custom.as_ref(),
-                double_sided: matches!(&item.geom, geom::Geom::Nurbs { capped: false, .. }),
-                uv: uv.as_deref(),
-                textures: &item.textures,
-            })
-            .collect();
-        Ok(geom::glb::write_glb(&glb_items).map_err(|e| ApiError::new(Code::Op, e))?)
+        drawing123d_engine::static_glb(&mut self.kernel, items, linear).map_err(|e| ApiError::new(Code::Kernel, e))
     }
 
     #[allow(clippy::too_many_arguments)]

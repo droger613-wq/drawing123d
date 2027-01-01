@@ -34,6 +34,16 @@ impl Doc {
         self.flatten(false).iter().filter(|f| ids.iter().any(|id| id == f.top_id)).flat_map(moved).collect()
     }
 
+    /// 匯出用：塗色配上材質定義與貼圖。
+    pub fn export_paints(&self, paints: &[FacePaint]) -> Vec<geom::export_item::ExportPaint> {
+        let one = |look: &FacePaint| {
+            let custom = self.resolve_custom(look.mat.as_ref()).cloned();
+            let textures = geom::referenced_textures(&self.textures, custom.as_ref());
+            geom::export_item::ExportPaint { look: look.clone(), custom, textures }
+        };
+        paints.iter().map(one).collect()
+    }
+
     /// 有沒有舊版讀了會遺失的單面材質。
     pub(crate) fn has_face_paints(&self) -> bool {
         self.flatten(true).iter().any(|f| !f.paints.is_empty())

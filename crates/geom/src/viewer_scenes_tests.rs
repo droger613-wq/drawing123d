@@ -10,7 +10,7 @@ fn plate(lift: f32) -> Vec<f32> {
 fn glb(list: &[&[f32]]) -> Vec<u8> {
     let items: Vec<GlbItem<'_>> = list
         .iter()
-        .map(|tris| GlbItem { tris, name: "p", color: "#808080", mat: None, custom: None, double_sided: false, uv: None, textures: &[] })
+        .map(|tris| GlbItem { parts: Vec::new(), tris, name: "p", color: "#808080", mat: None, custom: None, double_sided: false, uv: None, textures: &[] })
         .collect();
     write_glb(&items).unwrap()
 }

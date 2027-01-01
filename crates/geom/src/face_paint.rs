@@ -61,6 +61,13 @@ impl FacePaint {
     }
 }
 
+/// 沒有面座標時，依朝向從三個軸投影的貼圖座標。
+pub fn box_uv(p: Vec3, normal: Vec3, tile: f64) -> [f32; 2] {
+    let n = normal.map(f64::abs);
+    let (u, v) = if n[2] >= n[0] && n[2] >= n[1] { (p[0], p[1]) } else if n[0] >= n[1] { (p[1], p[2]) } else { (p[0], p[2]) };
+    [(u / tile) as f32, (-v / tile) as f32]
+}
+
 /// 點到三角形的最近點。
 fn nearest_in(t: &[DVec3; 3], p: DVec3) -> DVec3 {
     let [a, b, c] = *t;

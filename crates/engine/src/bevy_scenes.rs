@@ -29,7 +29,7 @@ impl Shared {
             let one = |(i, item): (usize, &ExportItem)| {
                 // 跟著骨頭的網格帶有骨頭的編號，不和別的共用
                 let own = if bent.contains(&i) { format!("{at}/{i}") } else { String::new() };
-                let key = format!("{own}|{}|{}|{:?}|{:?}", geom_key(&item.geom), item.color, item.mat, item.custom);
+                let key = format!("{own}|{}|{}|{:?}|{:?}|{:?}", geom_key(&item.geom), item.color, item.mat, item.custom, item.painted_as());
                 *known.entry(key).or_insert_with(|| {
                     out.meshes.push(item.clone());
                     out.meshes.len() - 1

@@ -11,6 +11,7 @@ pub mod check;
 pub mod combine;
 pub mod create;
 pub mod extra;
+pub mod face_paint;
 pub mod face_sketch;
 pub mod feature;
 pub mod freeform;

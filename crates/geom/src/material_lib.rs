@@ -1311,6 +1311,7 @@ mod tests {
         };
         let textures = [tex];
         let item = GlbItem {
+            parts: Vec::new(),
             tris: &tris,
             name: "board",
             color: "#ffffff",

@@ -44,7 +44,7 @@ pub mod nurbs_step;
 pub mod physics;
 
 // 型別依主題分檔，對外名稱維持在 crate 根（`geom::Geom` 等不變）。
-mod export_item;
+pub mod export_item;
 mod geom_def;
 mod hash;
 mod keys;

@@ -174,13 +174,15 @@ impl Doc {
             };
             let custom = self.resolve_custom(f.mat).cloned();
             let textures = geom::referenced_textures(&self.textures, custom.as_ref());
+            let paints = self.export_paints(f.paints);
             let key = format!(
-                "{}|{}|{}|{:?}|{:?}",
+                "{}|{}|{}|{:?}|{:?}|{:?}",
                 worn.get(f.id).copied().unwrap_or_default(),
                 geom::geom_key(&f.geom),
                 f.color,
                 f.mat,
-                custom
+                custom,
+                paints.iter().map(|p| (&p.look, &p.custom)).collect::<Vec<_>>()
             );
             let mesh = *mesh_keys.entry(key).or_insert_with(|| {
                 meshes.push(ExportItem {
@@ -191,6 +193,7 @@ impl Doc {
                     mat: f.mat.cloned(),
                     custom,
                     textures,
+                    paints,
                 });
                 meshes.len() - 1
             });
