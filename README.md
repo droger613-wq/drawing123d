@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.61.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.62.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -228,6 +228,14 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **推拉面（P）**：可直接拉草圖的封閉區域，畫完矩形不必先離開草圖。
 - **快捷鍵**：Space 選取、L 線、R 矩形、C 圓、A 弧、F 偏移、P 推拉、E 橡皮擦、M 移動、Q 旋轉、S 縮放、T 測量、B 顏料桶、O 環繞、H 平移、Z 縮放視角、Shift+Z 全部顯示。
 - **尚未完成**：建築CAD模式的第三階段還沒開始。
+
+## 0.62.0 擬真算繪：柔和陰影、自然反光、算得更快
+
+- **柔和陰影**：陰影離物體越遠越模糊，接近真實的陽光；金屬和亮光漆上有太陽的亮點，亮點隨粗糙度變大變柔。
+- **曲面更平滑**：圓柱、圓球這類曲面的反光不再一格一格。
+- **更快**：算圖的取樣時間約為原來的三分之一（雲端 4 核心實測：300 個零件的場景 11.4 秒變 3.8 秒），顯示卡和 CPU 都有效；開始前把模型轉成網格的時間不變。
+- **顯示卡中途失效**：自動改用 CPU 重算，不會存出全黑的圖。
+- **舊檔案**：檔案格式不變；重新算出來的擬真圖會和以前不同。
 
 ## 0.61.0 擬真算繪：降噪、玻璃和亮光漆
 

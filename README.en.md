@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.61.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.62.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -228,6 +228,14 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Push/Pull (P)**: pull a closed sketch region directly, without leaving the sketch after drawing a rectangle.
 - **Shortcuts**: Space select, L line, R rectangle, C circle, A arc, F offset, P push/pull, E eraser, M move, Q rotate, S scale, T measure, B paint bucket, O orbit, H pan, Z zoom, Shift+Z zoom to fit.
 - **Not done yet**: stage three of Architectural CAD mode has not started.
+
+## 0.62.0 Realistic rendering: soft shadows, natural reflections, faster
+
+- **Soft shadows**: shadows blur with distance, like real sunlight. Metal and lacquer show a sun highlight that grows softer with roughness.
+- **Smoother curves**: reflections on cylinders, spheres and other curved surfaces are no longer faceted.
+- **Faster**: sampling takes about a third of the time (measured on a 4-core cloud machine: 11.4 s down to 3.8 s for a scene with 300 parts), on both GPU and CPU. The time to turn the model into a mesh beforehand is unchanged.
+- **GPU failures**: if the GPU stops partway, the image is rendered again on the CPU instead of being saved as all black.
+- **Older files**: the file format is unchanged, but realistic images will look different from before.
 
 ## 0.61.0 Realistic rendering: noise reduction, glass and lacquer
 
