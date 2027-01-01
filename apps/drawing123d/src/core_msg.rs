@@ -678,6 +678,7 @@ mod tests {
         include_str!("../../../crates/session/src/exec/holes.rs"),
         include_str!("../../../crates/session/src/exec/modeling.rs"),
         include_str!("../../../crates/session/src/exec/sketch.rs"),
+        include_str!("../../../crates/session/src/exec/face_sketch.rs"),
         include_str!("../../../crates/session/src/exec/feature.rs"),
         include_str!("../../../crates/doc/src/lib.rs"),
         include_str!("../../../crates/doc/src/node.rs"),
