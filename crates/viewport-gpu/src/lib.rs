@@ -54,7 +54,7 @@ pub fn supported_sample_count(adapter: &wgpu::Adapter) -> u32 {
 struct CameraUniform {
     view_proj: [[f32; 4]; 4],
     inv_view_proj: [[f32; 4]; 4],
-    cam_pos: [f32; 4],
+    cam_pos: [f32; 4],              // xyz = 鏡頭, w = 格線的高度
     flags: [f32; 4],                // x = show_grid, y = w, z = h, w = has_selection
     render: [f32; 4],               // x = 渲染預覽 (0/1), y = 曝光, z/w 保留
     light_view_proj: [[f32; 4]; 4], // 陰影方向光（階段 B）

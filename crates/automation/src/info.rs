@@ -38,6 +38,7 @@ pub fn info_json(doc: &Doc, file: &str) -> Value {
         "scenes": crate::ops::scenes::scenes_json(doc),
         "routes": crate::ops::places::routes_json(doc),
         "tags": crate::ops::tags::tags_json(doc),
+        "storeys": crate::ops::storeys::storeys_json(doc),
         "objects": doc.nodes.iter().map(|n| crate::ops::scenes::object_json(doc, n)).collect::<Vec<Value>>(),
         "counts": counts,
         "explode_percent": doc.explode_percent,
@@ -133,6 +134,9 @@ pub fn node_json(n: &SceneNode) -> Value {
     }
     if let Some(tag) = &n.mark().tag {
         v["tag"] = json!(tag);
+    }
+    if let Some(storey) = &n.mark().storey {
+        v["storey"] = json!(storey);
     }
     if n.mark().locked {
         v["locked"] = json!(true);

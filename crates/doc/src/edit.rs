@@ -404,6 +404,9 @@ impl Doc {
             self.tags.iter_mut().for_each(|t| t.hidden = false);
             self.refresh_tags();
         }
+        if self.storeys.list.iter().any(|s| s.hidden) {
+            let _ = self.show_storey(None);
+        }
         shown
     }
 

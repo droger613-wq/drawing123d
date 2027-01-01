@@ -318,6 +318,13 @@ parts library, hole specs and custom materials are shared.
   `add_roof` takes a `wall` and covers it, or `width` + `depth` + `pos`; `kind` is gable,
   hip or shed, with `angle`, `overhang` and `gable` (gable-end wall thickness, 0 = none).
   Change them with `edit_stairs` and `edit_roof`. Cut the slab opening above stairs yourself.
+- `add_storey` (`name`, `height`, `below` for a basement, or `copy_of` to repeat a whole
+  storey right above it) also makes that storey current, so new objects belong to it.
+  Coordinates stay in world space: read each storey's floor `z` from `storeys` in `info`.
+  `edit_storey` (`storey` by name or id, then `name`, `height`, `hidden` or `"delete": true`)
+  moves everything above when the height changes, and full-height walls and stairs follow.
+  `set_storey` switches the current storey, or moves `ids` to another one without moving them
+  in space.
 - `set_tag` (`ids`, `tag`: name or id, created if missing, omit to clear) sorts objects
   into tags; `edit_tag` (`tag`, then `name`, `hidden` or `"delete": true`) renames, hides
   the whole kind, or deletes the tag and keeps its objects. `set_locked` (`ids`, `locked`)

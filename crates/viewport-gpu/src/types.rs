@@ -152,6 +152,8 @@ pub struct ViewportRenderParams<'a> {
     pub camera: &'a Camera,
     pub mode: DisplayMode,
     pub show_grid: bool,
+    /// 格線的高度。
+    pub grid_z: f32,
     /// 渲染預覽曝光（ACES 前乘數，預設 1.0）。
     pub exposure: f32,
     /// 渲染預覽程序環境（工作室／戶外／室內，階段 B）。

@@ -1,6 +1,6 @@
 //! 標記（分類，可以整類開關顯示）與鎖定。
 
-use crate::{Doc, SceneNode, new_id};
+use crate::{Doc, SceneNode, Storeys, new_id};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -22,14 +22,17 @@ pub struct Mark {
     /// 鎖住的物件不能移動、修改或刪除。
     #[serde(default, skip_serializing_if = "crate::is_false")]
     pub locked: bool,
-    /// 標記目前關著；由 `Doc::refresh_tags` 算出來，不存檔。
+    /// 所屬樓層的 id，只有最上層物件會有（見 storey.rs）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storey: Option<String>,
+    /// 標記或樓層目前關著；由 `Doc::refresh_tags` 算出來，不存檔。
     #[serde(skip)]
     pub(crate) off: bool,
 }
 
 impl Mark {
     pub(crate) fn is_empty(&self) -> bool {
-        self.tag.is_none() && !self.locked
+        self.tag.is_none() && !self.locked && self.storey.is_none()
     }
 }
 
@@ -49,11 +52,29 @@ fn any(nodes: &[SceneNode], f: &dyn Fn(&SceneNode) -> bool) -> bool {
 }
 
 impl Doc {
-    /// 標記的開關套到每個物件上；標記清單或物件的標記改變後要呼叫。
+    /// 標記與樓層的開關套到每個物件上；清單或物件的歸屬改變後要呼叫。
     pub(crate) fn refresh_tags(&mut self) {
         let off: HashSet<String> = self.tags.iter().filter(|t| t.hidden).map(|t| t.id.clone()).collect();
-        let now = |m: &Mark| m.tag.as_ref().is_some_and(|t| off.contains(t));
-        self.update_marks(&|n| now(n.mark()) != n.mark().off, &|m| m.off = now(m));
+        let apply = |nodes: &[SceneNode], storeys: &Storeys| -> Option<Vec<SceneNode>> {
+            let closed = storeys.off();
+            let now = |m: &Mark| {
+                m.tag.as_ref().is_some_and(|t| off.contains(t)) || m.storey.as_deref().is_some_and(|s| closed.contains(s))
+            };
+            any(nodes, &|n| now(n.mark()) != n.mark().off).then(|| {
+                let mut out = nodes.to_vec();
+                each_mut(&mut out, &mut |n| n.mark_mut().off = now(n.mark()));
+                out
+            })
+        };
+        if let Some(nodes) = apply(&self.nodes, &self.storeys) {
+            self.nodes = nodes;
+        }
+        for c in self.scenes.parked_mut() {
+            // 沒有要改的場景不複製內容（復原紀錄共用同一份）
+            if let Some(nodes) = apply(&c.nodes, &c.storeys) {
+                Arc::make_mut(c).nodes = nodes;
+            }
+        }
     }
 
     /// 改每個場景裡符合條件的物件；沒有要改的場景不複製內容（復原紀錄共用同一份）。

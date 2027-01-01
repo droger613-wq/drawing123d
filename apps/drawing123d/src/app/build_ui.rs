@@ -39,7 +39,7 @@ struct Drawing {
 
 pub(super) struct BuildState {
     /// 下一面牆的尺寸：上次改過的值。
-    spec: WallSpec,
+    pub(super) spec: WallSpec,
     slab: f64,
     drawing: Option<Drawing>,
     /// 一層樓的高度，新樓梯用。
@@ -67,7 +67,7 @@ pub(super) fn typed_field(ui: &mut Ui, id: Id, shown: String, parse: impl Fn(&st
     parse(&text).filter(|_| field.lost_focus())
 }
 
-fn length_field(ui: &mut Ui, id: Id, now: f64, unit: LengthUnit) -> Option<f64> {
+pub(super) fn length_field(ui: &mut Ui, id: Id, now: f64, unit: LengthUnit) -> Option<f64> {
     let shown = unit.format_mm(now);
     let parse = |s: &str| (s != shown).then(|| parse_length(s, unit)).flatten();
     typed_field(ui, id, shown.clone(), parse).filter(|v| (v - now).abs() > 1e-9)
@@ -81,6 +81,8 @@ fn outline(at: DMat4, w: f64, h: f64) -> Vec<[Vec3; 2]> {
 impl App {
     /// 選好線或區域就直接做；否則進入草圖，畫完再換成牆或樓板。
     pub(crate) fn start_build(&mut self, kind: DrawKind) {
+        // 有分樓層時，牆先做成和這一層一樣高
+        self.build.spec.h = self.storey_height().unwrap_or(self.build.spec.h);
         if let Some(s) = &self.sketch_session {
             let id = s.sketch_id.clone();
             self.sketch_session = None;

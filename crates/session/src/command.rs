@@ -555,6 +555,8 @@ pub enum Command {
         ids: Vec<String>,
         locked: bool,
     },
+    /// 樓層，見 exec/storeys.rs。
+    Storey(crate::StoreyEdit),
     /// 換掉物件的全部自訂屬性。
     SetProps {
         id: String,

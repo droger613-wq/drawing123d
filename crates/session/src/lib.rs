@@ -34,6 +34,7 @@ use exec::open::{is_open_command, needs_closed};
 
 pub use command::{Command, FeatureBoolMode, HoleSpecScope, ShellDir};
 pub use exec::face_sketch::outline_matrix;
+pub use exec::storeys::StoreyEdit;
 pub use extrude_cut::SketchSweep;
 pub use edit_state::{PartEditState, SharedHoleEditState};
 
@@ -104,7 +105,11 @@ impl Session {
         let models = (!whole).then(|| self.doc.model_frames());
         let hosts = (!whole).then(|| self.doc.host_frames());
         let builds = (!whole).then(|| self.doc.build_frames());
+        let storeys = (!whole).then(|| self.doc.storey_frames());
         let msg = self.dispatch(cmd)?;
+        if let Some(storeys) = storeys.filter(|_| !self.editing_part()) {
+            self.doc.settle_storeys(&storeys);
+        }
         if let Some(hosts) = hosts {
             self.doc.follow_hosts(&hosts);
         }
@@ -132,6 +137,9 @@ impl Session {
         }
         if is_mark_command(&cmd) {
             return self.exec_marks(cmd);
+        }
+        if let Command::Storey(edit) = cmd {
+            return self.exec_storeys(edit);
         }
         if is_build_command(&cmd) {
             return self.exec_build(cmd);

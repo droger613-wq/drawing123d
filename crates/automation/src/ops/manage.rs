@@ -20,6 +20,8 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         apply_basic_b(session, kernel, paths, op)
     } else if super::build::is_build_op(op) {
         super::build::apply(session, kernel, op)
+    } else if super::storeys::is_storey_op(op) {
+        super::storeys::apply(session, kernel, op)
     } else if is_create_feature_op(op) {
         apply_create_feature(session, kernel, paths, op)
     } else if is_sketch_op(op) {

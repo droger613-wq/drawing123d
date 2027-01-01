@@ -658,6 +658,8 @@ mod tests {
         include_str!("../../../crates/doc/src/guide.rs"),
         include_str!("../../../crates/doc/src/props.rs"),
         include_str!("../../../crates/doc/src/mark.rs"),
+        include_str!("../../../crates/doc/src/storey.rs"),
+        include_str!("../../../crates/session/src/exec/storeys.rs"),
         include_str!("../../../crates/session/src/exec/marks.rs"),
         include_str!("../../../crates/doc/src/open.rs"),
         include_str!("../../../crates/session/src/exec/open.rs"),

@@ -99,6 +99,7 @@ impl App {
             sketch_snap_hit, crosshair_cursor,
         ) = self.viewport_frame_data(rect, gizmo_center, g_scale);
         let watching = self.watching();
+        let grid_z = if watching { 0.0 } else { self.work_z() };
         let events = show_viewport(
             ui,
             &mut self.camera,
@@ -106,6 +107,7 @@ impl App {
                 rect,
                 mode: self.view.display_mode,
                 show_grid: self.view.show_grid && !watching,
+                grid_z,
                 exposure: self.view.render_exposure,
                 environment: self.view.render_env,
                 background: self.view.render_bg,

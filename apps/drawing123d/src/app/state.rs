@@ -273,6 +273,7 @@ pub(crate) struct App {
     pub(super) erase_stroke: Option<super::brush_tools::EraseStroke>,
     pub(super) face_work: super::face_sketch::FaceWork,
     pub(super) tags_edit: super::marks_ui::TagsEdit,
+    pub(super) storeys_edit: super::storeys_ui::StoreysEdit,
     pub(super) build: super::build_ui::BuildState,
     /// 單面材質：顏料桶的選項與拆開的網格。
     pub(super) faces: super::face_paint::FacePaintState,
@@ -390,6 +391,7 @@ impl App {
             erase_stroke: None,
             face_work: Default::default(),
             tags_edit: Default::default(),
+            storeys_edit: Default::default(),
             build: Default::default(),
             faces: Default::default(),
             last_vp_aspect: 16.0 / 9.0,
