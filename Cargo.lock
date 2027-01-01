@@ -1642,6 +1642,7 @@ version = "0.62.0"
 dependencies = [
  "cadrum",
  "geom",
+ "glam 0.34.3",
  "kernel-api",
  "manifold-rust",
  "meshfit",

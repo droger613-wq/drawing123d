@@ -7,6 +7,7 @@ edition = "2024"
 [dependencies]
 cadrum = { workspace = true }
 geom = { workspace = true }
+glam = { workspace = true }
 kernel-api = { workspace = true }
 manifold-rust = { workspace = true }
 meshfit = { workspace = true }
