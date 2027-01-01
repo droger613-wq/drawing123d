@@ -584,7 +584,7 @@ impl<'a> AnalysisCtx<'a> {
                     self.state.section_axis = s.axis;
                     self.state.section_z = s.offset;
                     self.state.section_view = true;
-                    let msg = self.tr_args("analysis.section_applied", &[("name", &s.name)]);
+                    let msg = self.core.i18n.t_args("analysis.section_applied", &[("name", &s.name)]);
                     self.exits.push(AnalysisExit::SetOk(msg));
                 }
                 let name = egui::TextEdit::singleline(&mut self.state.saved_names[i])
