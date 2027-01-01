@@ -28,11 +28,11 @@ mod props;
 mod scenes;
 pub mod scenes_export;
 pub mod schedule;
-mod section_view;
 mod guide;
 mod guide_export;
 mod serde_io;
 mod storey;
+mod section_view;
 mod thread;
 mod world_axes;
 
