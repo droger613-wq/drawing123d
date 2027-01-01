@@ -21,6 +21,7 @@ impl SketchRegion {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// 一個面（或一條邊）在網格裡的範圍，以三角形（或線段）計，不是索引。
 pub struct FaceRange {
     pub start: u32,
     pub count: u32,

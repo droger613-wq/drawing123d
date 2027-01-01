@@ -117,7 +117,7 @@ pub fn find_face(mesh: &DisplayMesh, to_sketch: &[f64; 16], last: u32, around: O
     let to_sketch = DMat4::from_cols_array(to_sketch);
     let mut best: Option<((bool, i64, bool), u32, f64)> = None;
     for (i, range) in mesh.faces.iter().enumerate() {
-        let corners: Vec<DVec3> = mesh.indices[range.start as usize..(range.start + range.count) as usize]
+        let corners: Vec<DVec3> = mesh.indices[range.start as usize * 3..(range.start + range.count) as usize * 3]
             .iter()
             .map(|&k| {
                 let p = &mesh.positions[k as usize * 3..][..3];

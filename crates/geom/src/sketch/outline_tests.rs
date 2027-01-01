@@ -74,7 +74,7 @@ fn plates(list: &[[f32; 5]]) -> DisplayMesh {
     for [x0, y0, x1, y1, z] in list {
         let k = (m.positions.len() / 3) as u32;
         m.positions.extend([*x0, *y0, *z, *x1, *y0, *z, *x1, *y1, *z, *x0, *y1, *z]);
-        m.faces.push(FaceRange { start: m.indices.len() as u32, count: 6 });
+        m.faces.push(FaceRange { start: m.indices.len() as u32 / 3, count: 2 });
         m.indices.extend([k, k + 1, k + 2, k, k + 2, k + 3]);
     }
     m
