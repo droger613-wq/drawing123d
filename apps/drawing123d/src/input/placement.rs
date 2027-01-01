@@ -65,14 +65,14 @@ impl InputCtx<'_> {
             Armed::Text => false,
             // 草圖平面必須由點擊決定（點空白處就是水平面），不能用既有選取直接開始
             Armed::SketchPlane(_) => false,
-            Armed::Erase | Armed::Paint | Armed::Opening(_) => false,
+            Armed::Erase | Armed::Paint | Armed::Opening(_) | Armed::Stand(_) => false,
         }
     }
 
     fn start_armed(&mut self, a: Armed) {
         match a {
             // 理論上不會走到（armed_ready 永遠 false）；防禦性重新進入待定位
-            Armed::Text | Armed::SketchPlane(_) | Armed::Erase | Armed::Paint | Armed::Opening(_) => {
+            Armed::Text | Armed::SketchPlane(_) | Armed::Erase | Armed::Paint | Armed::Opening(_) | Armed::Stand(_) => {
                 self.state.armed = Some(a);
                 self.queue_set_ok(a.prompt(self.core.profile, self.i18n()).to_owned());
             }
@@ -111,7 +111,7 @@ impl InputCtx<'_> {
             | (_, Some(FeatureTag::Fillet | FeatureTag::Chamfer | FeatureTag::EdgeTweak)) => {
                 PickFilter::Edge
             }
-            (Some(Armed::Erase | Armed::Paint | Armed::Opening(_)), _) => PickFilter::Solid,
+            (Some(Armed::Erase | Armed::Paint | Armed::Opening(_) | Armed::Stand(_)), _) => PickFilter::Solid,
             (Some(Armed::PushPull | Armed::Shell | Armed::Text | Armed::SketchPlane(_)), _)
             | (_, Some(FeatureTag::Shell | FeatureTag::Text)) => PickFilter::Face,
             _ => self.core.pick_filter,
@@ -167,7 +167,7 @@ impl InputCtx<'_> {
     // ---------- 文字：點面任意定位 ----------
 
     /// 射線與地面（Z = 0）的交點；平行或交點在背後回 `None`。
-    fn ground_point(orig: Vec3, dir: Vec3) -> Option<Vec3> {
+    pub(crate) fn ground_point(orig: Vec3, dir: Vec3) -> Option<Vec3> {
         if dir.z.abs() < 1e-6 {
             return None;
         }

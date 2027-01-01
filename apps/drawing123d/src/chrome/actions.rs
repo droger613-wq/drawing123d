@@ -12,6 +12,7 @@ use geom::face_prim::FacePrimKind;
 use geom::{BoolOp, PrimKind};
 use super::{ChromeCtx, ChromeExit, Menu};
 use crate::{App, TraySection, UiProfile};
+use crate::app::build_stand_ui::StandKind;
 use crate::app::build_ui::DrawKind;
 use crate::input::Armed;
 use crate::panels::PlaceKind;
@@ -122,6 +123,8 @@ pub(crate) enum Act {
     Build(DrawKind),
     /// 在牆上放門窗
     Opening(OpeningKind),
+    /// 放樓梯或屋頂
+    Stand(StandKind),
 }
 
 impl Act {
@@ -513,6 +516,7 @@ impl App {
             // 文字先進入待定位：點平面（命中點為錨點）或地面後才開面板
             Act::Text => self.arm_or_start(Armed::Text),
             Act::Build(kind) => self.start_build(kind),
+            Act::Stand(kind) => self.start_stand(kind),
             Act::Opening(kind) => self.arm_or_start(Armed::Opening(kind)),
             _ => return false,
         }

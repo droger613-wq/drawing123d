@@ -1,4 +1,4 @@
-//! 牆、樓板與門窗的訊息；用法和 `core_msg.rs` 的整句表相同。
+//! 牆、樓板、樓梯、屋頂與門窗的訊息；用法和 `core_msg.rs` 的整句表相同。
 
 /// 整句固定的訊息：(中文原文, 翻譯 key)。
 pub(crate) const EXACT: &[(&str, &str)] = &[
@@ -11,7 +11,7 @@ pub(crate) const EXACT: &[(&str, &str)] = &[
     ("建築元件的尺寸至少要 1 mm", "err.core_session.build_size"),
     ("樓板要有封閉的範圍", "err.core_session.slab_area"),
     ("沒有可以做成牆的線", "err.core_session.wall_lines"),
-    ("牆和樓板不能互換", "err.core_session.build_kind"),
+    ("不能換成另一種建築元件", "err.core_session.build_kind"),
     ("牆太厚或路徑太短，轉角接不起來", "err.core_session.wall_corner"),
     ("牆的路徑不能原路折返", "err.core_session.wall_back"),
     ("牆的路徑不能和自己交叉", "err.core_session.wall_cross"),
@@ -21,7 +21,10 @@ pub(crate) const EXACT: &[(&str, &str)] = &[
     ("門窗的寬和高至少要 200 mm", "err.core_session.opening_size"),
     ("找不到這一段牆", "err.core_session.wall_segment"),
     ("這個物件不是門窗", "err.core_session.not_opening"),
-    ("這個物件的形狀已經不是由牆或樓板的參數決定", "err.core_session.build_reshaped"),
+    ("這個物件的形狀已經不是由建築元件的參數決定", "err.core_session.build_reshaped"),
     ("這段牆放不下這個尺寸的門窗", "err.core_session.opening_room"),
     ("門窗要放在牆上；這個物件不是牆，或形狀已經改過", "err.core_session.opening_wall"),
+    ("樓梯的階數要在 2～200，轉彎的至少要 4 階", "err.core_session.stairs_steps"),
+    ("屋頂的斜度要在 1～75 度", "err.core_session.roof_angle"),
+    ("屋簷或山牆的尺寸不適合這個屋頂", "err.core_session.roof_size"),
 ];

@@ -104,6 +104,51 @@ pub enum Op {
         flip: Option<bool>,
         turn: Option<bool>,
     },
+    AddStairs {
+        height: Option<f64>,
+        width: Option<f64>,
+        steps: Option<usize>,
+        going: Option<f64>,
+        thickness: Option<f64>,
+        shape: Option<geom::build::StairShape>,
+        #[serde(default)]
+        pos: [f64; 3],
+        #[serde(default)]
+        turn: f64,
+    },
+    EditStairs {
+        id: String,
+        height: Option<f64>,
+        width: Option<f64>,
+        steps: Option<usize>,
+        going: Option<f64>,
+        thickness: Option<f64>,
+        shape: Option<geom::build::StairShape>,
+    },
+    AddRoof {
+        wall: Option<String>,
+        width: Option<f64>,
+        depth: Option<f64>,
+        kind: Option<geom::build::RoofKind>,
+        angle: Option<f64>,
+        overhang: Option<f64>,
+        thickness: Option<f64>,
+        gable: Option<f64>,
+        #[serde(default)]
+        pos: [f64; 3],
+        #[serde(default)]
+        turn: f64,
+    },
+    EditRoof {
+        id: String,
+        width: Option<f64>,
+        depth: Option<f64>,
+        kind: Option<geom::build::RoofKind>,
+        angle: Option<f64>,
+        overhang: Option<f64>,
+        thickness: Option<f64>,
+        gable: Option<f64>,
+    },
     AddFace {
         kind: FaceKind,
         #[serde(default)]

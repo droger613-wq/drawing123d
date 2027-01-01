@@ -1,4 +1,4 @@
-//! 建築元件：牆、樓板、門窗。
+//! 建築元件：牆、樓板、門窗；樓梯和屋頂在 `stairs_roof.rs`。
 
 use super::check::run_checked;
 use super::feature::resolve_point;
@@ -15,11 +15,11 @@ pub(super) fn is_build_op(op: &Op) -> bool {
     matches!(
         op,
         Op::AddWall { .. } | Op::AddSlab { .. } | Op::AddOpening { .. } | Op::EditWall { .. } | Op::EditSlab { .. } |
-        Op::EditOpening { .. }
+        Op::EditOpening { .. } | Op::AddStairs { .. } | Op::EditStairs { .. } | Op::AddRoof { .. } | Op::EditRoof { .. }
     )
 }
 
-/// `info` 裡牆、樓板、門窗的參數。
+/// `info` 裡建築元件的參數。
 pub fn add_json(v: &mut Value, n: &SceneNode) {
     match n {
         SceneNode::Solid(s) => match &s.build {
@@ -30,6 +30,7 @@ pub fn add_json(v: &mut Value, n: &SceneNode) {
                 });
             }
             Some(Build::Slab(b)) => v["slab"] = json!({ "thickness": b.t, "below": b.top }),
+            Some(b) => super::stairs_roof::add_json(v, b),
             None => {}
         },
         SceneNode::Group(g) => {
@@ -44,7 +45,7 @@ pub fn add_json(v: &mut Value, n: &SceneNode) {
     }
 }
 
-fn need(what: &str) -> ApiError {
+pub(super) fn need(what: &str) -> ApiError {
     ApiError::new(Code::Schema, what)
 }
 
@@ -157,7 +158,7 @@ pub(super) fn apply(session: &mut Session, kernel: &mut Kernel, op: &Op) -> Resu
         Op::EditWall { .. } => edit_wall(&session.doc, op)?,
         Op::EditSlab { id, thickness } => edit_slab(&session.doc, id, *thickness)?,
         Op::EditOpening { .. } => edit_opening(&session.doc, op)?,
-        _ => unreachable!("build 只接受分派給它的操作"),
+        _ => super::stairs_roof::command(&session.doc, op)?,
     };
     run_checked(session, kernel, cmd)
 }

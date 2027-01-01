@@ -668,6 +668,8 @@ mod tests {
         include_str!("../../../crates/geom/src/figure.rs"),
         include_str!("../../../crates/geom/src/build.rs"),
         include_str!("../../../crates/geom/src/build/wall.rs"),
+        include_str!("../../../crates/geom/src/build/stairs.rs"),
+        include_str!("../../../crates/geom/src/build/roof.rs"),
         include_str!("../../../crates/geom/src/build/trace.rs"),
         include_str!("../../../crates/geom/src/build/opening.rs"),
         include_str!("../../../crates/doc/src/build.rs"),

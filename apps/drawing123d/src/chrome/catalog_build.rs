@@ -1,7 +1,8 @@
-//! 工具目錄的「建築」分類：牆、樓板、門、窗。
+//! 工具目錄的「建築」分類：牆、樓板、門、窗、樓梯、屋頂。
 
 use super::catalog::{Category, tool};
 use super::{Act, ChromeCtx};
+use crate::app::build_stand_ui::StandKind;
 use crate::app::build_ui::DrawKind;
 use crate::input::Armed;
 use geom::build::OpeningKind;
@@ -9,6 +10,7 @@ use geom::build::OpeningKind;
 impl ChromeCtx<'_> {
     pub(super) fn cat_build(&self) -> Category {
         let armed = |k| self.core.armed == Some(Armed::Opening(k));
+        let stand = |k| self.core.armed == Some(Armed::Stand(k));
         Category {
             id: "build",
             icon: "wall",
@@ -21,6 +23,9 @@ impl ChromeCtx<'_> {
                 tool("door", "tool.door.label", "tool.door.tip", Act::Opening(OpeningKind::Door)).active(armed(OpeningKind::Door)),
                 tool("window", "tool.window.label", "tool.window.tip", Act::Opening(OpeningKind::Window))
                     .active(armed(OpeningKind::Window)),
+                tool("stairs", "tool.stairs.label", "tool.stairs.tip", Act::Stand(StandKind::Stairs))
+                    .active(stand(StandKind::Stairs)),
+                tool("roof", "tool.roof.label", "tool.roof.tip", Act::Stand(StandKind::Roof)).active(stand(StandKind::Roof)),
             ],
         }
     }
