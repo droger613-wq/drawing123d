@@ -68,7 +68,7 @@ pub(crate) fn face_snap_for_hit(
     if !hit.planar {
         return None;
     }
-    let targets = crate::app::display::solid_pick_targets_fallback(doc, anim, explode, meshes, last_mesh_key);
+    let targets = crate::app::display::solid_targets_all(doc, anim, explode, meshes, last_mesh_key);
     let t = targets.iter().find(|t| t.solid_id == hit.solid_id && t.top_id == hit.top_id)?;
     let mut pts = face_snap_points(t.mesh, hit.face_index, t.model);
     // 面上的草圖線條（矩形、對角線等）不是實體的邊，另外算它們的交叉點、端點與中點

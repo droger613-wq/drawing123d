@@ -467,6 +467,7 @@ impl App {
                 }
             }
             self.lock_button_ui(ui, node);
+            self.group_button_ui(ui, node, is_top);
             if ui.selectable_label(selected, text).clicked() {
                 let shift = ui.input(|i| i.modifiers.shift || i.modifiers.command);
                 if matches!(node, SceneNode::Sketch(_))
@@ -566,6 +567,7 @@ impl App {
     }
 
     pub(crate) fn toggle_select(&mut self, top_id: &str, multi: bool) {
+        self.group_reach(top_id);
         self.gizmo.prompt = None;
         self.mat.live_preview = None;
         if multi {

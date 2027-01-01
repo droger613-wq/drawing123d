@@ -39,6 +39,7 @@ pub(crate) fn solid_pick_targets<'a>(
 ) -> Vec<SolidPickTarget<'a>> {
     crate::anim_ctrl::display_solids(doc, anim, explode)
         .into_iter()
+        .filter(|flat| doc.in_open_group(flat.top_id))
         .filter_map(|flat| {
             meshes.get(&geom_key(&flat.geom)).map(|dm| SolidPickTarget {
                 solid_id: flat.id,
@@ -53,6 +54,19 @@ pub(crate) fn solid_pick_targets<'a>(
 /// 實體拾取目標（fallback 版）：網格還沒算好的實體用上一次的網格拾取，
 /// 共用孔／螺孔待挖連打時，剛挖完的面立刻能再點下一個位置。
 pub(crate) fn solid_pick_targets_fallback<'a>(
+    doc: &'a Doc,
+    anim: &'a AnimState,
+    explode: f64,
+    meshes: &'a HashMap<String, DisplayMesh>,
+    last_mesh_key: &HashMap<String, String>,
+) -> Vec<SolidPickTarget<'a>> {
+    let mut targets = solid_targets_all(doc, anim, explode, meshes, last_mesh_key);
+    targets.retain(|t| doc.in_open_group(t.top_id));
+    targets
+}
+
+/// 看得到的全部實體，含打開中的群組外面的；吸附位置用。
+pub(crate) fn solid_targets_all<'a>(
     doc: &'a Doc,
     anim: &'a AnimState,
     explode: f64,

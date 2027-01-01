@@ -245,7 +245,7 @@ pub struct ProjectFile {
 impl Doc {
     pub fn to_data(&self) -> DocData {
         DocData {
-            nodes: self.nodes.clone(),
+            nodes: self.closed_nodes(),
             annotations: self.annotations.clone(),
             part_library: self.part_library.clone(),
             hole_specs: self.hole_specs.clone(),
@@ -271,6 +271,7 @@ impl Doc {
     // 讓後續編輯面對的永遠是現行格式；新格式演進也只動這一帶。
     pub fn load_data(&mut self, data: DocData) -> usize {
         self.nodes = data.nodes;
+        self.open.clear();
         // 先換成新的標註清單再整理編號；原本整理的是載入前的舊清單，重複的編號沒被修掉
         self.annotations = data.annotations;
         self.part_library = data.part_library;
@@ -439,6 +440,9 @@ impl Doc {
     }
 
     pub fn to_project_json(&self) -> Result<String, String> {
+        if self.group_open() {
+            return self.closed().to_project_json();
+        }
         let solids = self.flatten(true);
         let nurbs = solids.iter().any(|f| f.geom.has_nurbs());
         let native = solids.iter().any(|f| f.geom.has_native_ids());

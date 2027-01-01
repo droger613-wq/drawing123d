@@ -186,6 +186,18 @@ pub const OPS: &[OpDoc] = &[
         example: r#"{"op":"ungroup","id":"$群組"}"#,
     },
     OpDoc {
+        name: "open_group",
+        summary: "打開群組：之後的操作可以直接改裡面的物件，新增的物件也放進群組。整批做完或存檔時自動合起。",
+        params: &[p("id", "string", true, "群組；人物、鎖定或隱藏的不能打開")],
+        example: r#"{"op":"open_group","id":"$群組"}"#,
+    },
+    OpDoc {
+        name: "close_group",
+        summary: "合起打開中的群組，回到外面。",
+        params: &[p("all", "bool", false, "true 連外層一起合起；預設只合最裡面一層")],
+        example: r#"{"op":"close_group"}"#,
+    },
+    OpDoc {
         name: "duplicate",
         summary: "複製物件，新複本會出現在 created。",
         params: &[p("ids", "[string]", true, "要複製的物件")],

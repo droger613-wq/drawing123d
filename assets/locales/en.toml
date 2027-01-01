@@ -613,6 +613,10 @@ tip = "Fillet the selected edges"
 label = "Chamfer"
 tip = "Chamfer the selected edges"
 
+[tool.ctx_open_group]
+label = "Edit Group"
+tip = "Edit Group: change the objects inside without ungrouping (or double-click the group in the 3D view)"
+
 [tool.ctx_make_part]
 label = "Make Part"
 tip = "Make Part: add this solid to the part library so instances can be added repeatedly (parametric editing is not kept after conversion)"
@@ -894,6 +898,15 @@ triangle = "60° triangle"
 left = "Left-hand"
 right = "Right-hand"
 lead = "Top/bottom chamfer"
+
+[panel.group_edit]
+title = "Editing group: {name}"
+hint = "Objects outside are faded and cannot be selected"
+up = "Up"
+done = "Done"
+
+[err.group]
+busy = "Close the Interact, Animation or part editing panels before opening a group"
 
 [panel.tags]
 title = "Tags"
@@ -2241,6 +2254,8 @@ tag_assigned = "Tag of the objects updated"
 tag_cleared = "Tag removed from the objects"
 locked = "Selected objects locked"
 unlocked = "Unlocked"
+group_opened = "Group opened; edit the objects inside directly"
+group_closed = "Group editing finished"
 face_painted = "Face material updated"
 lines_extruded = "Lines extruded into faces"
 face_divided = "The line has divided this face into pieces"
@@ -2380,6 +2395,11 @@ tag_name = "Tag names cannot be empty and can have up to 60 characters"
 tag_taken = "There is already a tag with this name"
 tag_missing = "The tag was not found"
 is_locked = "\"{a}\" is locked; unlock it first"
+group_none_open = "No group is open"
+group_only = "Only groups can be opened"
+group_figure = "A figure cannot be opened as a plain group"
+group_hidden = "The group is hidden; show it before opening"
+group_sheared = "The stretched group has skewed the objects inside; ungroup it to edit them"
 face_paint_solid = "Only faces of a solid can be painted on their own"
 extrude_lines_missing = "Cannot find the lines to extrude"
 not_on_face = "This sketch is not on a face of a solid"

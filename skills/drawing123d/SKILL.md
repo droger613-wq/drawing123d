@@ -302,6 +302,9 @@ parts library, hole specs and custom materials are shared.
   it leads; `to: null` = no destination) and `scenes[].reachable`. Changing
   scene works when played in the desktop and web apps and in exported HTML that
   includes all scenes.
+- `open_group` (`id`) lets the following operations in the same batch edit the objects
+  inside a group directly and adds new objects to it; `close_group` (`all`) leaves it.
+  Groups left open are closed when the batch ends.
 - `set_tag` (`ids`, `tag`: name or id, created if missing, omit to clear) sorts objects
   into tags; `edit_tag` (`tag`, then `name`, `hidden` or `"delete": true`) renames, hides
   the whole kind, or deletes the tag and keeps its objects. `set_locked` (`ids`, `locked`)

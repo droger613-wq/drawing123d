@@ -244,6 +244,7 @@ impl App {
             return;
         }
         let now = ctx.input(|i| i.time);
+        self.group_before_act(act);
         self.act_prepare(act);
         if self.dispatch_edit_file(act, ctx) {
             return;

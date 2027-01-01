@@ -190,6 +190,8 @@ impl InputCtx<'_> {
             self.state.last_op = None;
         } else if self.core.sub_sel.is_some() {
             self.queue(InputExit::ClearSubSel);
+        } else if self.selection().is_empty() && self.doc().group_open() {
+            self.queue(InputExit::Exec(Command::CloseGroup { all: false }));
         } else {
             self.queue(InputExit::SetSelection(Vec::new()));
             self.queue(InputExit::ClearMatLivePreview);
@@ -274,7 +276,7 @@ impl InputCtx<'_> {
             .doc()
             .nodes
             .iter()
-            .filter(|n| !n.hidden())
+            .filter(|n| !n.hidden() && self.doc().in_open_group(n.id()))
             .map(|n| n.id().to_owned())
             .collect();
         let n = ids.len();

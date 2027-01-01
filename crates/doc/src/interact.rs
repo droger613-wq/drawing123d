@@ -51,6 +51,13 @@ impl Doc {
         if self.interact.is_empty() {
             return;
         }
+        if self.group_open() {
+            // 打開中的群組還在，只是拆開了
+            let mut closed = self.closed().into_owned();
+            closed.prune_interact();
+            self.interact = closed.interact;
+            return;
+        }
         let scene = self.anim_scene_nodes();
         let alive = |t: &AnimTarget| scene.nodes.contains_key(t);
         // 路徑所在的物件刪掉後，路徑也就不在了

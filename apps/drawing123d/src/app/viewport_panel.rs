@@ -683,6 +683,9 @@ impl App {
     ) {
         let (orig, dir) =
             self.camera.ray_from_screen(local_x, local_y, width, height);
+        if self.group_double_click_at(orig, dir, height) {
+            return;
+        }
         if !self.viewport_double_click_edge(
             pick_filter, local_x, local_y, width, height,
         ) {
@@ -1064,7 +1067,7 @@ impl App {
             self.viewport_click_edge_hit(ep, shift);
             } else if let Some(so) = solid_hit {
                 self.click_solid_hit(so, pick_filter, shift, ctrl);
-            } else if !shift && !ctrl {
+            } else if !shift && !ctrl && !self.group_empty_click() {
                 self.session.selection.clear();
                 self.clear_selected_instance();
                 self.sub_sel = None;

@@ -2,6 +2,7 @@
 
 use super::edge_bar::edge_bar_ui;
 use super::labels::{node_icon, node_label};
+use crate::app::group_ui::opens;
 use crate::chrome::{floating_frame, group_separator, Act};
 use crate::input::with_shortcut;
 use crate::{App, SubSelection};
@@ -74,6 +75,7 @@ enum Ctx {
     EditSketch,
     FaceSketch,
     FaceToSketch,
+    OpenGroup,
     /// 變零件：把選取的一般實體納入零件庫（確認對話框流程在 parts_library）。
     MakePart,
 }
@@ -447,6 +449,9 @@ impl App {
                 run(Act::Group),
             )));
         }
+        if opens(single) {
+            v.push(Some(item("edit", "tool.ctx_open_group.label", "tool.ctx_open_group.tip", Ctx::OpenGroup)));
+        }
         if matches!(single, Some(SceneNode::Group(_))) {
             v.push(Some(item(
                 "ungroup",
@@ -637,6 +642,11 @@ impl App {
             }
             Ctx::FaceSketch => self.start_new_sketch(ctx.input(|i| i.time)),
             Ctx::FaceToSketch => self.face_to_sketch(),
+            Ctx::OpenGroup => {
+                if let Some(id) = self.selection().first().cloned() {
+                    self.enter_group(&id);
+                }
+            }
             Ctx::MakePart => {
                 let single = match self.selection().as_slice() {
                     [id] => self.doc().get(id),

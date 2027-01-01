@@ -103,6 +103,7 @@ impl eframe::App for App {
         self.watch_tick(&ctx);
         self.act_tick(&ctx);
         self.shots_tick(&ctx);
+        self.group_tick();
         self.rig_tick(&ctx);
         self.shots_show();
         self.blocks_marks();
@@ -248,6 +249,7 @@ impl App {
         // 物件樹、屬性、零件庫、共用孔、螺紋孔都在左右停靠面板（dock.rs），
         // 工具列「物件樹」分類的按鈕切換右側分頁。
         self.part_edit_banner_ui(ctx, stage);
+        self.group_banner_ui(ctx, stage);
         self.shared_hole_edit_banner_ui(ctx, stage);
     }
 }

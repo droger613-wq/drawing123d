@@ -163,7 +163,7 @@ impl InputCtx<'_> {
                 let ids: Vec<String> = self.doc()
                     .nodes
                     .iter()
-                    .filter(|n| !n.hidden())
+                    .filter(|n| !n.hidden() && self.doc().in_open_group(n.id()))
                     .filter(|n| {
                         self.screen_rect_of(n.id(), size).is_some_and(|r| {
                             if crossing {

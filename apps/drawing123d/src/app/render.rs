@@ -41,6 +41,7 @@ impl App {
                 &mut instances,
             );
             self.split_painted(&flat, &mut instances, start);
+            self.group_fade(flat.top_id, &mut instances[start..]);
             let hex = roles
                 .as_ref()
                 .and_then(|m| m.get(flat.id))
@@ -407,6 +408,7 @@ impl App {
     pub(crate) fn collect_sketch_pick_targets(&self) -> Vec<SketchPickTarget<'_>> {
         crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent())
             .into_iter()
+            .filter(|sk| self.session.doc.in_open_group(sk.top_id))
             .map(|sk| {
                 let sig = sk.node.region_sig();
                 let regs = self
