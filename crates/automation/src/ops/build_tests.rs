@@ -44,7 +44,8 @@ impl House {
 fn a_room_with_a_door_and_windows() {
     let mut h = House::new();
     h.run(json!([{"op": "add_wall", "points": [[0,0],[6000,0],[6000,4000],[0,4000]], "closed": true, "as": "牆"},
-        {"op": "add_opening", "wall": "$牆", "kind": "door", "as": "試"}, {"op": "delete", "ids": ["$試"]}])).unwrap();
+        {"op": "add_opening", "wall": "$牆", "kind": "door", "as": "試"},
+        {"op": "edit_opening", "id": "$試", "width": 1000}, {"op": "delete", "ids": ["$試"]}])).unwrap();
     assert_eq!(h.wall_volume(), 9000.0);
     let wall = h.object("wall")["id"].clone();
     h.run(json!([
