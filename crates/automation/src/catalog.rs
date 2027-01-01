@@ -690,13 +690,14 @@ pub const OPS: &[OpDoc] = &[
     },
     OpDoc {
         name: "nurbs",
-        summary: "建立自由曲面：loft 放樣（依序通過至少兩張草圖）、revolve 旋轉成形（一張草圖繞自己的 x 或 y 軸）、sweep 掃掠（斷面草圖沿路徑草圖，封閉的當斷面，路徑一端要落在斷面平面上、容差 1 mm）。能封口時預設封成實體。新物件 id 出現在 created，可用 as 綁定。",
+        summary: "建立自由曲面：loft 放樣（依序通過至少兩張草圖）、revolve 旋轉成形（一張草圖繞自己的 x 或 y 軸）、sweep 掃掠（斷面草圖沿路徑草圖，封閉的當斷面，路徑一端要落在斷面平面上、容差 1 mm；路徑可以是多段直線與圓弧，直線的尖角會斜接、圓弧要和前後相切，也可以繞一圈；繞轉角時斷面離路徑多遠就一路保持多遠）、pull 拉伸成面（草圖的線往草圖法向拉出去，開放的線就是沒有厚度的面）。能封口時預設封成實體。新物件 id 出現在 created，可用 as 綁定。",
         params: &[
-            p("kind", "string", true, "loft、revolve、sweep").values(&["loft", "revolve", "sweep"]),
-            p("sketch_ids", "[string]", true, "草圖 id 清單：loft 依序至少 2 張；revolve 恰好 1 張（只能一個圖元）；sweep 恰好 2 張（路徑只能一個圖元）"),
+            p("kind", "string", true, "loft、revolve、sweep、pull").values(&["loft", "revolve", "sweep", "pull"]),
+            p("sketch_ids", "[string]", true, "草圖 id 清單：loft 依序至少 2 張；revolve 恰好 1 張（只能一個圖元）；sweep 恰好 2 張；pull 恰好 1 張"),
             p("angle_deg", "f64", false, "revolve 的旋轉角度（度，0 到 360），預設 360").default("360"),
             p("axis", "string", false, "revolve 的軸：草圖局部的 x 或 y（過草圖原點），預設 y").default("\"y\"").values(&["x", "y"]),
             p("capped", "bool", false, "是否封口成實體；省略＝能封就封，設 true 但封不起來會失敗，false 只建曲面"),
+            p("dist", "f64", false, "pull 拉伸的距離（mm，負的往反方向）；pull 必填"),
         ],
         example: r#"{"op":"nurbs","kind":"loft","sketch_ids":["$下","$上"],"as":"曲面"}"#,
     },

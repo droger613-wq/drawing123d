@@ -388,6 +388,13 @@ impl ChromeCtx<'_> {
                 Act::Nurbs(NurbsKind::Sweep),
             )
             .active(nurbs_is(NurbsKind::Sweep)),
+            tool(
+                "extrude",
+                "tool.nurbs_pull.label",
+                "tool.nurbs_pull.tip",
+                Act::Nurbs(NurbsKind::Pull),
+            )
+            .active(nurbs_is(NurbsKind::Pull)),
         ],
     }
     }

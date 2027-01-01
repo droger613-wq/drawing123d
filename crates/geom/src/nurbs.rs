@@ -1,10 +1,15 @@
 //! NURBS 曲線與曲面的資料、求值與草圖轉換（純 L0）。
 //! 座標存「未乘權重」的直角座標，權重另存；曲面 u 沿斷面、v 沿前進方向。
-//! 本模組不依賴 curvo、nalgebra、glam；這些只會出現在 `nurbs` 套件內。
+//! 本模組不依賴 curvo、nalgebra；這些只會出現在 `nurbs` 套件內。
 use crate::sketch::{dist2, profile_chains, sample_entity, spline_beziers};
 use crate::{SketchEntity, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::{FRAC_PI_2, TAU};
+
+mod follow;
+mod patches;
+pub use patches::{joined, patch_mesh, pulled};
+pub(crate) use patches::straight;
 
 pub const NURBS_TOL: f64 = 1e-6;
 /// 多圖元輪廓取樣時，每個全圓的分段數。圓弧的取樣誤差約為 r(1 - cos(π / 段數))，128 段時 r = 50 mm 約 0.03 mm。
@@ -34,6 +39,9 @@ pub struct NurbsSurfaceData {
     /// 長度 count_u × count_v，索引 `i * count_v + j`。
     pub points: Vec<Vec3>,
     pub weights: Vec<f64>,
+    /// 在轉折處分成各自獨立的面（平的就是平面），不是整片一個面。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub split: bool,
 }
 
 /// 找參數所在的節點區間；`n` 為控制點數。
@@ -279,6 +287,24 @@ pub fn attach_sweep(
     let d = [c[0] - start[0], c[1] - start[1], c[2] - start[2]];
     let m = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, d[0], d[1], d[2], 1.0];
     Ok((profile.clone(), path_out.transformed(&m)))
+}
+
+/// 一張草圖：圖元與它在世界裡的位置。
+pub type Placed<'a> = (&'a [SketchEntity], &'a glam::DMat4);
+
+/// 兩張草圖的掃掠：封閉的當斷面、開放的當路徑，同開同閉時第一張是斷面。
+/// 路徑有轉角或繞一圈時在這裡算好；單一條線的路徑回傳 `None`，照原本的掃掠。
+pub fn sweep_around(first: Placed, second: Placed, tol: f64) -> Result<Option<NurbsSurfaceData>, String> {
+    let closed = |s: Placed| follow::in_order(s.0).is_some_and(|(_, closed)| closed);
+    let (profile, path) = if !closed(first) && closed(second) { (second, first) } else { (first, second) };
+    if matches!(path.0, [only] if !matches!(only, SketchEntity::Circle { .. })) {
+        return Ok(None);
+    }
+    let curve = joined(profile.0)?.transformed(&profile.1.to_cols_array());
+    let plane = (profile.1.transform_point3(glam::DVec3::ZERO), profile.1.transform_vector3(glam::DVec3::Z));
+    let s = follow::follow(&curve, plane, path.0, path.1, tol)?;
+    s.validate()?;
+    Ok(Some(s))
 }
 
 /// 斷面的中心：控制點的平均；閉合曲線不計入與起點重複的終點。對多邊形（控制點即頂點）與圓都是精確中心。
@@ -680,7 +706,7 @@ impl NurbsCurveData {
 }
 
 impl NurbsSurfaceData {
-    fn w(&self, i: usize, j: usize) -> f64 {
+    pub(crate) fn w(&self, i: usize, j: usize) -> f64 {
         self.weights[i * self.count_v as usize + j]
     }
 
@@ -776,8 +802,12 @@ impl NurbsSurfaceData {
         }
     }
 
-    /// 兩端都是平面封閉圈、u 方向封閉、v 方向開放時才能封口成實體。
+    /// 能不能是實體：兩端都是平面封閉圈、u 方向封閉、v 方向開放；
+    /// 分面的曲面繞一圈接回自己也可以（不用封口）。
     pub fn can_cap(&self) -> bool {
+        if self.split && self.is_closed_u() && self.is_closed_v() {
+            return true;
+        }
         if !(self.is_closed_u() && !self.is_closed_v()) {
             return false;
         }
@@ -810,6 +840,7 @@ impl NurbsSurfaceData {
             count_v: self.count_v,
             points,
             weights,
+            split: self.split,
         }
     }
 }
@@ -867,6 +898,9 @@ fn is_planar_loop(points: &[Vec3]) -> bool {
     })
 }
 
+#[cfg(test)]
+#[path = "nurbs/follow_tests.rs"]
+mod follow_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -970,6 +1004,7 @@ mod tests {
             }
         }
         NurbsSurfaceData {
+            split: false,
             degree_u: 2,
             degree_v: 1,
             knots_u: c.knots.clone(),
@@ -983,6 +1018,7 @@ mod tests {
 
     fn plane() -> NurbsSurfaceData {
         NurbsSurfaceData {
+            split: false,
             degree_u: 1,
             degree_v: 1,
             knots_u: vec![0.0, 0.0, 1.0, 1.0],

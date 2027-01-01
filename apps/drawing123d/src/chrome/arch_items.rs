@@ -84,6 +84,7 @@ pub(super) const MENUS: [(&str, &[Item]); 8] = [
         A(Act::PushPull), A(Act::Extrude), A(Act::Revolve),
         Sub("cat-construct", "menu.bar.sub_surfaces", &[
             A(Act::Nurbs(NurbsKind::Loft)), A(Act::Nurbs(NurbsKind::Revolve)), A(Act::Nurbs(NurbsKind::Sweep)),
+            A(Act::Nurbs(NurbsKind::Pull)),
         ]),
         Sub("cat-modify", "tool.cat.modify.label", &[
             A(Act::Fillet), A(Act::Chamfer), A(Act::Shell), A(Act::EdgeTweak), A(Act::Nurbs(NurbsKind::Edit)), Sep,

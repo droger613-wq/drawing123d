@@ -5,6 +5,7 @@ use geom::nurbs::NurbsSurfaceData;
 
 fn rotated_surface() -> (Session, String) {
     let surface = NurbsSurfaceData {
+        split: false,
         degree_u: 1,
         degree_v: 1,
         knots_u: vec![0.0, 0.0, 1.0, 1.0],

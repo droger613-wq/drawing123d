@@ -520,8 +520,9 @@ fn apply_shared_extra(session: &mut Session, kernel: &mut Kernel, _paths: &Paths
         Op::UpdateSharedHole { shared_id, entities } => {
             shared_holes::update_shared_hole(session, kernel, shared_id, entities)
         }
-        Op::Nurbs { kind, sketch_ids, angle_deg, axis, capped } => {
-            freeform::add_nurbs(session, kernel, *kind, sketch_ids, *angle_deg, *axis, *capped)
+        Op::Nurbs { kind, sketch_ids, angle_deg, axis, capped, dist } => {
+            let spec = freeform::NurbsSpec { kind: *kind, sketch_ids, angle_deg: *angle_deg, axis: *axis, capped: *capped, dist: *dist };
+            freeform::add_nurbs(session, kernel, &spec)
         }
         Op::SetNurbsPoints { id, points } => freeform::set_nurbs_points(session, kernel, id, points),
         Op::SnapFace { id, from_point, from_normal, to_point, to_normal } => {

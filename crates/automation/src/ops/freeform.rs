@@ -21,6 +21,17 @@ pub enum NurbsKind {
     Loft,
     Revolve,
     Sweep,
+    Pull,
+}
+
+pub struct NurbsSpec<'a> {
+    pub kind: NurbsKind,
+    pub sketch_ids: &'a [String],
+    pub angle_deg: Option<f64>,
+    pub axis: SketchAxis,
+    pub capped: Option<bool>,
+    /// 拉伸成面的距離（mm），負的往反方向。
+    pub dist: Option<f64>,
 }
 
 /// 旋轉用的軸：取草圖局部座標的 x 或 y 軸（過草圖原點）。
@@ -64,17 +75,31 @@ fn sections(session: &Session, kind: NurbsKind, ids: &[String]) -> Result<Vec<Nu
         .collect()
 }
 
-fn build(
-    session: &Session,
-    kind: NurbsKind,
-    ids: &[String],
-    angle_deg: f64,
-    axis: SketchAxis,
-) -> Result<NurbsSurfaceData, ApiError> {
+/// 草圖的圖元與世界位置。
+fn placed<'a>(session: &'a Session, id: &str) -> Result<(&'a [geom::SketchEntity], DMat4), ApiError> {
+    match require_node(&session.doc, id)? {
+        SceneNode::Sketch(sk) => Ok((&sk.entities, sketch_world(session, id)?)),
+        _ => Err(ApiError::new(Code::Op, format!("物件 {id} 不是草圖"))),
+    }
+}
+
+/// 草圖的線（開放或封閉）往草圖法向拉出去的面。
+fn pull(session: &Session, id: &str, dist: Option<f64>) -> Result<NurbsSurfaceData, ApiError> {
+    let dist = dist.ok_or_else(|| ApiError::new(Code::Schema, "pull 要給 dist（mm）"))?;
+    let (entities, world) = placed(session, id)?;
+    let by = (world.transform_vector3(DVec3::Z).normalize_or_zero() * dist).to_array();
+    geom::nurbs::joined(entities)
+        .and_then(|c| geom::nurbs::pulled(&c.transformed(&world.to_cols_array()), by))
+        .map_err(|e| ApiError::new(Code::Op, e))
+}
+
+fn build(session: &Session, spec: &NurbsSpec<'_>) -> Result<NurbsSurfaceData, ApiError> {
+    let (kind, ids, axis, angle_deg) = (spec.kind, spec.sketch_ids, spec.axis, spec.angle_deg.unwrap_or(360.0));
     let need = match kind {
         NurbsKind::Loft => ids.len() >= 2,
         NurbsKind::Revolve => ids.len() == 1,
         NurbsKind::Sweep => ids.len() == 2,
+        NurbsKind::Pull => ids.len() == 1,
     };
     if !need {
         return Err(ApiError::new(
@@ -83,9 +108,20 @@ fn build(
                 NurbsKind::Loft => "放樣需要至少兩張草圖（依序通過）",
                 NurbsKind::Revolve => "旋轉成形需要恰好一張草圖",
                 NurbsKind::Sweep => "掃掠需要恰好兩張草圖（斷面與路徑，順序不拘，封閉的當斷面）",
+                NurbsKind::Pull => "拉伸成面需要恰好一張草圖",
             },
         )
         .with_hint("sketch_ids 是草圖 id 的清單，可用 $別名"));
+    }
+    if matches!(kind, NurbsKind::Pull) {
+        return pull(session, &ids[0], spec.dist);
+    }
+    if matches!(kind, NurbsKind::Sweep) {
+        let ((a, wa), (b, wb)) = (placed(session, &ids[0])?, placed(session, &ids[1])?);
+        let around = geom::nurbs::sweep_around((a, &wa), (b, &wb), SWEEP_TOUCH_TOL).map_err(|e| ApiError::new(Code::Op, e))?;
+        if let Some(surface) = around {
+            return Ok(surface);
+        }
     }
     let secs = sections(session, kind, ids)?;
     let err = |e: String| ApiError::new(Code::Op, e);
@@ -105,10 +141,6 @@ fn build(
         NurbsKind::Sweep => {
             // 封閉的當斷面、開放的當路徑；同開同閉時照給的順序（第一張是斷面）
             let (p, q) = if !secs[0].is_closed() && secs[1].is_closed() { (1, 0) } else { (0, 1) };
-            // 路徑暫時只支援單一圖元：多圖元路徑會變成折線，切線框架沒有驗證過
-            if matches!(session.doc.find(&ids[q]), Some(SceneNode::Sketch(sk)) if sk.entities.len() != 1) {
-                return Err(ApiError::new(Code::Op, "掃掠路徑暫時只支援單一圖元"));
-            }
             let world = sketch_world(session, &ids[p])?;
             let origin = world.transform_point3(DVec3::ZERO).to_array();
             let normal = world.transform_vector3(DVec3::Z).to_array();
@@ -116,21 +148,18 @@ fn build(
                 .map_err(|_| ApiError::new(Code::Op, "路徑沒有接觸到斷面所在的面").with_hint("路徑的一端要落在斷面草圖的平面上（容差 1 mm）"))?;
             nurbs::sweep(&profile, &path).map_err(err)
         }
+        NurbsKind::Pull => unreachable!("前面已經處理"),
     }
 }
 
 pub fn add_nurbs(
     session: &mut Session,
     kernel: &mut Kernel,
-    kind: NurbsKind,
-    sketch_ids: &[String],
-    angle_deg: Option<f64>,
-    axis: SketchAxis,
-    capped: Option<bool>,
+    spec: &NurbsSpec<'_>,
 ) -> Result<String, ApiError> {
-    let surface = build(session, kind, sketch_ids, angle_deg.unwrap_or(360.0), axis)?;
+    let surface = build(session, spec)?;
     // 沒指定時，能封口就封口成實體；明確要求封口卻封不起來才報錯
-    let capped = match capped {
+    let capped = match spec.capped {
         Some(true) if !surface.can_cap() => {
             return Err(ApiError::new(Code::Op, "這個曲面無法封口成實體").with_hint("斷面要封閉；或設 capped:false 只建曲面"));
         }

@@ -98,6 +98,11 @@ drawing123d-cli snapshot part-out.d123 --out part.png --view iso
   (`union` / `cut` / `common`). The result is a new object; inputs are
   consumed. For cut tools, overshoot the target (e.g. a hole cylinder
   starting below the plate and ending above it) for a clean cut.
+- **Mouldings, railings, skirting:** `nurbs` with `kind:"sweep"` follows
+  a path of several lines and arcs; straight corners are mitred, arcs must
+  be tangent to their neighbours, and a closed path gives a closed ring.
+  Draw the profile on a plane that crosses the path; it keeps its offset.
+  `kind:"pull"` with `dist` turns an open line into a surface.
 - **One face, one material:** `paint_face` colours a single face (or
   gives it a preset or custom material, with texture `offset`,
   `angle_deg`, `scale`); `set_material` / `set_color` repaint the whole

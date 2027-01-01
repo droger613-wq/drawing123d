@@ -77,6 +77,7 @@ mod tests {
     fn surface() -> Geom {
         Geom::nurbs(
             NurbsSurfaceData {
+                split: false,
                 degree_u: 1,
                 degree_v: 1,
                 knots_u: vec![0.0, 0.0, 1.0, 1.0],

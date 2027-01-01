@@ -290,6 +290,7 @@ pub enum Op {
         #[serde(default)]
         axis: freeform::SketchAxis,
         capped: Option<bool>,
+        dist: Option<f64>,
     },
     SetNurbsPoints { id: String, points: Vec<freeform::PointEdit> },
     SnapFace {

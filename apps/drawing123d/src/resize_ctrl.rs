@@ -494,6 +494,7 @@ mod tests {
     #[test]
     fn rotated_freeform_is_measured_along_world_axes() {
         let surface = geom::nurbs::NurbsSurfaceData {
+            split: false,
             degree_u: 1,
             degree_v: 1,
             knots_u: vec![0.0, 0.0, 1.0, 1.0],
