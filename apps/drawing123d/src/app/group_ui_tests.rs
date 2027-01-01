@@ -78,10 +78,11 @@ fn the_banner_draws_while_a_group_is_open() {
     let (mut app, g, _) = app_with_group();
     app.enter_group(&g);
     let ctx = egui::Context::default();
-    let _ = ctx.run_ui(Default::default(), |ui| {
+    let mut out = ctx.run_ui(Default::default(), |ui| {
         let stage = ui.max_rect();
         let ctx = ui.ctx().clone();
         app.group_banner_ui(&ctx, stage);
     });
+    out.textures_delta.clear();
     assert!(app.doc().group_open());
 }
