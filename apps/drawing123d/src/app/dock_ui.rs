@@ -129,6 +129,7 @@ impl App {
     pub(super) fn object_tree_ui(&mut self, ui: &mut Ui) {
         let nodes = self.doc().nodes.clone();
         self.scenes_mark_shared();
+        self.storeys_ui(ui);
         self.tags_ui(ui);
         if nodes.is_empty() {
             ui.weak(self.tr("panel.tree.empty"));
@@ -229,6 +230,7 @@ impl App {
             (cmd, quick) = self.inspector_ui(ui, sel_bbox, sel_vol);
             cmd = self.build_ui(ui).or(cmd.take());
             cmd = self.marks_ui(ui).or(cmd.take());
+            cmd = self.storey_of_ui(ui).or(cmd.take());
             cmd = self.scene_members_ui(ui).or(cmd.take());
         });
         if let Some(cmd) = cmd {

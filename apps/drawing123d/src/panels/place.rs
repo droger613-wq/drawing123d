@@ -87,7 +87,7 @@ impl App {
         self.panels.place = None;
     }
 
-    /// 依滑鼠射線更新放置位置：優先貼在實體表面，否則落在 Z=0 格面。
+    /// 依滑鼠射線更新放置位置：優先貼在實體表面，否則落在目前樓層的格面。
     pub(crate) fn place_hover(&mut self, orig: Vec3, dir: Vec3, no_snap: bool) {
         let hit = self
             .collect_solid_pick_targets()
@@ -115,7 +115,7 @@ impl App {
             }
             None => {
                 let t = if dir.z.abs() > 1e-6 {
-                    -orig.z / dir.z
+                    (self.work_z() - orig.z) / dir.z
                 } else {
                     -1.0
                 };

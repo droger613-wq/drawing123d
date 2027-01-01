@@ -77,6 +77,7 @@ impl GpuViewport {
                 camera: params.camera,
                 mode: params.mode,
                 show_grid: params.show_grid,
+                grid_z: params.grid_z,
                 exposure: params.exposure,
                 environment: params.environment,
                 background: params.background,

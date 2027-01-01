@@ -80,10 +80,10 @@ impl App {
         }
         let at = match hit.filter(|h| h.normal.z > 0.7) {
             Some(h) => h.point,
-            None => InputCtx::ground_point(orig, dir)?,
+            None => InputCtx::ground_point(orig, dir, self.work_z())?,
         };
         let (build, turn) = match kind {
-            StandKind::Stairs => (Build::Stairs(Stairs::new(self.build.storey)), away_from(dir)),
+            StandKind::Stairs => (Build::Stairs(Stairs::new(self.storey_height().unwrap_or(self.build.storey))), away_from(dir)),
             StandKind::Roof => (Build::Roof(Roof::new(ROOF_SIZE.0, ROOF_SIZE.1)), 0.0),
         };
         let q = DQuat::from_rotation_z(turn).to_array();

@@ -166,12 +166,17 @@ impl InputCtx<'_> {
 
     // ---------- 文字：點面任意定位 ----------
 
-    /// 射線與地面（Z = 0）的交點；平行或交點在背後回 `None`。
-    pub(crate) fn ground_point(orig: Vec3, dir: Vec3) -> Option<Vec3> {
+    /// 目前樓層的地面高度；不分樓層時是 0。
+    fn floor_z(&self) -> f32 {
+        self.core.default_sketch_transform.p[2] as f32
+    }
+
+    /// 射線與地面（Z = `floor`）的交點；平行或交點在背後回 `None`。
+    pub(crate) fn ground_point(orig: Vec3, dir: Vec3, floor: f32) -> Option<Vec3> {
         if dir.z.abs() < 1e-6 {
             return None;
         }
-        let t = -orig.z / dir.z;
+        let t = (floor - orig.z) / dir.z;
         (t > 0.0 && t.is_finite()).then(|| orig + dir * t)
     }
 
@@ -210,7 +215,7 @@ impl InputCtx<'_> {
                 self.queue_set_err(self.tr("err.feature.text_need_plane").to_owned());
                 TextPlaceStep::Done
             }
-            None => match Self::ground_point(orig, dir) {
+            None => match Self::ground_point(orig, dir, self.floor_z()) {
                 Some(p) => {
                     self.state.armed = None;
                     self.begin_text_at(p, Vec3::Z, None, None);
@@ -247,7 +252,7 @@ impl InputCtx<'_> {
                 self.queue_set_err(self.tr("err.feature.text_need_plane").to_owned());
                 FeatureClickStep::Done
             }
-            None => match Self::ground_point(orig, dir) {
+            None => match Self::ground_point(orig, dir, self.floor_z()) {
                 Some(p) => {
                     self.queue(InputExit::TextReanchor {
                         anchor: p,

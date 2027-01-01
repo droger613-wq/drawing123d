@@ -213,6 +213,9 @@ pub struct DocData {
     /// 正在編輯的場景裡，和其他場景共用模型的物件（物件 id → 共用編號）。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub links: BTreeMap<String, String>,
+    /// 正在編輯的場景的樓層。沒有時不寫入；含此資料升版 21。
+    #[serde(default, skip_serializing_if = "crate::Storeys::is_empty")]
+    pub storeys: crate::Storeys,
     /// 解說步驟，跨場景。舊檔沒有此欄位時為空；空時不寫入。含此資料升版 18。
     #[serde(default, skip_serializing_if = "geom::guide::Guide::is_empty")]
     pub guide: geom::guide::Guide,
@@ -260,6 +263,7 @@ impl Doc {
             physics: self.physics.clone(),
             interact: self.interact.clone(),
             links: self.links.clone(),
+            storeys: self.storeys.clone(),
             guide: self.guide.clone(),
             scenes: self.scenes.clone(),
             rigs: self.rigs.clone(),
@@ -305,6 +309,7 @@ impl Doc {
         self.scenes = data.scenes.repaired();
         self.tags = data.tags;
         self.tags.iter().for_each(|t| reserve_id(&t.id));
+        self.storeys = data.storeys;
         self.refresh_tags();
         self.links = data.links;
         self.reserve_scene_ids();
@@ -437,6 +442,8 @@ impl Doc {
         for c in self.scenes.parked() {
             reserve_content(&c.nodes, &c.annotations, &c.anim_clips, &c.interact);
         }
+        let floors = self.scenes.parked().map(|c| &c.storeys).chain([&self.storeys]);
+        floors.flat_map(|s| s.list()).for_each(|s| reserve_id(&s.id));
     }
 
     pub fn to_project_json(&self) -> Result<String, String> {
@@ -472,7 +479,7 @@ impl Doc {
         let custom_data = !used_materials.is_empty()
             || !used_textures.is_empty()
             || self.nodes_need_custom_material_format();
-        // 版本 21 才認得標記與鎖定、貼在面上的草圖、區塊顏色、單面材質與分面的曲面：舊版讀到會忽略、存回就遺失。
+        // 版本 21 才認得標記、鎖定與樓層、貼在面上的草圖、區塊顏色、單面材質與分面的曲面：舊版讀到會忽略、存回就遺失。
         // 版本 20 才認得自訂屬性：舊版讀到會忽略、存回就遺失。
         // 版本 19 才認得人物的骨架與動作：舊版讀到會忽略、存回就遺失。
         // 版本 18 才認得解說步驟：舊版讀到會忽略、存回就遺失。
@@ -494,7 +501,7 @@ impl Doc {
         let scenes = (!self.scenes.is_plain()).then(|| self.scenes.clone());
         let rigs = self.used_rigs();
         let split = solids.iter().any(|f| f.geom.has_split_nurbs());
-        let version = if self.has_face_sketches() || self.has_face_paints() || self.has_marks() || self.has_builds() || split {
+        let version = if self.has_face_sketches() || self.has_face_paints() || self.has_marks() || self.has_storeys() || self.has_builds() || split {
             21
         } else if self.has_props() {
             20
@@ -568,6 +575,7 @@ impl Doc {
             return Err(format!("這個專案檔的單位是 {}，不是 mm，無法開啟", p.units));
         }
         check_interact(&p.doc.interact)?;
+        p.doc.storeys.check()?;
         p.doc.guide.validate()?;
         crate::figure::check_rigs(&p.rigs)?;
         p.doc.rigs = p.rigs;

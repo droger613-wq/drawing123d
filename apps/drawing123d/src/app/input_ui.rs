@@ -38,7 +38,7 @@ impl App {
         let gizmo_custom_pivot = self
             .gizmo
             .custom_pivot_for(&self.session.selection, self.doc_rev);
-        let default_sketch_transform = Self::default_sketch_transform_for(self.input.sketch_plane);
+        let default_sketch_transform = self.sketch_plane_on_floor(self.input.sketch_plane);
         let sketch = self.sketch_session.as_ref().map(|ss| SketchCore {
             sketch_id: ss.sketch_id.clone(),
             tool: ss.tool,

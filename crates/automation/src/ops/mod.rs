@@ -34,6 +34,7 @@ mod section_tests;
 pub mod op;
 pub mod places;
 pub mod props;
+pub mod storeys;
 pub mod tags;
 pub mod scenes;
 pub mod section;

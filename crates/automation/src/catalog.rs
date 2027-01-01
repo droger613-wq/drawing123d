@@ -8,6 +8,7 @@
 mod anim;
 mod interact;
 mod scene;
+mod storey;
 
 use crate::args::OpsArgs;
 use crate::{Api, ApiError, ApiResult, Code};
@@ -149,6 +150,9 @@ pub const OPS: &[OpDoc] = &[
         ],
         example: r#"{"op":"edit_tag","tag":"牆","hidden":true}"#,
     },
+    storey::ADD_STOREY,
+    storey::EDIT_STOREY,
+    storey::SET_STOREY,
     OpDoc {
         name: "set_locked",
         summary: "鎖定或解除鎖定物件。鎖住的不能移動、修改或刪除。",

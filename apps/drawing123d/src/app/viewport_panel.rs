@@ -106,6 +106,7 @@ impl App {
                 rect,
                 mode: self.view.display_mode,
                 show_grid: self.view.show_grid && !watching,
+                grid_z: if watching { 0.0 } else { self.work_z() },
                 exposure: self.view.render_exposure,
                 environment: self.view.render_env,
                 background: self.view.render_bg,

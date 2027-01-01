@@ -1,7 +1,7 @@
 struct CameraUniform {
     view_proj: mat4x4<f32>,
     inv_view_proj: mat4x4<f32>,
-    cam_pos: vec4<f32>,
+    cam_pos: vec4<f32>, // xyz = 鏡頭, w = 格線的高度
     flags: vec4<f32>, // x = show_grid, y = target_w, z = target_h, w = has_selection
     render: vec4<f32>, // x = 渲染預覽 (0/1), y = 曝光, z = 全白背景 (0/1)
     light_view_proj: mat4x4<f32>,
@@ -148,11 +148,11 @@ fn fs_sky(in: SkyOut) -> SkyFragOut {
     let far_p = far_h.xyz / far_h.w;
     let dir = far_p - near_p;
     let dir_z_safe = select(dir.z, 1.0, abs(dir.z) <= 1e-6);
-    let hit_t = -near_p.z / dir_z_safe;
+    let hit_t = (cam.cam_pos.w - near_p.z) / dir_z_safe;
     let p = near_p + dir * hit_t;
     let dist = length(p - cam.cam_pos.xyz);
     let clip = cam.view_proj * vec4<f32>(p, 1.0);
-    let cam_d = length(cam.cam_pos.xyz - vec3<f32>(100.0, 100.0, 0.0));
+    let cam_d = length(cam.cam_pos.xyz - vec3<f32>(100.0, 100.0, cam.cam_pos.w));
 
     let plate_fade = 1.0 - smoothstep(cam_d * 1.5, cam_d * 4.0, dist);
     let minor_alpha = grid_line(p.xy, 1.0) * 0.28 * (1.0 - smoothstep(cam_d * 0.5, cam_d * 1.4, dist));

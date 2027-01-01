@@ -1,4 +1,4 @@
-//! 牆、樓板、樓梯、屋頂與門窗的訊息；用法和 `core_msg.rs` 的整句表相同。
+//! 牆、樓板、樓梯、屋頂、門窗與樓層的訊息；用法和 `core_msg.rs` 的整句表相同。
 
 /// 整句固定的訊息：(中文原文, 翻譯 key)。
 pub(crate) const EXACT: &[(&str, &str)] = &[
@@ -27,4 +27,22 @@ pub(crate) const EXACT: &[(&str, &str)] = &[
     ("樓梯的階數要在 2～200，轉彎的至少要 4 階", "err.core_session.stairs_steps"),
     ("屋頂的斜度要在 1～75 度", "err.core_session.roof_angle"),
     ("屋簷或山牆的尺寸不適合這個屋頂", "err.core_session.roof_size"),
+    ("已新增樓層", "msg.core_session.storey_added"),
+    ("已把整層複製到上面一層", "msg.core_session.storey_copied"),
+    ("已更新樓層", "msg.core_session.storey_renamed"),
+    ("已更新樓層高度，上面的樓層跟著移動", "msg.core_session.storey_height"),
+    ("已關閉樓層的顯示", "msg.core_session.storey_hidden"),
+    ("已打開樓層的顯示", "msg.core_session.storey_shown"),
+    ("只顯示這一層", "msg.core_session.storey_only"),
+    ("已顯示全部樓層", "msg.core_session.storey_all"),
+    ("已切換樓層，新物件會放在這一層", "msg.core_session.storey_active"),
+    ("已回到不分樓層，新物件放在地面", "msg.core_session.storey_left"),
+    ("已刪除樓層，物件併到相鄰的樓層", "msg.core_session.storey_deleted"),
+    ("已更新物件的樓層", "msg.core_session.storey_assigned"),
+    ("已拿掉物件的樓層", "msg.core_session.storey_cleared"),
+    ("找不到這個樓層", "err.core_session.storey_missing"),
+    ("樓層的名稱不能空白，最多 60 字", "err.core_session.storey_name"),
+    ("已經有同名的樓層", "err.core_session.storey_same"),
+    ("檔案裡的樓層清單不正確", "err.core_session.storey_list"),
+    ("樓層的高度要在 100～1000000 mm", "err.core_session.storey_range"),
 ];
