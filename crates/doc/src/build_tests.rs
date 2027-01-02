@@ -1,4 +1,5 @@
 use super::*;
+use geom::build::{Roof, RoofKind, Stairs};
 use geom::{Geom, Transform};
 
 fn wall(path: &[[f64; 2]], closed: bool) -> Wall {
@@ -158,6 +159,25 @@ fn walls_and_windows_survive_saving() {
     let mut back = Doc::default();
     back.load_data(Doc::parse_project_json(&json).unwrap());
     assert_eq!((spots(&back, &w), back.opening(&id)), (spots(&doc, &w), doc.opening(&id)));
+}
+
+#[test]
+fn every_building_element_survives_saving() {
+    let mut doc = Doc::default();
+    let roofs = [RoofKind::Gable, RoofKind::Hip, RoofKind::Shed].map(|kind| Build::Roof(Roof { kind, ..Roof::new(6000.0, 4000.0) }));
+    let others = [Build::Wall(wall(&[[0.0, 0.0], [4000.0, 0.0]], false)), Build::Stairs(Stairs::new(3000.0))];
+    let made: Vec<_> = roofs.into_iter().chain(others).map(|b| (doc.add_build(b.clone(), at(0.0, 0.0)).unwrap(), b)).collect();
+    let json = doc.to_project_json().unwrap();
+    // 早期開發版存出來的屋頂（兩個 "kind"）也要打得開
+    let old = json.replace(r#""kind":"roof","form":"#, r#""kind":"roof","kind":"#);
+    assert_ne!(old, json);
+    for text in [json, old] {
+        let mut back = Doc::default();
+        back.load_data(Doc::parse_project_json(&text).unwrap());
+        for (id, build) in &made {
+            assert_eq!(back.live_build(id), Some(build));
+        }
+    }
 }
 
 #[test]

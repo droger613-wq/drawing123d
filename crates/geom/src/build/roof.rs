@@ -22,6 +22,8 @@ pub enum RoofKind {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Roof {
+    /// 存檔叫 `form`：外層的 `Build` 已經用 `kind` 表示「這是屋頂」。
+    #[serde(rename = "form")]
     pub kind: RoofKind,
     pub w: f64,
     pub d: f64,
