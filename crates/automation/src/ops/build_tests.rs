@@ -228,7 +228,7 @@ fn non_rectangular_roof_follows_wall() {
     let res = h
         .run(json!([
             {"op": "add_wall", "points": l_pts, "closed": true, "align": "left", "height": 3000, "as": "w"},
-            {"op": "add_roof", "wall": "$w", "kind": "gable", "angle": 30, "overhang": 500, "thickness": 150, "gable": 150, "as": "r"},
+            {"op": "add_roof", "wall": "$w", "kind": "gable", "angle": 30, "overhang": 500, "thickness": 150, "gable": 0, "as": "r"},
             {"op": "add_roof", "width": 6000, "depth": 5000, "kind": "gable", "angle": 30, "overhang": 500, "thickness": 150, "gable": 0, "pos": [20000, 0, 3000], "as": "bbox_r"},
         ]))
         .unwrap();
@@ -236,11 +236,17 @@ fn non_rectangular_roof_follows_wall() {
     let r = res["aliases"]["r"][0].as_str().unwrap().to_owned();
     let bbox_r = res["aliases"]["bbox_r"][0].as_str().unwrap().to_owned();
     let bbox_v = solid_vol(&mut h, &bbox_r);
+    let mut gable_no_infill = 0.0;
     for kind in ["gable", "hip", "shed"] {
         h.run(json!([{"op": "edit_roof", "id": r, "kind": kind}])).unwrap();
         let v = solid_vol(&mut h, &r);
         assert!(v > 500.0 && v < bbox_v, "L {kind}: {v} vs {bbox_v}");
+        if kind == "gable" {
+            gable_no_infill = v;
+        }
     }
+    h.run(json!([{"op": "edit_roof", "id": r, "kind": "gable", "gable": 150}])).unwrap();
+    assert!(solid_vol(&mut h, &r) > gable_no_infill, "L gable infill should add volume");
 
     // 牆變高、平移、改形狀時，屋頂自動跟著更新
     h.run(json!([

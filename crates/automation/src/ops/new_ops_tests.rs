@@ -107,8 +107,8 @@ fn 繞轉角掃掠斷面不垂直會回報夾角與提示() {
         &dir,
         vec![
             json!({"op": "add_sketch", "entities": rect_path, "as": "路徑"}),
-            json!({"op": "add_sketch", "entities": [{"type": "circle", "c": [0, 0], "r": 4}], "rot_deg": [90, 0, 45], "as": "斷面"}),
-            json!({"op": "nurbs", "kind": "sweep", "sketch_ids": ["$路徑", "$斷面"]}),
+            json!({"op": "add_sketch", "entities": [{"type": "circle", "c": [0, 0], "r": 4}], "pos": [0, -40, 0], "rot_deg": [90, 45, 0], "as": "斷面"}),
+            json!({"op": "nurbs", "kind": "sweep", "sketch_ids": ["$斷面", "$路徑"]}),
         ],
     )
     .unwrap_err();

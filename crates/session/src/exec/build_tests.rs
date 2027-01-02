@@ -128,13 +128,15 @@ fn slab_opening_and_hosted_roof_undo_atomically() {
     let Some(Build::Wall(wd)) = s.doc.live_build(&wall) else { panic!() };
     let (mut rf_data, rf_t) = geom::build::Roof::over_wall(wd).unwrap();
     rf_data.host = Some(wall.clone());
-    s.execute(Command::AddBuild { build: Box::new(Build::Roof(rf_data)), t: rf_t }).unwrap();
+    let rf_world = doc::mat_to_t(s.doc.world_of(&wall).unwrap() * doc::t_to_mat(&rf_t));
+    s.execute(Command::AddBuild { build: Box::new(Build::Roof(rf_data)), t: rf_world }).unwrap();
     let roof = s.selection[0].clone();
+    assert!((s.doc.world_of(&roof).unwrap().w_axis.z - 3100.0).abs() < 1e-6);
 
     s.execute(Command::Translate { ids: vec![wall.clone()], delta: [0.0, 0.0, 500.0] }).unwrap();
-    assert!((s.doc.world_of(&roof).unwrap().w_axis.z - 3500.0).abs() < 1e-6);
+    assert!((s.doc.world_of(&roof).unwrap().w_axis.z - 3600.0).abs() < 1e-6);
     s.execute(Command::Undo).unwrap();
-    assert!((s.doc.world_of(&roof).unwrap().w_axis.z - 3000.0).abs() < 1e-6);
+    assert!((s.doc.world_of(&roof).unwrap().w_axis.z - 3100.0).abs() < 1e-6);
 
     s.execute(Command::BuildSlabs { sketch_id: sk, points: vec![[2000.0, 1500.0]], t: 150.0, top: true, consume: false }).unwrap();
     let slab = s.selection[0].clone();
