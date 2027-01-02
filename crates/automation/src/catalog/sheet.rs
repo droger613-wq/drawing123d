@@ -19,7 +19,7 @@ pub const ADD_SHEET: OpDoc = OpDoc {
 
 pub const EDIT_SHEET: OpDoc = OpDoc {
     name: "edit_sheet",
-    summary: "改圖紙：名稱、紙張、方向、比例、標題欄，或加一個視圖（可與其他欄位一起用）；remove_view 與 delete 要單獨用。",
+    summary: "改圖紙：名稱、紙張、方向、比例、標題欄，或加一個視圖（可與其他欄位一起用）；remove_view、move_view、add_dim、remove_dim 與 delete 要單獨用。尺寸綁視圖、跟著視圖移動，文字以距離乘視圖比例自動算。",
     params: &[
         p("sheet", "string", true, "圖紙的名稱或 id（也可以用 $別名）"),
         p("name", "string", false, "新名稱"),
@@ -29,7 +29,10 @@ pub const EDIT_SHEET: OpDoc = OpDoc {
         p("title", "string", false, "標題欄標題；空字串表示用圖紙名稱"),
         p("subtitle", "string", false, "標題欄副標題"),
         p("add_view", "object", false, "加一個視圖，格式同 add_sheet 的 views 每一項；pos 省略時依加入後的序號排格位 [15+(i%2)*190, 15+(i/2)*130]"),
-        p("remove_view", "string", false, "移除這個視圖（視圖 id，用 info 的 sheets 查）；要單獨用"),
+        p("remove_view", "string", false, "移除這個視圖（視圖 id，用 info 的 sheets 查）；要單獨用，綁它的尺寸一併移除"),
+        p("move_view", "object", false, "{view, pos}：把視圖移到紙上座標 pos（mm）；要單獨用"),
+        p("add_dim", "object", false, "{view, a, b, offset}：加尺寸，a／b 相對視圖左下角（紙上 mm）、offset 尺寸線偏移預設 8；要單獨用"),
+        p("remove_dim", "string", false, "移除這個尺寸（尺寸 id，用 info 的 sheets 查）；要單獨用"),
         p("delete", "bool", false, "true 刪除這張圖紙；不能和其他欄位一起用").default("false"),
     ],
     example: r#"{"op":"edit_sheet","sheet":"$圖紙","add_view":{"kind":"elevation","dir":"back","pos":[220,30]}}"#,

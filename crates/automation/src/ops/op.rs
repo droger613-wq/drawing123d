@@ -79,6 +79,12 @@ pub enum Op {
         #[serde(default)]
         remove_view: Option<String>,
         #[serde(default)]
+        move_view: Option<super::sheets::SheetMoveSpec>,
+        #[serde(default)]
+        add_dim: Option<super::sheets::SheetDimSpec>,
+        #[serde(default)]
+        remove_dim: Option<String>,
+        #[serde(default)]
         delete: bool,
     },
     ExportSheet {

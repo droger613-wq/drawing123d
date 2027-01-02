@@ -1,4 +1,4 @@
-use crate::{Doc, Paper, SheetDir, SheetView, SheetViewKind};
+use crate::{Doc, Paper, SheetDim, SheetDir, SheetView, SheetViewKind};
 
 fn plan(storey_id: Option<String>) -> SheetView {
     SheetView::new(SheetViewKind::Plan { storey_id }, [10.0, 20.0], None)
@@ -262,4 +262,31 @@ fn loaded_sheet_ids_are_not_reused() {
     let number = |id: &str| id.rsplit('_').next().unwrap().parse::<u64>().unwrap();
     assert!(number(&id) > 900_000_001);
     assert!(number(&doc.sheets()[1].views[0].id) > 900_000_001);
+}
+
+#[test]
+fn sheet_dims_roundtrip_as_version_22_and_follow_the_view() {
+    let mut doc = Doc::default();
+    let id = doc.add_sheet(None, Paper::A3, true, 50.0, "", "", vec![elevation(SheetDir::Front)]).unwrap();
+    assert!(doc.to_project_json().unwrap().contains("\"version\":21"), "沒尺寸仍是 21");
+    let view_id = doc.sheets()[0].views[0].id.clone();
+    let dim_id = doc.add_sheet_dim(&id, SheetDim::new(view_id.clone(), [0.0, 0.0], [120.0, 0.0], 8.0)).unwrap();
+    assert!(dim_id.starts_with("dim_"));
+    let text = doc.to_project_json().unwrap();
+    assert!(text.contains("\"version\":22"), "有尺寸升 22：{text}");
+    let mut back = Doc::default();
+    back.load_data(Doc::parse_project_json(&text).unwrap());
+    assert_eq!(back.sheets(), doc.sheets(), "存檔往返");
+    // 未來版本 23 仍拒絕；壞尺寸（重合點／引用不存在）也拒絕
+    assert!(Doc::parse_project_json(&text.replace("\"version\":22", "\"version\":23")).is_err());
+    assert!(doc.add_sheet_dim(&id, SheetDim::new(view_id.clone(), [1.0, 1.0], [1.0, 1.0], 8.0)).is_err());
+    assert_eq!(doc.add_sheet_dim(&id, SheetDim::new("nope".into(), [0.0, 0.0], [1.0, 0.0], 8.0)).unwrap_err(), "找不到這個圖紙視圖");
+    doc.move_sheet_view(&id, &view_id, [40.0, 50.0]).unwrap();
+    assert_eq!(doc.sheets()[0].views[0].pos, [40.0, 50.0]);
+    doc.update_sheet_dim_offset(&id, &dim_id, -6.0).unwrap();
+    assert_eq!(doc.sheets()[0].dims[0].offset, -6.0);
+    // 移除視圖一併移除綁它的尺寸
+    doc.remove_sheet_view(&id, &view_id).unwrap();
+    assert!(doc.sheets()[0].dims.is_empty());
+    assert_eq!(doc.remove_sheet_dim(&id, &dim_id).unwrap_err(), "找不到這個圖紙尺寸");
 }

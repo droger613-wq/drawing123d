@@ -1,6 +1,6 @@
 //! 圖紙的指令。
 use crate::{Command, Session};
-use doc::{Doc, Paper, SheetView};
+use doc::{Doc, Paper, SheetDim, SheetView};
 
 #[derive(Clone, Debug)]
 pub enum SheetEdit {
@@ -26,6 +26,11 @@ pub enum SheetEdit {
     },
     AddView { id: String, view: SheetView },
     RemoveView { id: String, view_id: String },
+    /// 拖曳放開才送：一筆 Undo。
+    MoveView { id: String, view_id: String, pos: [f64; 2] },
+    AddDim { id: String, dim: SheetDim },
+    UpdateDimOffset { id: String, dim_id: String, offset: f64 },
+    RemoveDim { id: String, dim_id: String },
     Delete { id: String },
 }
 
@@ -41,6 +46,12 @@ fn apply(doc: &mut Doc, edit: SheetEdit) -> Result<&'static str, String> {
             .map(|()| "已更新圖紙")?,
         E::AddView { id, view } => doc.add_sheet_view(&id, view).map(|_| "已更新圖紙")?,
         E::RemoveView { id, view_id } => doc.remove_sheet_view(&id, &view_id).map(|()| "已更新圖紙")?,
+        E::MoveView { id, view_id, pos } => doc.move_sheet_view(&id, &view_id, pos).map(|()| "已更新圖紙")?,
+        E::AddDim { id, dim } => doc.add_sheet_dim(&id, dim).map(|_| "已更新圖紙")?,
+        E::UpdateDimOffset { id, dim_id, offset } => {
+            doc.update_sheet_dim_offset(&id, &dim_id, offset).map(|()| "已更新圖紙")?
+        }
+        E::RemoveDim { id, dim_id } => doc.remove_sheet_dim(&id, &dim_id).map(|()| "已更新圖紙")?,
         E::Delete { id } => doc.delete_sheet(&id).map(|()| "已刪除圖紙")?,
     })
 }

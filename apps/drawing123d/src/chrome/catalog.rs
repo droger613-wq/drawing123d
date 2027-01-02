@@ -464,6 +464,8 @@ impl ChromeCtx<'_> {
                 Act::SectionQuery,
             )
             .active(self.core.analysis_section_open),
+            tool("section", "tool.sheet.label", "tool.sheet.tip", Act::SheetEditor)
+                .active(self.core.sheet_open),
         ],
     }
     }

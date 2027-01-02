@@ -93,6 +93,7 @@ pub(crate) struct ChromeCore<'a> {
     pub(crate) feat_text: bool,
     pub(crate) analysis_section_open: bool,
     pub(crate) analysis_deviation_open: bool,
+    pub(crate) sheet_open: bool,
     /// 等待點選目標的工具。
     pub(crate) armed: Option<crate::input::Armed>,
     /// 對齊、貼齊、陣列、測量等安排工具開著。

@@ -362,7 +362,8 @@ parts library, hole specs and custom materials are shared.
   message carries the path; `svg`/`dxf` without `path` return the text itself
   as the message, `pdf` requires `path`. `info` lists `sheets`
   (`id`, `name`, `paper`, `landscape`, `scale`, `title`, `subtitle`, `views` with
-  `id`, `kind`, `pos`, `scale` and `storey_id`/`dir`/`section_id`).
+  `id`, `kind`, `pos`, `scale` and `storey_id`/`dir`/`section_id`, `dims` with
+  `id`, `view_id`, `a`, `b`, `offset`).
 - `set_tag` (`ids`, `tag`: name or id, created if missing, omit to clear) sorts objects
   into tags; `edit_tag` (`tag`, then `name`, `hidden` or `"delete": true`) renames, hides
   the whole kind, or deletes the tag and keeps its objects. `set_locked` (`ids`, `locked`)

@@ -5,7 +5,7 @@
 use super::check::run_checked;
 use super::op::Op;
 use crate::{ApiError, Code, Kernel, Paths};
-use doc::{Doc, Paper, SheetDir, SheetView, SheetViewKind};
+use doc::{Doc, Paper, SheetDim, SheetDir, SheetView, SheetViewKind};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use session::{Command, Session, SheetEdit as Edit};
@@ -30,6 +30,26 @@ pub struct SheetViewSpec {
     pub pos: Option<[f64; 2]>,
     #[serde(default)]
     pub scale: Option<f64>,
+}
+
+/// `edit_sheet` 的 `move_view`：把視圖移到紙上座標 `pos`（mm）。
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SheetMoveSpec {
+    pub view: String,
+    pub pos: [f64; 2],
+}
+
+/// `edit_sheet` 的 `add_dim`：`a`／`b` 相對視圖左下角（紙上 mm），
+/// `offset` 是尺寸線偏移（mm，預設 8）；文字以距離 × 視圖比例自動算。
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SheetDimSpec {
+    pub view: String,
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+    #[serde(default)]
+    pub offset: Option<f64>,
 }
 
 pub(super) fn is_sheet_op(op: &Op) -> bool {
@@ -63,10 +83,13 @@ pub fn sheets_json(doc: &Doc) -> Value {
                     view
                 })
                 .collect();
+            let dims: Vec<Value> = s.dims.iter().map(|d| json!({
+                "id": d.id, "view_id": d.view_id, "a": d.a, "b": d.b, "offset": d.offset,
+            })).collect();
             json!({
                 "id": s.id, "name": s.name, "paper": paper_code(s.paper),
                 "landscape": s.landscape, "scale": s.scale_den,
-                "title": s.title, "subtitle": s.subtitle, "views": views,
+                "title": s.title, "subtitle": s.subtitle, "views": views, "dims": dims,
             })
         })
         .collect()
@@ -205,7 +228,7 @@ fn edits(doc: &Doc, op: &Op) -> Result<Vec<Edit>, ApiError> {
                 views,
             }])
         }
-        Op::EditSheet { sheet, name, paper: paper_name, landscape, scale, title, subtitle, add_view, remove_view, delete } => {
+        Op::EditSheet { sheet, name, paper: paper_name, landscape, scale, title, subtitle, add_view, remove_view, move_view, add_dim, remove_dim, delete } => {
             let id = find(doc, sheet)?;
             let updates = name.is_some()
                 || paper_name.is_some()
@@ -213,20 +236,36 @@ fn edits(doc: &Doc, op: &Op) -> Result<Vec<Edit>, ApiError> {
                 || scale.is_some()
                 || title.is_some()
                 || subtitle.is_some();
+            let alone = [remove_view.is_some(), move_view.is_some(), add_dim.is_some(), remove_dim.is_some()]
+                .iter().filter(|x| **x).count();
             if *delete {
-                if updates || add_view.is_some() || remove_view.is_some() {
+                if updates || add_view.is_some() || alone > 0 {
                     return Err(ApiError::new(Code::Schema, "delete 要單獨用"));
                 }
                 return Ok(vec![Edit::Delete { id }]);
             }
-            if let Some(view_id) = remove_view {
-                if updates || add_view.is_some() {
-                    return Err(ApiError::new(Code::Schema, "remove_view 要單獨用"));
+            if alone > 0 {
+                if updates || add_view.is_some() || alone > 1 {
+                    return Err(ApiError::new(Code::Schema, "remove_view／move_view／add_dim／remove_dim 要單獨用"));
                 }
-                return Ok(vec![Edit::RemoveView { id, view_id: view_id.clone() }]);
+                if let Some(view_id) = remove_view {
+                    return Ok(vec![Edit::RemoveView { id, view_id: view_id.clone() }]);
+                }
+                if let Some(mv) = move_view {
+                    if !mv.pos.iter().all(|c| c.is_finite()) {
+                        return Err(schema("pos", "pos 必須是有限數值（紙上 mm）".into()));
+                    }
+                    return Ok(vec![Edit::MoveView { id, view_id: mv.view.clone(), pos: mv.pos }]);
+                }
+                if let Some(dim) = add_dim {
+                    let dim = SheetDim::new(dim.view.clone(), dim.a, dim.b, dim.offset.unwrap_or(8.0));
+                    return Ok(vec![Edit::AddDim { id, dim }]);
+                }
+                let dim_id = remove_dim.clone().expect("alone 已確認");
+                return Ok(vec![Edit::RemoveDim { id, dim_id }]);
             }
             if !updates && add_view.is_none() {
-                let what = "name、paper、landscape、scale、title、subtitle、add_view 至少給一個；delete／remove_view 要單獨用";
+                let what = "name、paper、landscape、scale、title、subtitle、add_view 至少給一個；delete／remove_view／move_view／add_dim／remove_dim 要單獨用";
                 return Err(ApiError::new(Code::Schema, what));
             }
             // add_view 的預設格位照它加入後的序號排。

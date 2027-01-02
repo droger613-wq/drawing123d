@@ -1,6 +1,6 @@
 use super::SheetEdit as E;
 use crate::{Command, SectionEdit, Session};
-use doc::{Paper, SheetDir, SheetView, SheetViewKind};
+use doc::{Paper, SheetDim, SheetDir, SheetView, SheetViewKind};
 
 fn run(s: &mut Session, e: E) -> String {
     s.execute(Command::Sheet(e)).unwrap()
@@ -98,4 +98,24 @@ fn sheet_edits_are_single_undo_steps() {
     })).is_err());
     assert_eq!(s.history.undo_len(), before);
     assert_eq!(s.doc.sheets().len(), 1);
+}
+
+#[test]
+fn move_view_and_dims_are_single_undo_steps() {
+    let mut s = Session::default();
+    run(&mut s, E::Add {
+        name: None, paper: Paper::A3, landscape: true, scale_den: 50.0,
+        title: String::new(), subtitle: String::new(), views: vec![elevation_view(15.0, 15.0)],
+    });
+    let id = s.doc.sheets()[0].id.clone();
+    let view_id = s.doc.sheets()[0].views[0].id.clone();
+    run(&mut s, E::MoveView { id: id.clone(), view_id: view_id.clone(), pos: [60.0, 70.0] });
+    assert_eq!(s.doc.sheets()[0].views[0].pos, [60.0, 70.0]);
+    run(&mut s, E::AddDim { id: id.clone(), dim: SheetDim::new(view_id, [0.0, 0.0], [120.0, 0.0], 8.0) });
+    assert_eq!(s.doc.sheets()[0].dims.len(), 1);
+    let dim_id = s.doc.sheets()[0].dims[0].id.clone();
+    run(&mut s, E::RemoveDim { id, dim_id });
+    assert!(s.doc.sheets()[0].dims.is_empty());
+    for _ in 0..3 { s.execute(Command::Undo).unwrap(); }
+    assert_eq!(s.doc.sheets()[0].views[0].pos, [15.0, 15.0], "三步各退一次");
 }

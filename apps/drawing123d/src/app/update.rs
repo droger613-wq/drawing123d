@@ -243,6 +243,7 @@ impl App {
         self.play_overlay_ui(ctx, stage);
         self.travel_curtain_ui(ctx, stage);
         self.analysis_windows_ui(ctx);
+        self.sheet_window_ui(ctx);
         self.guide_label_ui(ctx, stage);
         self.anim_path_overlay_ui(ctx, stage);
         self.overlays_ui(ctx, stage);

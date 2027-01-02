@@ -115,7 +115,7 @@ pub(super) const MENUS: [(&str, &[Item]); 8] = [
             A(Act::Measure(MeasureMode::Construct)), A(Act::Measure(MeasureMode::ConstructAngle)),
         ]),
         Sub("section", "menu.bar.sub_inspect", &[
-            A(Act::SectionQuery), A(Act::ContactCheck), A(Act::Deviation),
+            A(Act::SectionQuery), A(Act::SheetEditor), A(Act::ContactCheck), A(Act::Deviation),
         ]),
     ]),
     ("menu.bar.window", &[

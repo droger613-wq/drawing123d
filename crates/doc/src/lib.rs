@@ -56,7 +56,7 @@ pub use places::{Route, RouteBy, entry_key};
 pub use props::Prop;
 pub use scenes::{DEFAULT_SCENE_NAME, MAIN_SCENE, ModelFrames, SceneContent, SceneSet, SceneSlot, SceneView};
 pub use section_view::SectionView;
-pub use sheet::{Paper, Sheet, SheetDir, SheetView, SheetViewKind};
+pub use sheet::{Paper, Sheet, SheetDim, SheetDir, SheetView, SheetViewKind};
 pub use serde_io::{DocData, History, ProjectFile};
 pub use thread::{FALLBACK_THREAD_TURNS, HoleSpec, ThreadCut, ThreadPreset,
                  ThreadProfile, THREAD_PRESETS, suggested_thread_turns,
