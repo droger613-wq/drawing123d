@@ -57,6 +57,35 @@ fn impossible_stairs_are_refused() {
 }
 
 #[test]
+fn opening_polygons_and_handrails_work_for_all_shapes() {
+    for (shape, want_len, want_area) in [
+        (StairShape::Straight, 4, 1000.0 * 2700.0),
+        (StairShape::Left, 6, 1000.0 * 2200.0 + 1200.0 * 1000.0),
+        (StairShape::Right, 6, 1000.0 * 2200.0 + 1200.0 * 1000.0),
+        (StairShape::BackLeft, 4, 2100.0 * 2200.0),
+        (StairShape::BackRight, 4, 2100.0 * 2200.0),
+    ] {
+        let s = stairs(shape);
+        let poly = s.opening_polygon();
+        assert_eq!(poly.len(), want_len, "{shape:?}");
+        let signed = crate::sketch::signed_area_2d(&poly);
+        assert!(signed > 0.0 && (signed - want_area).abs() < 1e-3, "{shape:?} {signed} vs {want_area}");
+        for rail in [RailSide::Left, RailSide::Right, RailSide::Both] {
+            let with_rail = Stairs { rail, ..s.clone() };
+            assert!(with_rail.geom().is_ok(), "{shape:?} {rail:?}");
+        }
+    }
+    let plain_json = serde_json::to_string(&stairs(StairShape::Straight)).unwrap();
+    assert!(!plain_json.contains("rail"), "{plain_json}");
+    let back: Stairs = serde_json::from_str(&plain_json).unwrap();
+    assert_eq!((back.rail, back.rail_h), (RailSide::None, DEFAULT_RAIL_H));
+    for bad_h in [100.0, 3000.0, f64::NAN] {
+        assert!(Stairs { rail: RailSide::Both, rail_h: bad_h, ..stairs(StairShape::Straight) }.geom().is_err());
+    }
+}
+
+
+#[test]
 fn area_and_volume_match_flights_and_landing() {
     let straight = stairs(StairShape::Straight);
     assert!((straight.area() - 9.0 * 300.0 * 1000.0).abs() < 1e-6);

@@ -30,7 +30,7 @@ pub fn add_json(v: &mut Value, n: &SceneNode) {
                     "lengths": w.lengths(), "openings": w.cuts.len(), "editable": s.build.as_ref().is_some_and(|b| b.geom().is_ok_and(|g| g == s.geom)),
                 });
             }
-            Some(Build::Slab(b)) => v["slab"] = json!({ "thickness": b.t, "below": b.top }),
+            Some(Build::Slab(b)) => v["slab"] = json!({ "thickness": b.t, "below": b.top, "openings": b.cuts.len() }),
             Some(b) => super::stairs_roof::add_json(v, b),
             None => {}
         },
@@ -96,7 +96,7 @@ fn add_slab(session: &Session, kernel: &mut Kernel, op: &Op) -> Result<Command, 
     let entities: Vec<SketchEntity> = (0..n).map(line).collect();
     let regions = kernel.sketch_regions(&entities).map_err(|e| ApiError::new(Code::Kernel, e))?;
     let [region] = regions.as_slice() else { return Err(need("points 要圍成一個不交叉的範圍")) };
-    let slab = Slab { entities, point: region.point, t, top };
+    let slab = Slab { entities, point: region.point, t, top, cuts: Vec::new() };
     Ok(Command::AddBuild { build: Box::new(Build::Slab(slab)), t: at(*pos) })
 }
 

@@ -25,6 +25,7 @@ pub(crate) const EXACT: &[(&str, &str)] = &[
     ("這段牆放不下這個尺寸的門窗", "err.core_session.opening_room"),
     ("門窗要放在牆上；這個物件不是牆，或形狀已經改過", "err.core_session.opening_wall"),
     ("樓梯的階數要在 2～200，轉彎的至少要 4 階", "err.core_session.stairs_steps"),
+    ("扶手高度要在 200～2000 mm", "err.core_session.stairs_rail_h"),
     ("屋頂的斜度要在 1～75 度", "err.core_session.roof_angle"),
     ("屋簷或山牆的尺寸不適合這個屋頂", "err.core_session.roof_size"),
     ("已新增樓層", "msg.core_session.storey_added"),

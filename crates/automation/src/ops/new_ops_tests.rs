@@ -99,6 +99,23 @@ fn 掃掠會繞過轉角_開放的線能拉成面() {
 }
 
 #[test]
+fn 繞轉角掃掠斷面不垂直會回報夾角與提示() {
+    let dir = test_dir("nurbs-corner-angle");
+    new_project(&dir);
+    let rect_path = rect(100.0, 80.0);
+    let err = run_on(
+        &dir,
+        vec![
+            json!({"op": "add_sketch", "entities": rect_path, "as": "路徑"}),
+            json!({"op": "add_sketch", "entities": [{"type": "circle", "c": [0, 0], "r": 4}], "rot_deg": [90, 0, 45], "as": "斷面"}),
+            json!({"op": "nurbs", "kind": "sweep", "sketch_ids": ["$路徑", "$斷面"]}),
+        ],
+    )
+    .unwrap_err();
+    assert!(err.message.contains("45°") && err.hint.is_some(), "{err:?}");
+}
+
+#[test]
 fn 曲面的草圖數量與種類要正確() {
     let dir = test_dir("nurbs-bad");
     new_project(&dir);

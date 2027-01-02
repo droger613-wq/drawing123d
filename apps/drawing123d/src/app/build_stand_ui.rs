@@ -3,12 +3,12 @@
 use doc::{mat_to_t, t_to_mat};
 use eframe::egui::{ComboBox, Id, RichText, Ui};
 use geom::Transform;
-use geom::build::{Build, Roof, RoofKind, StairShape, Stairs};
+use geom::build::{Build, RailSide, Roof, RoofKind, StairShape, Stairs};
 use glam::{DMat4, DQuat, DVec3, Vec3};
 use session::Command;
 use viewport::subpick::pick_scene_solid;
 
-use super::build_ui::{typed_field, ROW};
+use super::build_ui::{ROW, typed_field};
 use super::interact_ui::Cursor;
 use super::state::App;
 use crate::input::{Armed, InputCtx};
@@ -42,6 +42,15 @@ fn shape_key(s: StairShape) -> &'static str {
     }
 }
 
+fn rail_key(r: RailSide) -> &'static str {
+    match r {
+        RailSide::None => "panel.build.rail_none",
+        RailSide::Left => "panel.build.rail_left",
+        RailSide::Right => "panel.build.rail_right",
+        RailSide::Both => "panel.build.rail_both",
+    }
+}
+
 fn roof_key(k: RoofKind) -> &'static str {
     match k {
         RoofKind::Gable => "panel.build.roof_gable",
@@ -65,7 +74,8 @@ impl App {
 
     fn roof_over(&self, id: &str) -> Option<(Build, Transform)> {
         let Some(Build::Wall(wall)) = self.doc().live_build(id) else { return None };
-        let (roof, t) = Roof::over_wall(wall)?;
+        let (mut roof, t) = Roof::over_wall(wall)?;
+        roof.host = Some(id.to_owned());
         Some((Build::Roof(roof), mat_to_t(self.doc().world_of(id)? * t_to_mat(&t))))
     }
 
@@ -83,7 +93,14 @@ impl App {
             None => InputCtx::ground_point(orig, dir, self.work_z())?,
         };
         let (build, turn) = match kind {
-            StandKind::Stairs => (Build::Stairs(Stairs::new(self.storey_height().unwrap_or(self.build.storey))), away_from(dir)),
+            StandKind::Stairs => {
+                let s = Stairs {
+                    rail: self.build.rail,
+                    rail_h: self.build.rail_h,
+                    ..Stairs::new(self.storey_height().unwrap_or(self.build.storey))
+                };
+                (Build::Stairs(s), away_from(dir))
+            }
             StandKind::Roof => (Build::Roof(Roof::new(ROOF_SIZE.0, ROOF_SIZE.1)), 0.0),
         };
         let q = DQuat::from_rotation_z(turn).to_array();
@@ -143,6 +160,18 @@ impl App {
         new.w = self.length_row(ui, id, "panel.build.width", s.w).unwrap_or(new.w);
         new.going = self.length_row(ui, id, "panel.build.going", s.going).unwrap_or(new.going);
         new.t = self.length_row(ui, id, "panel.build.thickness", s.t).unwrap_or(new.t);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().interact_size.y = ROW;
+            self.row_name(ui, "panel.build.rail");
+            ComboBox::from_id_salt("stair_rail").selected_text(self.tr(rail_key(s.rail))).show_ui(ui, |ui| {
+                for r in [RailSide::None, RailSide::Left, RailSide::Right, RailSide::Both] {
+                    ui.selectable_value(&mut new.rail, r, self.tr(rail_key(r)));
+                }
+            });
+        });
+        if !new.rail.is_none() {
+            new.rail_h = self.length_row(ui, id, "panel.build.rail_h", s.rail_h).unwrap_or(new.rail_h);
+        }
         let unit = self.unit();
         let riser = format!("{} {}", unit.format_mm(s.riser()), unit.code());
         ui.label(RichText::new(self.tr_args("panel.build.riser", &[("size", &riser)])).weak().size(11.5));
@@ -150,12 +179,23 @@ impl App {
             return None;
         }
         self.build.storey = new.h;
+        self.build.rail = new.rail;
+        self.build.rail_h = new.rail_h;
         Some(new)
     }
 
     pub(super) fn roof_fields_ui(&mut self, ui: &mut Ui, id: &str, r: &Roof) -> Option<Roof> {
         self.title_ui(ui, "panel.node.roof");
         let mut new = r.clone();
+        if r.host.is_some() {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().interact_size.y = ROW;
+                ui.label(RichText::new(self.tr("panel.build.roof_hosted")).weak().size(11.5));
+                if ui.add(eframe::egui::Button::new(self.tr("panel.build.roof_unlink")).min_size(eframe::egui::vec2(0.0, ROW))).clicked() {
+                    new.host = None;
+                }
+            });
+        }
         ui.horizontal(|ui| {
             ui.spacing_mut().interact_size.y = ROW;
             self.row_name(ui, "panel.build.shape");
@@ -178,29 +218,31 @@ impl App {
             let value = field(&mut new);
             if let Some(v) = self.length_row(ui, id, *key, *value) {
                 *value = v;
+                if *key == "panel.build.width" || *key == "panel.build.depth" {
+                    new.host = None;
+                    new.outline.clear();
+                }
             }
         }
         (new != *r).then_some(new)
     }
 }
 
-/// 要放的東西的底邊，和屋頂的屋脊高度。
+/// 要放的東西的底邊與頂邊外框。
 fn ghost(b: &Build, at: DMat4) -> Vec<[Vec3; 2]> {
-    let (min, max, top) = match b {
+    let p = |x: f64, y: f64, z: f64| at.transform_point3(DVec3::new(x, y, z)).as_vec3();
+    let (pts, top) = match b {
         Build::Stairs(s) => {
             let (min, max) = s.footprint();
-            (min, max, s.h)
+            (vec![[min[0], min[1]], [max[0], min[1]], [max[0], max[1]], [min[0], max[1]]], s.h)
         }
-        Build::Roof(r) => {
-            let half = [r.w / 2.0 + r.over, r.d / 2.0 + r.over];
-            (half.map(|v| -v), half, r.top())
-        }
+        Build::Roof(r) => (r.overhang_outline(), r.top()),
         _ => return Vec::new(),
     };
-    let p = |x: f64, y: f64, z: f64| at.transform_point3(DVec3::new(x, y, z)).as_vec3();
-    let ring = |z: f64| [p(min[0], min[1], z), p(max[0], min[1], z), p(max[0], max[1], z), p(min[0], max[1], z)];
-    let (low, high) = (ring(0.0), ring(top));
-    (0..4).flat_map(|i| [[low[i], low[(i + 1) % 4]], [high[i], high[(i + 1) % 4]], [low[i], high[i]]]).collect()
+    let n = pts.len();
+    let low: Vec<Vec3> = pts.iter().map(|&[x, y]| p(x, y, 0.0)).collect();
+    let high: Vec<Vec3> = pts.iter().map(|&[x, y]| p(x, y, top)).collect();
+    (0..n).flat_map(|i| [[low[i], low[(i + 1) % n]], [high[i], high[(i + 1) % n]], [low[i], high[i]]]).collect()
 }
 
 #[cfg(test)]

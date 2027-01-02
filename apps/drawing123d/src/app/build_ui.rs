@@ -4,7 +4,7 @@
 
 use doc::{SceneNode, SketchNode};
 use eframe::egui::{self, Button, ComboBox, Id, RichText, TextEdit, Ui, vec2};
-use geom::build::{Build, Cut, Opening, OpeningKind, Slab, Wall, WallAlign, WallSpec};
+use geom::build::{Build, Cut, Opening, OpeningKind, RailSide, Slab, Wall, WallAlign, WallSpec};
 use geom::import2d::in_face;
 use geom::sketch::outline::{chain_points, is_outline};
 use geom::sketch::profile_chains;
@@ -44,13 +44,24 @@ pub(super) struct BuildState {
     drawing: Option<Drawing>,
     /// 一層樓的高度，新樓梯用。
     pub(super) storey: f64,
+    /// 新樓梯的扶手側別與高度。
+    pub(super) rail: RailSide,
+    pub(super) rail_h: f64,
     /// 游標下要放的東西的外框。
     pub(super) ghost: Vec<[Vec3; 2]>,
 }
 
 impl Default for BuildState {
     fn default() -> Self {
-        Self { spec: WallSpec::default(), slab: 150.0, drawing: None, storey: 3000.0, ghost: Vec::new() }
+        Self {
+            spec: WallSpec::default(),
+            slab: 150.0,
+            drawing: None,
+            storey: 3000.0,
+            rail: RailSide::Both,
+            rail_h: 900.0,
+            ghost: Vec::new(),
+        }
     }
 }
 
@@ -319,6 +330,9 @@ impl App {
         let t = self.length_row(ui, id, "panel.build.thickness", s.t);
         let mut top = s.top;
         ui.checkbox(&mut top, self.tr("panel.build.below"));
+        if !s.cuts.is_empty() {
+            ui.weak(self.tr_args("panel.build.stair_openings", &[("count", &s.cuts.len().to_string())]));
+        }
         if t.is_none() && top == s.top {
             return None;
         }

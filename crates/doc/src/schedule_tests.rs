@@ -54,7 +54,7 @@ fn walls_merge_by_spec_subtract_cuts_and_skip_opening_children() {
 #[test]
 fn slab_stairs_roof_use_params_and_modified_wall_falls_back_to_mesh() {
     let mut doc = Doc::default();
-    let slab = Slab { entities: rect(0.0, 0.0, 5000.0, 4000.0), point: [2500.0, 2000.0], t: 150.0, top: false };
+    let slab = Slab { entities: rect(0.0, 0.0, 5000.0, 4000.0), point: [2500.0, 2000.0], t: 150.0, top: false, cuts: Vec::new() };
     let slab_id = doc.add_build(Build::Slab(slab), Transform::default()).unwrap();
     let _st = doc.add_build(Build::Stairs(Stairs::new(3000.0)), Transform::default()).unwrap();
     let _rf = doc.add_build(Build::Roof(Roof::new(6000.0, 4000.0)), Transform::default()).unwrap();

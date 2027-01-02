@@ -7,6 +7,7 @@ pub mod anim;
 pub mod anim_export;
 pub mod annot;
 mod build;
+mod build_settle;
 pub mod construction;
 pub mod face_link;
 mod face_paints;

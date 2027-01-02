@@ -315,10 +315,12 @@ parts library, hole specs and custom materials are shared.
   `opening`; `wall.editable` is false once another tool has reshaped the wall. Lengths are
   in mm.
 - `add_stairs` (`height`, `steps`, `going`, `shape`: straight / left / right / back_left /
-  back_right) starts at the middle of the first step and climbs toward +Y; `turn` rotates it.
-  `add_roof` takes a `wall` and covers it, or `width` + `depth` + `pos`; `kind` is gable,
-  hip or shed, with `angle`, `overhang` and `gable` (gable-end wall thickness, 0 = none).
-  Change them with `edit_stairs` and `edit_roof`. Cut the slab opening above stairs yourself.
+  back_right, `rail`: none / left / right / both, `rail_height`: mm, default 900) starts at the
+  middle of the first step and climbs toward +Y; `turn` rotates it. Any horizontal slab right
+  above the stairs gets an automatic stairwell opening that updates or heals with the stairs.
+  `add_roof` takes a `wall` (follows the wall on edits and matches non-rectangular closed walls),
+  or `width` + `depth` + `pos`; `kind` is gable, hip or shed, with `angle`, `overhang` and
+  `gable` (gable-end wall thickness, 0 = none). Change them with `edit_stairs` and `edit_roof`.
 - `add_component` (`component`: built-in door/window/furniture id; `wall`/`segment`/`along`/
   `sill`/`flip`/`turn` for openings which auto-cut the wall, or `pos`/`turn`/`name` for furniture
   groups with bottom `z=0` facing `-Y`). Use `ops` with `name: "add_component"` to list all ids.

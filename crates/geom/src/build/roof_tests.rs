@@ -35,6 +35,46 @@ fn the_underside_goes_through_the_edge_of_the_wall() {
 }
 
 #[test]
+fn non_rectangular_walls_keep_outline_and_build_all_kinds() {
+    let rect_w = wall(&[[0.0, 0.0], [5000.0, 0.0], [5000.0, 3000.0], [0.0, 3000.0]]);
+    let (rect_r, _) = Roof::over_wall(&rect_w).unwrap();
+    assert!(rect_r.outline.is_empty());
+
+    let l_path = [[0.0, 0.0], [6000.0, 0.0], [6000.0, 3000.0], [3000.0, 3000.0], [3000.0, 5000.0], [0.0, 5000.0]];
+    let (l_r, _) = Roof::over_wall(&wall(&l_path)).unwrap();
+    assert_eq!(l_r.outline.len(), 6);
+    assert_eq!(l_r.overhang_outline().len(), 6);
+    let bbox_area = (l_r.w + 2.0 * l_r.over) * (l_r.d + 2.0 * l_r.over) / l_r.angle.to_radians().cos();
+    assert!(l_r.area() < bbox_area * 0.9, "{} vs {bbox_area}", l_r.area());
+    for kind in [RoofKind::Gable, RoofKind::Hip, RoofKind::Shed] {
+        assert!(Roof { kind, ..l_r.clone() }.geom().is_ok(), "L {kind:?}");
+    }
+
+    let t_path = [
+        [0.0, 0.0], [6000.0, 0.0], [6000.0, 3000.0], [4000.0, 3000.0],
+        [4000.0, 6000.0], [2000.0, 6000.0], [2000.0, 3000.0], [0.0, 3000.0],
+    ];
+    let u_path = [
+        [0.0, 0.0], [6000.0, 0.0], [6000.0, 5000.0], [4500.0, 5000.0],
+        [4500.0, 2000.0], [1500.0, 2000.0], [1500.0, 5000.0], [0.0, 5000.0],
+    ];
+    let hex: Vec<Vec2> = (0..6)
+        .map(|i| {
+            let a = i as f64 * std::f64::consts::TAU / 6.0;
+            [a.cos() * 3000.0, a.sin() * 3000.0]
+        })
+        .collect();
+    for pts in [t_path.as_slice(), u_path.as_slice(), hex.as_slice()] {
+        let (r, _) = Roof::over_wall(&wall(pts)).unwrap();
+        assert!(!r.outline.is_empty());
+        for kind in [RoofKind::Gable, RoofKind::Hip, RoofKind::Shed] {
+            assert!(Roof { kind, ..r.clone() }.geom().is_ok(), "{kind:?}");
+        }
+    }
+}
+
+
+#[test]
 fn area_and_volume_account_for_overhang_and_slope() {
     let r = Roof { angle: 60.0, over: 500.0, t: 200.0, ..Roof::new(4000.0, 3000.0) };
     // (4000+1000) * (3000+1000) / cos(60°) = 5000 * 4000 * 2

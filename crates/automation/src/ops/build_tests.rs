@@ -168,3 +168,106 @@ fn built_in_components_place_and_cut_walls() {
         assert!(h.run(json!([bad.clone()])).is_err(), "{bad}");
     }
 }
+
+fn solid_vol(h: &mut House, id: &str) -> f64 {
+    let flat = h.s.doc.flatten(false);
+    let f = flat.iter().find(|f| f.id == id).unwrap();
+    let out = h.api.kernel.mesh(&f.geom).unwrap();
+    (topology::world_volume(&out.mesh, &f.world) / 1e5).round() / 10.0
+}
+
+#[test]
+fn stairs_handrails_and_auto_slab_opening() {
+    let mut h = House::new();
+    let room = [[0, 0], [8000, 0], [8000, 6000], [0, 6000]];
+    let res = h
+        .run(json!([
+            {"op": "add_slab", "points": room, "thickness": 150, "below": false, "pos": [0, 0, 0], "as": "s1"},
+            {"op": "add_slab", "points": room, "thickness": 150, "below": true, "pos": [0, 0, 3000], "as": "s2"},
+            {"op": "add_slab", "points": room, "thickness": 150, "below": true, "pos": [0, 0, 6000], "as": "s3"},
+            {"op": "add_stairs", "height": 3000, "steps": 17, "going": 270, "width": 1000, "pos": [4000, 1000, 0], "as": "st_bare"},
+        ]))
+        .unwrap();
+    let s1 = res["aliases"]["s1"][0].as_str().unwrap().to_owned();
+    let s2 = res["aliases"]["s2"][0].as_str().unwrap().to_owned();
+    let s3 = res["aliases"]["s3"][0].as_str().unwrap().to_owned();
+    let st = res["aliases"]["st_bare"][0].as_str().unwrap().to_owned();
+    let bare_v = solid_vol(&mut h, &st);
+    assert_eq!(solid_vol(&mut h, &s1), 7200.0);
+    assert_eq!(solid_vol(&mut h, &s2), 7200.0 - 648.0);
+    assert_eq!(solid_vol(&mut h, &s3), 7200.0);
+
+    let info = info_json(&h.s.doc, "x");
+    let s2_info = info["objects"].as_array().unwrap().iter().find(|o| o["id"] == s2).unwrap();
+    assert_eq!(s2_info["slab"]["openings"], 1);
+
+    h.run(json!([{"op": "edit_stairs", "id": st, "rail": "both", "rail_height": 900}])).unwrap();
+    assert!(solid_vol(&mut h, &st) > bare_v, "扶手應增加樓梯實體體積");
+    for shape in ["left", "right", "back_left", "back_right"] {
+        h.run(json!([{"op": "edit_stairs", "id": st, "shape": shape}])).unwrap();
+        assert!(solid_vol(&mut h, &st) > 500.0, "{shape}");
+        assert!(solid_vol(&mut h, &s2) < 7200.0, "{shape} 應切開二樓樓板");
+    }
+
+    // 貼齊樓板邊緣的直梯也能正常開孔
+    h.run(json!([
+        {"op": "edit_stairs", "id": st, "shape": "straight"},
+        {"op": "translate", "ids": [st], "delta": [-3500, -1000, 0]},
+    ]))
+    .unwrap();
+    assert_eq!(solid_vol(&mut h, &s2), 7200.0 - 648.0);
+
+    h.run(json!([{"op": "delete", "ids": [st]}])).unwrap();
+    assert_eq!(solid_vol(&mut h, &s2), 7200.0);
+}
+
+#[test]
+fn non_rectangular_roof_follows_wall() {
+    let mut h = House::new();
+    let l_pts = [[0, 0], [6000, 0], [6000, 3000], [3000, 3000], [3000, 5000], [0, 5000]];
+    let res = h
+        .run(json!([
+            {"op": "add_wall", "points": l_pts, "closed": true, "align": "left", "height": 3000, "as": "w"},
+            {"op": "add_roof", "wall": "$w", "kind": "gable", "angle": 30, "overhang": 500, "thickness": 150, "gable": 150, "as": "r"},
+            {"op": "add_roof", "width": 6000, "depth": 5000, "kind": "gable", "angle": 30, "overhang": 500, "thickness": 150, "gable": 0, "pos": [20000, 0, 3000], "as": "bbox_r"},
+        ]))
+        .unwrap();
+    let w = res["aliases"]["w"][0].as_str().unwrap().to_owned();
+    let r = res["aliases"]["r"][0].as_str().unwrap().to_owned();
+    let bbox_r = res["aliases"]["bbox_r"][0].as_str().unwrap().to_owned();
+    let bbox_v = solid_vol(&mut h, &bbox_r);
+    for kind in ["gable", "hip", "shed"] {
+        h.run(json!([{"op": "edit_roof", "id": r, "kind": kind}])).unwrap();
+        let v = solid_vol(&mut h, &r);
+        assert!(v > 500.0 && v < bbox_v, "L {kind}: {v} vs {bbox_v}");
+    }
+
+    // 牆變高、平移、改形狀時，屋頂自動跟著更新
+    h.run(json!([
+        {"op": "edit_wall", "id": w, "height": 3600},
+        {"op": "translate", "ids": [w], "delta": [500, 0, 0]},
+    ]))
+    .unwrap();
+    let pos = h.s.doc.world_of(&r).unwrap().w_axis;
+    assert!((pos.z - 3600.0).abs() < 1e-6 && (pos.x - 3500.0).abs() < 1e-6, "{pos}");
+
+    // T 形與六角形四面斜屋頂都能通過 OCCT
+    let t_pts = [[0, 0], [6000, 0], [6000, 3000], [4000, 3000], [4000, 6000], [2000, 6000], [2000, 3000], [0, 3000]];
+    let hex_pts: Vec<[f64; 2]> = (0..6).map(|i| {
+        let a = i as f64 * std::f64::consts::TAU / 6.0;
+        [a.cos() * 3000.0 + 15000.0, a.sin() * 3000.0 + 15000.0]
+    }).collect();
+    let extra = h
+        .run(json!([
+            {"op": "add_wall", "points": t_pts, "closed": true, "align": "left", "height": 3000, "pos": [0, 12000, 0], "as": "wt"},
+            {"op": "add_roof", "wall": "$wt", "kind": "hip", "as": "rt"},
+            {"op": "add_wall", "points": hex_pts, "closed": true, "align": "left", "height": 3000, "as": "wh"},
+            {"op": "add_roof", "wall": "$wh", "kind": "hip", "as": "rh"},
+        ]))
+        .unwrap();
+    for key in ["rt", "rh"] {
+        let id = extra["aliases"][key][0].as_str().unwrap();
+        assert!(solid_vol(&mut h, id) > 500.0, "{key}");
+    }
+}
+
