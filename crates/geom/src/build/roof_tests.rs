@@ -85,3 +85,37 @@ fn area_and_volume_account_for_overhang_and_slope() {
     assert_eq!(bad.area(), 0.0);
     assert_eq!(bad.volume(), 0.0);
 }
+
+fn assert_right_handed(geom: &Geom) {
+    if let Geom::Bool { groups, .. } = geom {
+        for group in groups {
+            for op in group {
+                let det = glam::DMat4::from_cols_array(&op.m).determinant();
+                assert!(det > 0.5, "operand transform must be right-handed, got det={det}");
+                assert_right_handed(&op.geom);
+            }
+        }
+    }
+}
+
+#[test]
+fn cw_hex_roof_matches_ccw_and_is_right_handed() {
+    let radius = 3000.0;
+    let ccw_hex: Vec<Vec2> = (0..6)
+        .map(|i| {
+            let a = (i as f64) * std::f64::consts::FRAC_PI_3;
+            [radius * a.cos(), radius * a.sin()]
+        })
+        .collect();
+    let mut cw_hex = ccw_hex.clone();
+    cw_hex.reverse();
+
+    let ccw_roof = Roof { kind: RoofKind::Hip, outline: ccw_hex, ..Roof::new(6000.0, 5196.0) };
+    let cw_roof = Roof { kind: RoofKind::Hip, outline: cw_hex, ..Roof::new(6000.0, 5196.0) };
+
+    assert!(ccw_roof.area() > 0.0);
+    assert!((cw_roof.area() - ccw_roof.area()).abs() < 1e-3);
+    assert_right_handed(&ccw_roof.geom().unwrap());
+    assert_right_handed(&cw_roof.geom().unwrap());
+}
+

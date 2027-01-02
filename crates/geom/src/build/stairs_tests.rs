@@ -56,6 +56,18 @@ fn impossible_stairs_are_refused() {
     assert_eq!(Stairs::steps_for(3000.0), 17);
 }
 
+fn assert_right_handed(geom: &Geom) {
+    if let Geom::Bool { groups, .. } = geom {
+        for group in groups {
+            for op in group {
+                let det = glam::DMat4::from_cols_array(&op.m).determinant();
+                assert!(det > 0.5, "operand transform must be right-handed, got det={det}");
+                assert_right_handed(&op.geom);
+            }
+        }
+    }
+}
+
 #[test]
 fn opening_polygons_and_handrails_work_for_all_shapes() {
     for (shape, want_len, want_area) in [
@@ -72,7 +84,8 @@ fn opening_polygons_and_handrails_work_for_all_shapes() {
         assert!(signed > 0.0 && (signed - want_area).abs() < 1e-3, "{shape:?} {signed} vs {want_area}");
         for rail in [RailSide::Left, RailSide::Right, RailSide::Both] {
             let with_rail = Stairs { rail, ..s.clone() };
-            assert!(with_rail.geom().is_ok(), "{shape:?} {rail:?}");
+            let geom = with_rail.geom().unwrap_or_else(|e| panic!("{shape:?} {rail:?}: {e}"));
+            assert_right_handed(&geom);
         }
     }
     let plain_json = serde_json::to_string(&stairs(StairShape::Straight)).unwrap();

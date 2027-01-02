@@ -90,10 +90,15 @@ fn turn_polyline(s: &Stairs, side: f64, hw: f64, inset: f64, embed: f64, d_in: f
     out.push(a0);
     push_segment_posts(out, a0, b0, s.going, 0.0, riser, embed, true);
 
-    let y_f1 = if side * s_sign > 0.0 { y_land + inset } else { y_land + s.w - inset };
+    let inner = side * s_sign > 0.0;
+    let y_f1 = if inner { y_land + inset } else { y_land + s.w - inset };
     let c0 = land(DVec2::new(x0, y_f1));
-    out.push(c0);
-    if side * s_sign < 0.0 {
+    if inner {
+        out.push(c0);
+    } else {
+        let c_in = land(DVec2::new(x0, y_land + inset));
+        out.push(c_in);
+        push_segment_posts(out, c_in, c0, s.going, z_land, riser, embed, false);
         let c1 = land(DVec2::new(s_sign * (hw - inset), y_f1));
         push_segment_posts(out, c0, c1, s.going, z_land, riser, embed, false);
     }
@@ -127,8 +132,17 @@ fn back_polyline(s: &Stairs, side: f64, hw: f64, inset: f64, embed: f64, d_in: f
     };
     let c0 = land(DVec2::new(x0, y_turn));
     let c1 = land(DVec2::new(x1, y_turn));
-    out.push(c0);
-    push_segment_posts(out, c0, c1, s.going, z_land, riser, embed, false);
+    if inner {
+        out.push(c0);
+        push_segment_posts(out, c0, c1, s.going, z_land, riser, embed, false);
+    } else {
+        let c_in = land(DVec2::new(x0, y_land + inset));
+        let c_out = land(DVec2::new(x1, y_land + inset));
+        out.push(c_in);
+        push_segment_posts(out, c_in, c0, s.going, z_land, riser, embed, false);
+        push_segment_posts(out, c0, c1, s.going, z_land, riser, embed, false);
+        push_segment_posts(out, c1, c_out, s.going, z_land, riser, embed, false);
+    }
 
     let a1 = flight_node(DVec2::new(x1, y_land - d_in), z_land, d_in, rest, s.going, riser, embed);
     let b1 = flight_node(DVec2::new(x1, y_land - len1 + d_in), z_land, len1 - d_in, rest, s.going, riser, embed);
@@ -143,7 +157,7 @@ fn bar_operand(a: Node, b: Node, z_off_top: f64, width: f64, height: f64) -> Opt
         return None;
     }
     let u = v / len;
-    let side = DVec2::new(-u.y, u.x);
+    let side = DVec2::new(u.y, -u.x);
     let (za1, zb1) = (a.z_surf + z_off_top, b.z_surf + z_off_top);
     let pts = [[0.0, za1 - height], [len, zb1 - height], [len, zb1], [0.0, za1]];
     let point = [len * 0.5, (za1 + zb1) * 0.5 - height * 0.5];

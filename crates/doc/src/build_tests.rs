@@ -313,3 +313,40 @@ fn hosted_roof_follows_wall_and_detaches_on_move_or_delete() {
     assert!(orphan.host.is_none());
 }
 
+#[test]
+fn stair_slab_overlap_boundary_edge_cases() {
+    // Straight stairs: steps=10, going=300 => run = 9 * 300 = 2700, w = 1000 => x in [-500, 500], y in [0, 2700]
+    let make_stair = || geom::build::Stairs { steps: 10, h: 1800.0, going: 300.0, w: 1000.0, ..geom::build::Stairs::new(1800.0) };
+
+    // 1. External stair directly touching slab's left edge (x = 0) => 0 cuts
+    let mut doc = Doc::default();
+    let s1 = doc
+        .add_build(Build::Slab(rect_slab(0.0, 0.0, 6000.0, 2700.0, 150.0, true)), Transform { p: [0.0, 0.0, 1800.0], ..Default::default() })
+        .unwrap();
+    edit(&mut doc, |d| {
+        d.add_build(Build::Stairs(make_stair()), at(-500.0, 0.0)).unwrap();
+    });
+    assert!(slab_cuts(&doc, &s1).is_empty(), "貼在樓板外側邊緣的樓梯不該開孔");
+
+    // 2. Flush full-span stair (depth matches slab y in [0, 2700], narrower x in [1000, 2000]) => 1 cut
+    let mut doc = Doc::default();
+    let s2 = doc
+        .add_build(Build::Slab(rect_slab(0.0, 0.0, 6000.0, 2700.0, 150.0, true)), Transform { p: [0.0, 0.0, 1800.0], ..Default::default() })
+        .unwrap();
+    edit(&mut doc, |d| {
+        d.add_build(Build::Stairs(make_stair()), at(1500.0, 0.0)).unwrap();
+    });
+    assert_eq!(slab_cuts(&doc, &s2).len(), 1, "滿跨但較窄的樓梯應自動開孔");
+
+    // 3. Exact same footprint stair and slab => 0 cuts (swallowed guard)
+    let mut doc = Doc::default();
+    let s3 = doc
+        .add_build(Build::Slab(rect_slab(-500.0, 0.0, 500.0, 2700.0, 150.0, true)), Transform { p: [0.0, 0.0, 1800.0], ..Default::default() })
+        .unwrap();
+    edit(&mut doc, |d| {
+        d.add_build(Build::Stairs(make_stair()), at(0.0, 0.0)).unwrap();
+    });
+    assert!(slab_cuts(&doc, &s3).is_empty(), "完全覆蓋樓板的樓梯應被 swallowed 防護攔下");
+}
+
+

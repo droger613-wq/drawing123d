@@ -73,19 +73,28 @@ fn offset_ccw(pts: &[Vec2], dist: f64) -> Option<Vec<Vec2>> {
     Some(out)
 }
 
+fn ccw(pts: &[Vec2]) -> Vec<Vec2> {
+    let mut out = pts.to_vec();
+    if signed_area_2d(&out) < 0.0 {
+        out.reverse();
+    }
+    out
+}
+
 /// 計算屋簷外擴後的外框；遇到內凹自交時二分縮小安全外擴距離。
 pub(super) fn overhang_poly(pts: &[Vec2], over: f64) -> Vec<Vec2> {
+    let pts = ccw(pts);
     if over <= 1e-6 {
-        return pts.to_vec();
+        return pts;
     }
-    if let Some(full) = offset_ccw(pts, over) {
+    if let Some(full) = offset_ccw(&pts, over) {
         return full;
     }
     let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
-    let mut best = pts.to_vec();
+    let mut best = pts.clone();
     for _ in 0..16 {
         let mid = (lo + hi) * 0.5;
-        if let Some(cand) = offset_ccw(pts, over * mid) {
+        if let Some(cand) = offset_ccw(&pts, over * mid) {
             best = cand;
             lo = mid;
         } else {
@@ -123,8 +132,7 @@ fn extrude_ring(outer: &[Vec2], inner: &[Vec2], z0: f64, z1: f64) -> Option<Oper
 /// 沿凸多邊形每條外邊建立向內上斜的半空間楔塊，取交集即得任意凸多邊形四面斜體積。
 fn convex_hip_solid(pts: &[Vec2], slope: f64, over: f64, inner: bool, rise: f64, span: f64) -> Option<Operand> {
     let n = pts.len();
-    let half_low = if inner { -over * slope - OVER } else { -over * slope };
-    let z_edge = if inner { half_low } else { half_low + rise - RIM * slope };
+    let low = -over * slope;
     let reach = span * 2.0 + 4.0 * over + 4.0 * OVER / slope;
     let eave_out = if inner { over + OVER / slope } else { over + RIM };
     let mut groups = Vec::with_capacity(n);
@@ -139,11 +147,19 @@ fn convex_hip_solid(pts: &[Vec2], slope: f64, over: f64, inner: bool, rise: f64,
         // 斷面 X 為往內距離（從屋簷外緣起算）、Y 為高度
         let x0 = -eave_out;
         let x1 = reach;
-        let y_top_0 = z_edge;
-        let y_top_1 = z_edge + (x1 - x0) * slope;
-        let y_bot = half_low - 2.0 * OVER;
-        let prof = [[x0, y_bot], [x1, y_bot], [x1, y_top_1], [x0, y_top_0]];
-        let pt = [(x0 + x1) * 0.5, (y_bot + (y_top_0 + y_top_1) * 0.5) * 0.5];
+        let (prof, pt): (Vec<Vec2>, Vec2) = if inner {
+            let y_bot = low - OVER;
+            let y_top_1 = y_bot + (x1 - x0) * slope;
+            (vec![[x0, y_bot], [x1, y_bot], [x1, y_top_1]], [(x0 + 2.0 * x1) / 3.0, (2.0 * y_bot + y_top_1) / 3.0])
+        } else {
+            let y_bot = low;
+            let y_top_0 = low + rise - RIM * slope;
+            let y_top_1 = y_top_0 + (x1 - x0) * slope;
+            (
+                vec![[x0, y_bot], [x1, y_bot], [x1, y_top_1], [x0, y_top_0]],
+                [(x0 + x1) * 0.5, (y_bot + (y_top_0 + y_top_1) * 0.5) * 0.5],
+            )
+        };
         let geom = Geom::Extrude { profile: ProfileRef { entities: closed_lines("hw", &prof), point: pt }, dist: reach * 2.0, draft: 0.0 };
         let origin = a - dir * reach;
         let m = DMat4::from_cols(
@@ -256,20 +272,20 @@ fn ortho_cover(pts: &[Vec2]) -> Option<Vec<(DVec2, f64, f64)>> {
     (!rects.is_empty()).then_some(rects)
 }
 
-fn poly_hip_geom(r: &Roof, p_over: &[Vec2]) -> Result<Geom, String> {
+fn poly_hip_geom(r: &Roof, outline: &[Vec2], p_over: &[Vec2]) -> Result<Geom, String> {
     let (s, v, o) = (r.slope(), r.rise(), r.over);
     let low = -o * s;
     let top = r.top() + OVER;
-    if is_convex_ccw(&r.outline) {
+    if is_convex_ccw(outline) {
         let span = r.w.max(r.d);
-        let outer = convex_hip_solid(&r.outline, s, o, false, v, span).ok_or("屋頂輪廓無法建立四面斜屋頂")?;
-        let inner = convex_hip_solid(&r.outline, s, o, true, v, span).ok_or("屋頂輪廓無法建立四面斜屋頂")?;
+        let outer = convex_hip_solid(outline, s, o, false, v, span).ok_or("屋頂輪廓無法建立四面斜屋頂")?;
+        let inner = convex_hip_solid(outline, s, o, true, v, span).ok_or("屋頂輪廓無法建立四面斜屋頂")?;
         return Ok(Geom::Bool { op: BoolOp::Cut, groups: vec![vec![outer], vec![inner]] });
     }
     let Some(clip) = extrude_poly(p_over, low - OVER, top) else {
         return Ok(r.hip());
     };
-    if let Some(rects) = ortho_cover(&r.outline) {
+    if let Some(rects) = ortho_cover(outline) {
         let mut outers = Vec::with_capacity(rects.len());
         let mut inners = Vec::with_capacity(rects.len());
         for (c, rw, rd) in rects {
@@ -289,9 +305,10 @@ fn poly_hip_geom(r: &Roof, p_over: &[Vec2]) -> Result<Geom, String> {
 }
 
 pub(super) fn poly_geom(r: &Roof) -> Result<Geom, String> {
-    let p_over = overhang_poly(&r.outline, r.over);
+    let outline = ccw(&r.outline);
+    let p_over = overhang_poly(&outline, r.over);
     if r.kind == RoofKind::Hip {
-        return poly_hip_geom(r, &p_over);
+        return poly_hip_geom(r, &outline, &p_over);
     }
     let long = r.w + 2.0 * r.over + 2.0 * OVER;
     let low = -r.over * r.slope() - OVER;
@@ -305,10 +322,10 @@ pub(super) fn poly_geom(r: &Roof) -> Result<Geom, String> {
         return Ok(roof_board.geom);
     }
     // shortcut: skips perimeter gable infill cleanly if wall outline is too narrow to offset inward by r.gable
-    let Some(p_in) = offset_ccw(&r.outline, -r.gable).filter(|inn| !crosses(&[r.outline.clone(), inn.clone()])) else {
+    let Some(p_in) = offset_ccw(&outline, -r.gable).filter(|inn| !crosses(&[outline.clone(), inn.clone()])) else {
         return Ok(roof_board.geom);
     };
-    let Some(ring) = extrude_ring(&r.outline, &p_in, 0.0, top) else {
+    let Some(ring) = extrude_ring(&outline, &p_in, 0.0, top) else {
         return Ok(roof_board.geom);
     };
     let under = prism(&r.under(), long, -long * 0.5);

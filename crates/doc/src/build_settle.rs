@@ -28,11 +28,44 @@ fn segs_intersect(a: DVec2, b: DVec2, c: DVec2, d: DVec2) -> bool {
     s1 * s2 < 0.0 && s3 * s4 < 0.0
 }
 
+fn on_segment(p: DVec2, a: DVec2, b: DVec2) -> bool {
+    let ab = b - a;
+    let len2 = ab.length_squared();
+    if len2 < 1e-12 {
+        return p.distance_squared(a) < 1e-8;
+    }
+    let t = (p - a).dot(ab) / len2;
+    (0.0..=1.0).contains(&t) && (a + ab * t).distance_squared(p) < 1e-8
+}
+
+fn on_poly_boundary(p: Vec2, poly: &[Vec2]) -> bool {
+    let q = DVec2::from_array(p);
+    let n = poly.len();
+    (0..n).any(|i| on_segment(q, DVec2::from_array(poly[i]), DVec2::from_array(poly[(i + 1) % n])))
+}
+
+fn strictly_in_poly(p: Vec2, poly: &[Vec2]) -> bool {
+    !on_poly_boundary(p, poly) && point_in_poly_2d(p, poly)
+}
+
+fn in_or_on_poly(p: Vec2, poly: &[Vec2]) -> bool {
+    on_poly_boundary(p, poly) || point_in_poly_2d(p, poly)
+}
+
 fn polys_overlap(a: &[Vec2], b: &[Vec2]) -> bool {
-    if a.iter().any(|&p| point_in_poly_2d(p, b)) || b.iter().any(|&p| point_in_poly_2d(p, a)) {
+    if a.iter().any(|&p| strictly_in_poly(p, b)) || b.iter().any(|&p| strictly_in_poly(p, a)) {
         return true;
     }
     let (na, nb) = (a.len(), b.len());
+    let mid_in = |p: &[Vec2], q: &[Vec2]| {
+        (0..p.len()).any(|i| {
+            let (p0, p1) = (p[i], p[(i + 1) % p.len()]);
+            strictly_in_poly([(p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5], q)
+        })
+    };
+    if mid_in(a, b) || mid_in(b, a) {
+        return true;
+    }
     (0..na).any(|i| {
         let (p0, p1) = (DVec2::from_array(a[i]), DVec2::from_array(a[(i + 1) % na]));
         (0..nb).any(|j| {
@@ -68,7 +101,7 @@ fn stair_cut_for_slab(sl: &StandingSlab, slab_z0: f64, st: &StandingStairs, oute
         return None;
     }
     let cut_area = signed_area_2d(&pts).abs();
-    let swallowed = cut_area >= outer_area - 1.0 && outer.iter().all(|&p| point_in_poly_2d(p, &pts));
+    let swallowed = cut_area >= outer_area - 1.0 && outer.iter().all(|&p| in_or_on_poly(p, &pts));
     (!swallowed && cut_area > 1.0).then_some(SlabCut { points: pts })
 }
 
