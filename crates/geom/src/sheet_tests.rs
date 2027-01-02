@@ -139,3 +139,104 @@ fn dim_negative_offset_and_number_format() {
     assert!(svg.contains("d=\"M0,80 L10.5,80\""), "{svg}");
     assert!(!svg.contains("-0"), "{svg}");
 }
+
+fn sample_sheet() -> SheetContent {
+    let mut sheet = SheetContent::new([420.0, 297.0]);
+    sheet.line("frame", vec![[10.0, 10.0], [410.0, 10.0], [410.0, 287.0], [10.0, 287.0]], true, false);
+    sheet.line("visible", vec![[15.0, 160.0], [135.0, 160.0]], false, false);
+    sheet.line("hidden", vec![[15.0, 150.0], [135.0, 150.0]], false, true);
+    sheet.fill(
+        "section",
+        vec![
+            vec![[220.0, 160.0], [300.0, 160.0], [300.0, 220.0], [220.0, 220.0]],
+            vec![[240.0, 180.0], [260.0, 180.0], [260.0, 200.0], [240.0, 200.0]],
+        ],
+    );
+    sheet.text("title", [303.0, 19.5], 5.0, "一樓圖", TextAlign::Start);
+    sheet.text("label", [15.0, 156.0], 3.5, "平面", TextAlign::Start);
+    sheet.prims.push(SheetPrim {
+        layer: "dim".into(),
+        kind: SheetPrimKind::Dim { a: [15.0, 160.0], b: [135.0, 160.0], offset: 10.0, text: "6000".into() },
+    });
+    sheet
+}
+
+#[test]
+fn dxf_units_layers_and_real_dimension() {
+    let dxf = sample_sheet().to_dxf();
+    // 單位 mm、R2013；座標即紙上 mm（120mm 線段量得 120，不縮放）。
+    assert!(dxf.contains("$INSUNITS\n70\n4\n"), "{dxf}");
+    assert!(dxf.contains("AC1027"));
+    assert!(dxf.contains("LWPOLYLINE"));
+    assert!(dxf.contains("\n15\n20\n160\n") && dxf.contains("\n135\n20\n160\n"), "紙上座標原樣");
+    // 圖層表含全部 prim 圖層，隱藏線有 HIDDEN 線型。
+    for layer in ["frame", "visible", "hidden", "section", "title", "label", "dim"] {
+        assert!(dxf.contains(&format!("AcDbLayerTableRecord\n2\n{layer}\n")), "缺圖層 {layer}");
+    }
+    assert!(dxf.contains("6\nHIDDEN\n"));
+    // 填色是 HATCH（兩 loop），文字是 TEXT 帶中文與字高。
+    assert!(dxf.contains("HATCH") && dxf.contains("SOLID"));
+    assert!(dxf.contains("TEXT") && dxf.contains("一樓圖") && dxf.contains("40\n5\n"));
+    // 尺寸是真正的 DIMENSION：對齊型、定義點在尺寸線、原點 a/b、文字覆寫。
+    assert!(dxf.contains("DIMENSION") && dxf.contains("AcDbAlignedDimension"));
+    assert!(dxf.contains("70\n33\n"), "對齊尺寸型別");
+    assert!(dxf.contains("13\n15\n23\n160\n"), "延伸線原點 a");
+    assert!(dxf.contains("14\n135\n24\n160\n"), "延伸線原點 b");
+    assert!(dxf.contains("1\n6000\n"), "尺寸文字覆寫");
+    assert!(dxf.contains("*D1"), "尺寸匿名區塊");
+    assert!(dxf.trim_end().ends_with("EOF"));
+}
+
+#[test]
+fn dxf_layer_name_sanitized() {
+    let mut sheet = SheetContent::new([100.0, 80.0]);
+    sheet.line("a/b:c", vec![[0.0, 0.0], [10.0, 0.0]], false, false);
+    sheet.line("a_b_c", vec![[0.0, 5.0], [10.0, 5.0]], false, false);
+    let dxf = sheet.to_dxf();
+    assert!(dxf.contains("AcDbLayerTableRecord\n2\na_b_c\n"));
+    assert!(dxf.contains("AcDbLayerTableRecord\n2\na_b_c_2\n"), "撞名補號：{dxf}");
+}
+
+const FONT: &[u8] =
+    include_bytes!("../../ui-kit/assets/fonts/SourceHanSansTC-Regular-subset.otf");
+
+#[test]
+fn pdf_paper_size_and_searchable_chinese() {
+    let pdf = sample_sheet().to_pdf(FONT).unwrap();
+    assert!(pdf.starts_with(b"%PDF-1.7"));
+    assert!(pdf.ends_with(b"%%EOF\n"));
+    let text = String::from_utf8_lossy(&pdf);
+    // A3 橫式 420x297mm → 1190.551x841.89pt（1:1 列印）。
+    assert!(text.contains("/MediaBox [0 0 1190.5512 841.8898]"), "{text}");
+    assert!(text.contains("/Subtype /Type0") && text.contains("/ToUnicode"));
+    // 內容串流解壓後：不可見文字層（3 Tr）＋字形輪廓填色（f*）。
+    let start = pdf.windows(7).position(|w| w == b"stream\n").unwrap() + 7;
+    let end = pdf.windows(10).position(|w| w == b"\nendstream").unwrap();
+    let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(&pdf[start + 2..end - 4], 1 << 24)
+        .unwrap();
+    let stream = String::from_utf8_lossy(&raw);
+    assert!(stream.contains("3 Tr"), "不可見文字層");
+    assert!(stream.contains("f*"), "字形輪廓");
+    // 120mm 線段：15mm=42.5197pt、135mm=382.6772pt，長度 340.1575pt=120mm。
+    assert!(stream.contains("42.5197 453.5433 m\n382.6772 453.5433 l"), "{stream}");
+}
+
+#[test]
+fn pdf_rejects_bad_font_and_substitutes_diameter() {
+    assert!(sample_sheet().to_pdf(b"not a font").is_err());
+    let mut sheet = SheetContent::new([100.0, 80.0]);
+    sheet.text("title", [10.0, 10.0], 5.0, "⌀50", TextAlign::Start);
+    let pdf = sheet.to_pdf(FONT).unwrap();
+    // ToUnicode 把 ⌀ 換成 Ø（U+00D8），與可見輪廓一致。
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(!text.contains("2300"));
+}
+
+/// 手動外部檢查用：寫出範例 DXF／PDF 到 /tmp，用 ezdxf／pdftotext 驗。
+/// `cargo test -p geom dump_sample -- --ignored`
+#[test]
+#[ignore]
+fn dump_sample_for_external_check() {
+    std::fs::write("/tmp/drawing123d-sheet.dxf", sample_sheet().to_dxf()).unwrap();
+    std::fs::write("/tmp/drawing123d-sheet.pdf", sample_sheet().to_pdf(FONT).unwrap()).unwrap();
+}

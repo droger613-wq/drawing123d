@@ -354,9 +354,13 @@ parts library, hole specs and custom materials are shared.
   `subtitle` and/or `add_view` with one view object; `remove_view` with a view id
   from `info`, or `"delete": true`, each alone) changes a sheet. A saved section
   referenced by a sheet cannot be deleted. `export_sheet` (`sheet`, `format`
-  currently only `svg`, optional `path`, `force`) renders the sheet with frame and
-  title block: with `path` it writes that `.svg` file and the message carries the
-  path; without `path` the SVG text itself is the message. `info` lists `sheets`
+  `svg`/`dxf`/`pdf`, optional `path`, `force`) renders the sheet with frame and
+  title block: SVG declares the paper size in mm; DXF is in mm with paper
+  coordinates 1:1, layers matching the sheet layers and real DIMENSION
+  entities; PDF is paper-size 1:1 with selectable/searchable Chinese text.
+  With `path` it writes that file (extension must match `format`) and the
+  message carries the path; `svg`/`dxf` without `path` return the text itself
+  as the message, `pdf` requires `path`. `info` lists `sheets`
   (`id`, `name`, `paper`, `landscape`, `scale`, `title`, `subtitle`, `views` with
   `id`, `kind`, `pos`, `scale` and `storey_id`/`dir`/`section_id`).
 - `set_tag` (`ids`, `tag`: name or id, created if missing, omit to clear) sorts objects

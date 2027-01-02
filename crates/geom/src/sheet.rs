@@ -1,6 +1,7 @@
-//! 圖紙內容（紙上 mm 座標、原點左下、y 向上）與 SVG 輸出。
+//! 圖紙內容（紙上 mm 座標、原點左下、y 向上）與 SVG／DXF／PDF 輸出。
 //! 純 L0 資料：上層把視圖／圖框／標題欄排進 [`SheetContent`]，這裡只負責序列化，
-//! 不知道視圖怎麼投影、也不管 PDF／DXF（那些讀同一份 prims 自行輸出）。
+//! 不知道視圖怎麼投影。三種輸出讀同一份 prims：SVG 在本檔，
+//! DXF 在 `sheet_dxf.rs`、PDF 在 `sheet_pdf.rs`（皆手寫、不加相依）。
 
 /// 一張圖紙：紙張尺寸（mm）＋依序繪製的圖元（後畫的蓋在先畫的上面）。
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -115,6 +116,20 @@ impl SheetContent {
         out
     }
 
+    /// 序列化為 DXF（文字格式，單位 mm、座標即紙上 mm 1:1，
+    /// 圖層對應 prim 的 `layer`，尺寸是真正的 DIMENSION 物件）。
+    pub fn to_dxf(&self) -> String {
+        dxf::to_dxf(self)
+    }
+
+    /// 序列化為 PDF（紙張尺寸換算 pt，1:1 列印不縮放）。
+    /// 文字以字型輪廓繪製（任何檢視器都顯示得出中文），同時疊一層
+    /// 不可見的 Unicode 文字供選取／搜尋／複製；`font` 是呼叫端
+    /// 提供的字型位元組（內建思源黑體 TC），這裡不內嵌第二份。
+    pub fn to_pdf(&self, font: &[u8]) -> Result<Vec<u8>, String> {
+        pdf::to_pdf(self, font)
+    }
+
     fn prim_svg(&self, out: &mut String, prim: &SheetPrim) {
         let h = self.paper[1];
         let layer = esc(&prim.layer);
@@ -199,36 +214,9 @@ impl SheetContent {
         text: &str,
     ) {
         let h = self.paper[1];
-        let d = [b[0] - a[0], b[1] - a[1]];
-        let len = d[0].hypot(d[1]);
-        // 退化（a == b）時給定方向，避免 NaN 進 SVG。
-        let dir = if len > 1e-9 {
-            [d[0] / len, d[1] / len]
-        } else {
-            [1.0, 0.0]
-        };
-        let n = [-dir[1], dir[0]]; // 法向：offset 正值往線段左側偏
-        let at = |pt: [f64; 2], along: f64, side: f64| {
-            [
-                pt[0] + dir[0] * along + n[0] * side,
-                pt[1] + dir[1] * along + n[1] * side,
-            ]
-        };
-        let (a2, b2) = (at(a, 0.0, offset), at(b, 0.0, offset));
-        let over = if offset < 0.0 { -1.5 } else { 1.5 }; // 延伸線超出尺寸線一點
-        let arrow = (len * 0.25).min(3.0); // 短尺寸箭頭跟著縮，不互相重疊太多
-        let wing = arrow * 0.3;
-        // 箭頭：尖端在 a2／b2，兩翼往尺寸線內側張開。
-        let segs = [
-            (a2, b2),                              // 尺寸線
-            (a, at(a, 0.0, offset + over)),        // 延伸線 a
-            (b, at(b, 0.0, offset + over)),        // 延伸線 b
-            (a2, at(a2, arrow, wing)),
-            (a2, at(a2, arrow, -wing)),
-            (b2, at(b2, -arrow, wing)),
-            (b2, at(b2, -arrow, -wing)),
-        ];
-        let d = segs
+        let geo = dim_geometry(a, b, offset);
+        let d = geo
+            .segs
             .iter()
             .map(|(s, e)| {
                 format!(
@@ -241,7 +229,7 @@ impl SheetContent {
             })
             .collect::<Vec<_>>()
             .join(" ");
-        let mid = [(a2[0] + b2[0]) / 2.0, (a2[1] + b2[1]) / 2.0];
+        let mid = geo.mid;
         // 文字置中壓在尺寸線上，白描邊（paint-order）遮住底下的線段保持可讀。
         out.push_str(&format!(
             "  <g data-layer=\"{layer}\">\n    \
@@ -256,6 +244,40 @@ impl SheetContent {
     }
 }
 
+/// 尺寸標註的紙上幾何（三種輸出共用）：尺寸線兩端、文字中點與全部線段
+/// （尺寸線、兩條延伸線、箭頭四翼）。
+pub(super) struct DimGeometry {
+    pub a2: [f64; 2],
+    pub mid: [f64; 2],
+    pub segs: [([f64; 2], [f64; 2]); 7],
+}
+
+pub(super) fn dim_geometry(a: [f64; 2], b: [f64; 2], offset: f64) -> DimGeometry {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let len = d[0].hypot(d[1]);
+    // 退化（a == b）時給定方向，避免 NaN 進輸出。
+    let dir = if len > 1e-9 { [d[0] / len, d[1] / len] } else { [1.0, 0.0] };
+    let n = [-dir[1], dir[0]]; // 法向：offset 正值往線段左側偏
+    let at = |pt: [f64; 2], along: f64, side: f64| {
+        [pt[0] + dir[0] * along + n[0] * side, pt[1] + dir[1] * along + n[1] * side]
+    };
+    let (a2, b2) = (at(a, 0.0, offset), at(b, 0.0, offset));
+    let over = if offset < 0.0 { -1.5 } else { 1.5 }; // 延伸線超出尺寸線一點
+    let arrow = (len * 0.25).min(3.0); // 短尺寸箭頭跟著縮，不互相重疊太多
+    let wing = arrow * 0.3;
+    // 箭頭：尖端在 a2／b2，兩翼往尺寸線內側張開。
+    let segs = [
+        (a2, b2),                       // 尺寸線
+        (a, at(a, 0.0, offset + over)), // 延伸線 a
+        (b, at(b, 0.0, offset + over)), // 延伸線 b
+        (a2, at(a2, arrow, wing)),
+        (a2, at(a2, arrow, -wing)),
+        (b2, at(b2, -arrow, wing)),
+        (b2, at(b2, -arrow, -wing)),
+    ];
+    DimGeometry { a2, mid: [(a2[0] + b2[0]) / 2.0, (a2[1] + b2[1]) / 2.0], segs }
+}
+
 /// 折線 path 指令；封閉的 Z 由呼叫端補（Fill 每個 loop 各補一個）。
 fn path_d(points: &[[f64; 2]], p: &dyn Fn([f64; 2]) -> String) -> String {
     points
@@ -267,7 +289,7 @@ fn path_d(points: &[[f64; 2]], p: &dyn Fn([f64; 2]) -> String) -> String {
 }
 
 /// 數字格式化：4 位小數去尾零，不輸出 `-0`、不用科學記號；非有限值退回 0。
-fn fmt(n: f64) -> String {
+pub(super) fn fmt(n: f64) -> String {
     if !n.is_finite() {
         return "0".into();
     }
@@ -295,6 +317,11 @@ fn esc(s: &str) -> String {
     }
     out
 }
+
+#[path = "sheet_dxf.rs"]
+mod dxf;
+#[path = "sheet_pdf.rs"]
+mod pdf;
 
 #[cfg(test)]
 #[path = "sheet_tests.rs"]
