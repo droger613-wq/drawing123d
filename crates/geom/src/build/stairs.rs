@@ -7,9 +7,35 @@ use serde::{Deserialize, Serialize};
 
 const MAX_STEPS: usize = 200;
 /// 折返樓梯兩段之間的空隙。
-const GAP: f64 = 100.0;
+pub(super) const GAP: f64 = 100.0;
 /// 沒指定階數時，一階大約的高度。
 const RISER: f64 = 175.0;
+/// 預設扶手高度（mm）。
+const DEFAULT_RAIL_H: f64 = 900.0;
+
+fn default_rail_h() -> f64 {
+    DEFAULT_RAIL_H
+}
+
+fn is_default_rail_h(v: &f64) -> bool {
+    (*v - DEFAULT_RAIL_H).abs() < 1e-9
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RailSide {
+    #[default]
+    None,
+    Left,
+    Right,
+    Both,
+}
+
+impl RailSide {
+    pub fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -37,6 +63,10 @@ pub struct Stairs {
     pub t: f64,
     #[serde(default)]
     pub shape: StairShape,
+    #[serde(default, skip_serializing_if = "RailSide::is_none")]
+    pub rail: RailSide,
+    #[serde(default = "default_rail_h", skip_serializing_if = "is_default_rail_h")]
+    pub rail_h: f64,
 }
 
 /// 一段樓梯：從 `from` 往 `dir` 走 `treads` 階，起點高 `z`。
@@ -48,7 +78,16 @@ struct Flight {
 
 impl Stairs {
     pub fn new(h: f64) -> Self {
-        Self { w: 1000.0, h, steps: Self::steps_for(h), going: 270.0, t: 150.0, shape: StairShape::Straight }
+        Self {
+            w: 1000.0,
+            h,
+            steps: Self::steps_for(h),
+            going: 270.0,
+            t: 150.0,
+            shape: StairShape::Straight,
+            rail: RailSide::None,
+            rail_h: DEFAULT_RAIL_H,
+        }
     }
 
     pub fn steps_for(h: f64) -> usize {
@@ -65,6 +104,9 @@ impl Stairs {
         let least = if self.shape == StairShape::Straight { 2 } else { 4 };
         if !(least..=MAX_STEPS).contains(&self.steps) {
             return Err("樓梯的階數要在 2～200，轉彎的至少要 4 階".into());
+        }
+        if !self.rail.is_none() && !(self.rail_h.is_finite() && (200.0..=2000.0).contains(&self.rail_h)) {
+            return Err("扶手高度要在 200～2000 mm".into());
         }
         Ok(())
     }
@@ -141,7 +183,36 @@ impl Stairs {
             let params = [("w", w), ("d", d), ("h", t)].map(|(k, v)| (k.to_owned(), v)).into();
             parts.push(operand(Geom::Prim { kind: PrimKind::Box, params }, DMat4::from_translation(at - DVec3::Z * t)));
         }
+        if !self.rail.is_none() {
+            parts.extend(super::stairs_rail::railing_parts(self));
+        }
         Ok(Geom::Bool { op: BoolOp::Union, groups: parts.into_iter().map(|p| vec![p]).collect() })
+    }
+
+    /// 樓梯在上方樓板應開出的水平輪廓（樓梯自己的 XY 座標，逆時針）。
+    pub fn opening_polygon(&self) -> Vec<Vec2> {
+        let hw = self.w / 2.0;
+        match self.shape {
+            StairShape::Straight => {
+                let len = (self.steps.saturating_sub(1)) as f64 * self.going;
+                vec![[-hw, 0.0], [hw, 0.0], [hw, len], [-hw, len]]
+            }
+            StairShape::Left | StairShape::Right => {
+                let first = (self.steps.saturating_sub(1)) / 2;
+                let rest = self.steps.saturating_sub(2).saturating_sub(first);
+                let y = first as f64 * self.going;
+                let len1 = rest as f64 * self.going;
+                if self.shape == StairShape::Left {
+                    vec![[-hw, 0.0], [hw, 0.0], [hw, y + self.w], [-hw - len1, y + self.w], [-hw - len1, y], [-hw, y]]
+                } else {
+                    vec![[-hw, 0.0], [hw, 0.0], [hw, y], [hw + len1, y], [hw + len1, y + self.w], [-hw, y + self.w]]
+                }
+            }
+            StairShape::BackLeft | StairShape::BackRight => {
+                let (min, max) = self.footprint();
+                vec![[min[0], min[1]], [max[0], min[1]], [max[0], max[1]], [min[0], max[1]]]
+            }
+        }
     }
 
     /// 平面上佔的範圍：(最小, 最大)。
@@ -178,6 +249,7 @@ impl Stairs {
         if self.check().is_err() {
             return 0.0;
         }
+        // shortcut: reports stair structural body volume excluding handrails
         let (flights, landing) = self.layout();
         let flights_v: f64 = flights.iter().map(|f| crate::sketch::signed_area_2d(&self.side(f)).abs() * self.w).sum();
         let land_v = landing.map_or(0.0, |(at, [w, d])| w * d * (self.t + self.riser()).min(at.z));

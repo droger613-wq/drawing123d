@@ -171,6 +171,21 @@ impl Wall {
         Some(loops.iter().flatten().map(|p| DVec2::from_array(*p)).collect())
     }
 
+    /// 封閉牆最外圈的逆時針輪廓。
+    pub(super) fn outer_loop(&self) -> Option<Vec<DVec2>> {
+        if !self.closed {
+            return None;
+        }
+        let loops = self.outline(&self.check().ok()?).ok()?;
+        let mut outer = loops.into_iter().max_by(|a, b| {
+            crate::sketch::signed_area_2d(a).abs().total_cmp(&crate::sketch::signed_area_2d(b).abs())
+        })?;
+        if crate::sketch::signed_area_2d(&outer) < 0.0 {
+            outer.reverse();
+        }
+        Some(outer.into_iter().map(DVec2::from_array).collect())
+    }
+
     pub(super) fn geom(&self) -> Result<Geom, String> {
         let segs = self.check()?;
         let loops = self.outline(&segs)?;
@@ -279,7 +294,7 @@ impl Wall {
 }
 
 /// 有沒有不相鄰的兩邊相交。
-fn crosses(loops: &[Vec<Vec2>]) -> bool {
+pub(super) fn crosses(loops: &[Vec<Vec2>]) -> bool {
     let mut edges = Vec::new();
     for (l, pts) in loops.iter().enumerate() {
         let n = pts.len();

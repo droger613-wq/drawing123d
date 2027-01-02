@@ -32,7 +32,8 @@ const TABLE: &[(&str, &str)] = &[
     ("圓弧和相鄰的線要相切；尖角只能是直線接直線", "err.nurbs_core.path_tangent"),
     ("路徑折返得太尖，斜接不起來", "err.nurbs_core.path_sharp"),
     ("轉角太急或路徑太短，斷面會疊到自己", "err.nurbs_core.path_tight"),
-    ("斷面要畫在和路徑交叉的平面上，不能和路徑平行", "err.nurbs_core.profile_parallel"),
+    ("斷面和路徑在同一或平行的平面上，無法繞轉角；請改在垂直於路徑的平面上畫斷面", "err.nurbs_core.profile_coplanar"),
+    ("斷面平面沿著路徑方向平行，無法掃出厚度；請改在垂直於路徑的平面上畫斷面", "err.nurbs_core.profile_parallel"),
     ("斷面要和路徑垂直", "err.nurbs_core.profile_square"),
     ("草圖沒有圖元", "err.nurbs_core.no_entities"),
     ("多個圖元必須首尾相接成一個封閉輪廓", "err.nurbs_core.not_loop"),
@@ -57,12 +58,33 @@ const TABLE: &[(&str, &str)] = &[
     ("控制點數量與 count_u × count_v 不符", "err.nurbs_core.grid_count"),
 ];
 
+/// 含一個 `{a}` 變數的句型：(固定片段, 翻譯 key)。
+const PATTERNS: &[(&[&str], &str)] = &[
+    (&["封閉路徑繞轉角時，斷面要和路徑垂直（90°），目前夾角約 ", "°；請改在垂直於路徑的平面上畫斷面"], "err.nurbs_core.profile_square_closed"),
+    (&["從圓弧開始的路徑，斷面要和起點切線垂直（90°），目前夾角約 ", "°；請改在垂直於起點切線的平面上畫斷面"], "err.nurbs_core.profile_square_arc"),
+];
+
+fn replace_pattern(i18n: &I18n, text: &str) -> String {
+    for &(parts, key) in PATTERNS {
+        if let [pre, post] = parts
+            && let Some(rest) = text.strip_prefix(pre)
+            && let Some(val) = rest.strip_suffix(post)
+        {
+            return i18n.t(key).replace("{a}", val);
+        }
+    }
+    text.to_owned()
+}
+
 /// 把訊息裡的 P4 中文片段換成目前語系的文字；沒有命中的部分原樣保留。
 pub(crate) fn localize(i18n: &I18n, text: &str) -> String {
+    let mut out = replace_pattern(i18n, text);
+    if out != text {
+        return out;
+    }
     // 長的片段先換，避免短片段切掉長句的一部分
-    let mut hits: Vec<(&str, &str)> = TABLE.iter().copied().filter(|(zh, _)| text.contains(*zh)).collect();
+    let mut hits: Vec<(&str, &str)> = TABLE.iter().copied().filter(|(zh, _)| out.contains(*zh)).collect();
     hits.sort_by_key(|(zh, _)| std::cmp::Reverse(zh.len()));
-    let mut out = text.to_owned();
     for (zh, key) in hits {
         out = out.replace(zh, i18n.t(key));
     }
@@ -80,6 +102,11 @@ mod tests {
             assert_eq!(zh.t(key), *text);
             assert_eq!(localize(&zh, text), *text);
         }
+        for &(parts, key) in PATTERNS {
+            assert_eq!(zh.t(key), format!("{}{{a}}{}", parts[0], parts[1]));
+            let sample = format!("{}45{}", parts[0], parts[1]);
+            assert_eq!(localize(&zh, &sample), sample);
+        }
     }
 
     #[test]
@@ -88,6 +115,12 @@ mod tests {
         for (text, _) in TABLE {
             let out = localize(&en, text);
             assert!(out.chars().all(|c| !('\u{4e00}'..='\u{9fff}').contains(&c)), "{text} -> {out}");
+        }
+        for &(parts, _) in PATTERNS {
+            let sample = format!("{}45{}", parts[0], parts[1]);
+            let out = localize(&en, &sample);
+            assert!(out.chars().all(|c| !('\u{4e00}'..='\u{9fff}').contains(&c)), "{sample} -> {out}");
+            assert!(out.contains("45"), "{out}");
         }
     }
 

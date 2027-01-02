@@ -204,3 +204,193 @@ fn components_create_numbered_groups_and_survive_saving() {
     assert_eq!(g_back.name, "三人沙發 1");
     assert_eq!(g_back.children.len(), child_count);
 }
+
+fn rect_slab(x0: f64, y0: f64, x1: f64, y1: f64, t: f64, top: bool) -> Slab {
+    let pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    let entities = (0..4)
+        .map(|i| geom::SketchEntity::Line { id: format!("l{i}"), a: pts[i], b: pts[(i + 1) % 4] })
+        .collect();
+    Slab { entities, point: [(x0 + x1) * 0.5, (y0 + y1) * 0.5], t, top, cuts: Vec::new() }
+}
+
+fn slab_cuts(doc: &Doc, id: &str) -> Vec<geom::build::SlabCut> {
+    match doc.live_build(id) {
+        Some(Build::Slab(s)) => s.cuts.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn stairs_cut_only_the_floor_slab_above_and_update_live() {
+    let mut doc = Doc::default();
+    let mut slab = |z: f64, top: bool| {
+        doc.add_build(Build::Slab(rect_slab(0.0, 0.0, 8000.0, 6000.0, 150.0, top)), Transform { p: [0.0, 0.0, z], ..Default::default() })
+            .unwrap()
+    };
+    let (s1, s2, s3) = (slab(0.0, false), slab(3000.0, true), slab(6000.0, true));
+    let mut st = String::new();
+    edit(&mut doc, |d| {
+        st = d.add_build(Build::Stairs(geom::build::Stairs::new(3000.0)), at(2000.0, 1000.0)).unwrap();
+    });
+    assert!(slab_cuts(&doc, &s1).is_empty(), "一樓樓板不該開孔");
+    assert_eq!(slab_cuts(&doc, &s2).len(), 1, "二樓樓板應自動開孔");
+    assert!(slab_cuts(&doc, &s3).is_empty(), "三樓樓板不該開孔");
+
+    let before_cut = slab_cuts(&doc, &s2)[0].points[0];
+    edit(&mut doc, |d| d.translate(&[st.clone()], [500.0, 200.0, 0.0]));
+    let after_cut = slab_cuts(&doc, &s2)[0].points[0];
+    assert!((after_cut[0] - before_cut[0] - 500.0).abs() < 1e-6 && (after_cut[1] - before_cut[1] - 200.0).abs() < 1e-6);
+
+    edit(&mut doc, |d| d.rotate(&[st.clone()], [0.0, 0.0, 1.0], std::f64::consts::FRAC_PI_2, [2500.0, 1200.0, 0.0]));
+    assert_eq!(slab_cuts(&doc, &s2).len(), 1);
+
+    let Some(Build::Stairs(mut wide)) = doc.live_build(&st).cloned() else { panic!() };
+    wide.w = 1400.0;
+    edit(&mut doc, |d| d.set_build(&st, Build::Stairs(wide)).unwrap());
+    let cut_area = geom::sketch::signed_area_2d(&slab_cuts(&doc, &s2)[0].points).abs();
+    assert!((cut_area - 1400.0 * 16.0 * 270.0).abs() < 1.0, "{cut_area}");
+
+    edit(&mut doc, |d| d.remove(&[st.clone()]));
+    assert!(slab_cuts(&doc, &s2).is_empty(), "刪樓梯應補回樓板");
+
+    // 先有樓梯、後加樓板也應立即開孔
+    let mut s2_new = String::new();
+    edit(&mut doc, |d| {
+        st = d.add_build(Build::Stairs(geom::build::Stairs::new(3000.0)), at(2000.0, 1000.0)).unwrap();
+        s2_new = d.add_build(Build::Slab(rect_slab(0.0, 0.0, 8000.0, 6000.0, 150.0, true)), Transform { p: [0.0, 0.0, 3000.0], ..Default::default() }).unwrap();
+    });
+    assert_eq!(slab_cuts(&doc, &s2_new).len(), 1);
+}
+
+#[test]
+fn hosted_roof_follows_wall_and_detaches_on_move_or_delete() {
+    let mut doc = Doc::default();
+    let rect_path = [[0.0, 0.0], [6000.0, 0.0], [6000.0, 4000.0], [0.0, 4000.0]];
+    let w = doc.add_build(Build::Wall(wall(&rect_path, true)), at(0.0, 0.0)).unwrap();
+    let Some(Build::Wall(wd)) = doc.live_build(&w) else { panic!() };
+    let (mut rf_data, rf_t) = geom::build::Roof::over_wall(wd).unwrap();
+    rf_data.host = Some(w.clone());
+    let rf = doc.add_build(Build::Roof(rf_data), rf_t).unwrap();
+
+    edit(&mut doc, |d| d.translate(&[w.clone()], [1000.0, 500.0, 0.0]));
+    assert_eq!(origin(&doc, &rf), [4000.0, 2500.0, 3000.0]);
+
+    edit(&mut doc, |d| d.rotate(&[w.clone()], [0.0, 0.0, 1.0], std::f64::consts::FRAC_PI_2, [0.0; 3]));
+    assert_eq!(origin(&doc, &rf), [-2500.0, 4000.0, 3000.0]);
+
+    let Some(Build::Wall(mut nw)) = doc.live_build(&w).cloned() else { panic!() };
+    (nw.h, nw.t) = (3600.0, 250.0);
+    nw.set_length(0, 7000.0).unwrap();
+    edit(&mut doc, |d| d.set_build(&w, Build::Wall(nw)).unwrap());
+    let Some(Build::Roof(nr)) = doc.live_build(&rf) else { panic!() };
+    assert!((nr.gable - 250.0).abs() < 1e-6);
+    assert!((doc.world_of(&rf).unwrap().w_axis.z - 3600.0).abs() < 1e-6);
+
+    // 改牆為 L 形，屋頂自動長出輪廓
+    let l_path = vec![[0.0, 0.0], [6000.0, 0.0], [6000.0, 3000.0], [3000.0, 3000.0], [3000.0, 5000.0], [0.0, 5000.0]];
+    let Some(Build::Wall(mut lw)) = doc.live_build(&w).cloned() else { panic!() };
+    lw.path = l_path;
+    edit(&mut doc, |d| d.set_build(&w, Build::Wall(lw)).unwrap());
+    let Some(Build::Roof(lr)) = doc.live_build(&rf) else { panic!() };
+    assert_eq!(lr.outline.len(), 6);
+
+    // 一起複製牆與屋頂：複製出的屋頂改掛複製出的牆
+    let mut made = Vec::new();
+    edit(&mut doc, |d| made = copy(d, &[w.clone(), rf.clone()], [15000.0, 0.0, 0.0]));
+    let copied_w = made.iter().find(|id| matches!(doc.live_build(id), Some(Build::Wall(_)))).unwrap();
+    let copied_rf = made.iter().find(|id| matches!(doc.live_build(id), Some(Build::Roof(_)))).unwrap();
+    let Some(Build::Roof(crf)) = doc.live_build(copied_rf) else { panic!() };
+    assert_eq!(crf.host.as_deref(), Some(copied_w.as_str()));
+
+    // 手動移走屋頂後脫鉤
+    edit(&mut doc, |d| d.translate(&[rf.clone()], [200.0, 0.0, 0.0]));
+    let Some(Build::Roof(detached)) = doc.live_build(&rf) else { panic!() };
+    assert!(detached.host.is_none());
+
+    // 刪牆時掛著的屋頂保留但脫鉤
+    edit(&mut doc, |d| d.remove(&[copied_w.clone()]));
+    let Some(Build::Roof(orphan)) = doc.live_build(copied_rf) else { panic!() };
+    assert!(orphan.host.is_none());
+}
+
+#[test]
+fn stair_slab_overlap_boundary_edge_cases() {
+    // Straight stairs: steps=10, going=300 => run = 9 * 300 = 2700, w = 1000 => x in [-500, 500], y in [0, 2700]
+    let make_stair = || geom::build::Stairs { steps: 10, h: 1800.0, going: 300.0, w: 1000.0, ..geom::build::Stairs::new(1800.0) };
+
+    // 1. External stair directly touching slab's left edge (x = 0) => 0 cuts
+    let mut doc = Doc::default();
+    let s1 = doc
+        .add_build(Build::Slab(rect_slab(0.0, 0.0, 6000.0, 2700.0, 150.0, true)), Transform { p: [0.0, 0.0, 1800.0], ..Default::default() })
+        .unwrap();
+    edit(&mut doc, |d| {
+        d.add_build(Build::Stairs(make_stair()), at(-500.0, 0.0)).unwrap();
+    });
+    assert!(slab_cuts(&doc, &s1).is_empty(), "貼在樓板外側邊緣的樓梯不該開孔");
+
+    // 2. Flush full-span stair (depth matches slab y in [0, 2700], narrower x in [1000, 2000]) => 1 cut
+    let mut doc = Doc::default();
+    let s2 = doc
+        .add_build(Build::Slab(rect_slab(0.0, 0.0, 6000.0, 2700.0, 150.0, true)), Transform { p: [0.0, 0.0, 1800.0], ..Default::default() })
+        .unwrap();
+    edit(&mut doc, |d| {
+        d.add_build(Build::Stairs(make_stair()), at(1500.0, 0.0)).unwrap();
+    });
+    assert_eq!(slab_cuts(&doc, &s2).len(), 1, "滿跨但較窄的樓梯應自動開孔");
+
+    // 3. Exact same footprint stair and slab => 0 cuts (swallowed guard)
+    let mut doc = Doc::default();
+    let s3 = doc
+        .add_build(Build::Slab(rect_slab(-500.0, 0.0, 500.0, 2700.0, 150.0, true)), Transform { p: [0.0, 0.0, 1800.0], ..Default::default() })
+        .unwrap();
+    edit(&mut doc, |d| {
+        d.add_build(Build::Stairs(make_stair()), at(0.0, 0.0)).unwrap();
+    });
+    assert!(slab_cuts(&doc, &s3).is_empty(), "完全覆蓋樓板的樓梯應被 swallowed 防護攔下");
+}
+
+#[test]
+fn new_build_fields_survive_save_and_history_undo() {
+    let mut doc = Doc::default();
+    let l_path = [[0.0, 0.0], [6000.0, 0.0], [6000.0, 3000.0], [3000.0, 3000.0], [3000.0, 5000.0], [0.0, 5000.0]];
+    let w = doc.add_build(Build::Wall(wall(&l_path, true)), at(0.0, 0.0)).unwrap();
+    let Some(Build::Wall(wd)) = doc.live_build(&w) else { panic!() };
+    let (mut rf_data, rf_t) = Roof::over_wall(wd).unwrap();
+    rf_data.host = Some(w.clone());
+    assert_eq!(rf_data.outline.len(), 6);
+    let rf = doc.add_build(Build::Roof(rf_data.clone()), rf_t).unwrap();
+
+    let sl = doc
+        .add_build(Build::Slab(rect_slab(0.0, 0.0, 6000.0, 5000.0, 150.0, true)), Transform { p: [0.0, 0.0, 3000.0], ..Default::default() })
+        .unwrap();
+    let mut st = String::new();
+    let stair_spec = Stairs { rail: geom::build::RailSide::Both, rail_h: 950.0, ..Stairs::new(3000.0) };
+    edit(&mut doc, |d| {
+        st = d.add_build(Build::Stairs(stair_spec.clone()), at(1500.0, 500.0)).unwrap();
+    });
+    assert_eq!(slab_cuts(&doc, &sl).len(), 1);
+    let orig_cuts = slab_cuts(&doc, &sl);
+
+    let json = doc.to_project_json().unwrap();
+    let mut loaded = Doc::default();
+    loaded.load_data(Doc::parse_project_json(&json).unwrap());
+    let Some(Build::Roof(lr)) = loaded.live_build(&rf) else { panic!() };
+    assert_eq!(lr.host.as_deref(), Some(w.as_str()));
+    assert_eq!(lr.outline.len(), 6);
+    assert_eq!(lr.outline, rf_data.outline);
+    let Some(Build::Stairs(lst)) = loaded.live_build(&st) else { panic!() };
+    assert_eq!((lst.rail, lst.rail_h), (geom::build::RailSide::Both, 950.0));
+    assert_eq!(slab_cuts(&loaded, &sl), orig_cuts);
+
+    let mut history = crate::History::default();
+    history.push(&doc.to_data());
+    let restored = history.undo(&doc.to_data()).expect("History::undo must succeed with a Roof in Doc");
+    let mut back = Doc::default();
+    back.load_data(restored);
+    let Some(Build::Roof(br)) = back.live_build(&rf) else { panic!() };
+    assert_eq!(br.host.as_deref(), Some(w.as_str()));
+    assert_eq!(slab_cuts(&back, &sl), orig_cuts);
+}
+
+
+

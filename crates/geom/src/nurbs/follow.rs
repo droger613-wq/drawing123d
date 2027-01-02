@@ -195,12 +195,19 @@ pub(super) fn follow(
     let (at, dir) = start(&mut path, closed, center, n, d, tol)?;
     let square = dir.dot(n.truncate()).abs();
     if square < 0.05 {
-        return Err("斷面要畫在和路徑交叉的平面上，不能和路徑平行".into());
+        if n.truncate().length() < 0.05 {
+            return Err("斷面和路徑在同一或平行的平面上，無法繞轉角；請改在垂直於路徑的平面上畫斷面".into());
+        }
+        return Err("斷面平面沿著路徑方向平行，無法掃出厚度；請改在垂直於路徑的平面上畫斷面".into());
     }
     // 斜的切口只有開頭是直線時留得住，其他地方都和路徑垂直
     let slanted = !closed && !path[0].is_arc();
     if !slanted && square < 0.999 {
-        return Err("斷面要和路徑垂直".into());
+        let deg = square.clamp(0.0, 1.0).asin().to_degrees().round() as i32;
+        if closed {
+            return Err(format!("封閉路徑繞轉角時，斷面要和路徑垂直（90°），目前夾角約 {deg}°；請改在垂直於路徑的平面上畫斷面"));
+        }
+        return Err(format!("從圓弧開始的路徑，斷面要和起點切線垂直（90°），目前夾角約 {deg}°；請改在垂直於起點切線的平面上畫斷面"));
     }
     if closed {
         // 從轉角開始，接縫才不會落在平的面中間

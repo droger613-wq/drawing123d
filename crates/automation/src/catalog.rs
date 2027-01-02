@@ -250,7 +250,7 @@ pub const OPS: &[OpDoc] = &[
     },
     OpDoc {
         name: "add_stairs",
-        summary: "建立樓梯：原點在第一階前緣的中央，往 +Y 走上去。",
+        summary: "建立樓梯：原點在第一階前緣的中央，往 +Y 走上去；會自動在上層樓板開洞，並可加裝扶手。",
         params: &[
             p("height", "number", false, "從這一層到上一層的高度，預設 3000"),
             p("width", "number", false, "寬，預設 1000"),
@@ -258,14 +258,16 @@ pub const OPS: &[OpDoc] = &[
             p("going", "number", false, "踏面深度，預設 270"),
             p("thickness", "number", false, "梯板厚度，預設 150"),
             p("shape", "string", false, "straight、left、right、back_left 或 back_right（經平台轉彎或折返）"),
+            p("rail", "string", false, "扶手位置：none（預設）、left、right 或 both"),
+            p("rail_height", "number", false, "扶手高度（200～2000 mm，預設 900）"),
             p("pos", "[x,y,z]", false, "第一階前緣中央，預設原點"),
             p("turn", "number", false, "繞 Z 軸轉幾度"),
         ],
-        example: r#"{"op":"add_stairs","height":3000,"shape":"left"}"#,
+        example: r#"{"op":"add_stairs","height":3000,"shape":"left","rail":"both"}"#,
     },
     OpDoc {
         name: "edit_stairs",
-        summary: "改樓梯的參數；沒給的欄位不變。階數沒改過時會跟著高度重算。",
+        summary: "改樓梯的參數；沒給的欄位不變。階數沒改過時會跟著高度重算，上方樓板開口會同步更新。",
         params: &[
             p("id", "string", true, "樓梯"),
             p("height", "number", false, "從這一層到上一層的高度"),
@@ -274,12 +276,14 @@ pub const OPS: &[OpDoc] = &[
             p("going", "number", false, "踏面深度0"),
             p("thickness", "number", false, "梯板厚度0"),
             p("shape", "string", false, "straight、left、right、back_left 或 back_right（經平台轉彎或折返）"),
+            p("rail", "string", false, "扶手位置：none、left、right 或 both"),
+            p("rail_height", "number", false, "扶手高度（200～2000 mm）"),
         ],
-        example: r#"{"op":"edit_stairs","id":"$樓梯","width":1200}"#,
+        example: r#"{"op":"edit_stairs","id":"$樓梯","width":1200,"rail":"both"}"#,
     },
     OpDoc {
         name: "add_roof",
-        summary: "建立屋頂。給 wall 就照牆的範圍蓋在牆頂，屋脊沿著長邊；或給 width 和 depth 自己放。",
+        summary: "建立屋頂。給 wall 就照牆的範圍與非長方形輪廓蓋在牆頂，之後牆變動會跟著更新；或給 width 和 depth 自己放。",
         params: &[
             p("wall", "string", false, "用 add_wall 建立的牆"),
             p("width", "number", false, "牆外緣沿屋脊方向的寬；和 depth 一起給"),

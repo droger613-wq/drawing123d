@@ -118,3 +118,34 @@ fn add_component_selects_assigns_storey_and_undoes() {
         .contains("正在編輯零件")
     );
 }
+
+#[test]
+fn slab_opening_and_hosted_roof_undo_atomically() {
+    let mut s = Session::default();
+    let sk = sketch(&mut s, &ROOM);
+    s.execute(Command::BuildWalls { sketch_id: sk.clone(), lines: Vec::new(), spec: WallSpec::default(), consume: false }).unwrap();
+    let wall = s.selection[0].clone();
+    let Some(Build::Wall(wd)) = s.doc.live_build(&wall) else { panic!() };
+    let (mut rf_data, rf_t) = geom::build::Roof::over_wall(wd).unwrap();
+    rf_data.host = Some(wall.clone());
+    let rf_world = doc::mat_to_t(s.doc.world_of(&wall).unwrap() * doc::t_to_mat(&rf_t));
+    s.execute(Command::AddBuild { build: Box::new(Build::Roof(rf_data)), t: rf_world }).unwrap();
+    let roof = s.selection[0].clone();
+    assert!((s.doc.world_of(&roof).unwrap().w_axis.z - 3100.0).abs() < 1e-6);
+
+    s.execute(Command::Translate { ids: vec![wall.clone()], delta: [0.0, 0.0, 500.0] }).unwrap();
+    assert!((s.doc.world_of(&roof).unwrap().w_axis.z - 3600.0).abs() < 1e-6);
+    s.execute(Command::Undo).unwrap();
+    assert!((s.doc.world_of(&roof).unwrap().w_axis.z - 3100.0).abs() < 1e-6);
+
+    s.execute(Command::BuildSlabs { sketch_id: sk, points: vec![[2000.0, 1500.0]], t: 150.0, top: true, consume: false }).unwrap();
+    let slab = s.selection[0].clone();
+    s.execute(Command::Translate { ids: vec![slab.clone()], delta: [0.0, 0.0, 3000.0] }).unwrap();
+    s.execute(Command::AddBuild { build: Box::new(Build::Stairs(geom::build::Stairs::new(3000.0))), t: Transform { p: [2000.0, 500.0, 0.0], ..Default::default() } }).unwrap();
+    let Some(Build::Slab(sl)) = s.doc.live_build(&slab) else { panic!() };
+    assert_eq!(sl.cuts.len(), 1);
+    s.execute(Command::Undo).unwrap();
+    let Some(Build::Slab(sl_after)) = s.doc.live_build(&slab) else { panic!() };
+    assert!(sl_after.cuts.is_empty());
+}
+

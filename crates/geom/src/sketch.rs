@@ -16,7 +16,7 @@ pub use curve::*;
 pub use axis_snap::snap_loops_to_axis;
 pub use cells::{in_hollow, profile_at, region_entities};
 pub use edit::{intersect_entities, trim_entity, extend_entity, fillet_corner, offset_entity};
-pub(crate) use edit::point_in_poly_2d;
+pub use edit::point_in_poly_2d;
 pub use mesh_chain::{tangent_edge_chain, tangent_face_chain, sorted_unique_u32};
 
 /// 將草圖圖元取樣成 2D 折線點串（封閉圖元首尾重合）。

@@ -5,21 +5,21 @@
 
 use crate::{Doc, GroupNode, SceneNode, SolidNode, mat_to_t, new_id, t_to_mat};
 use geom::MaterialSpec;
-use geom::build::{Build, Cut, Opening, OpeningKind, Spot, Wall};
+use geom::build::{Build, Cut, Opening, OpeningKind, Roof, Slab, Spot, Stairs, Wall};
 use glam::{DMat4, DVec3};
 use std::collections::HashMap;
 
 /// 場景裡的一面牆。
 #[derive(Clone, Debug)]
-struct Standing {
-    world: DMat4,
-    wall: Wall,
+pub(super) struct Standing {
+    pub(super) world: DMat4,
+    pub(super) wall: Wall,
     /// 形狀還是由參數決定；被別的工具改過就不再開洞。
-    live: bool,
+    pub(super) live: bool,
 }
 
 impl Standing {
-    fn same_place(&self, o: &Self) -> bool {
+    pub(super) fn same_place(&self, o: &Self) -> bool {
         let plain = |w: &Wall| Wall { cuts: Vec::new(), ..w.clone() };
         self.world.abs_diff_eq(o.world, 1e-9) && plain(&self.wall) == plain(&o.wall)
     }
@@ -29,6 +29,33 @@ impl Standing {
         let half = if o.turn { DMat4::from_rotation_z(std::f64::consts::PI) } else { DMat4::IDENTITY };
         Some(self.world * self.wall.place(&o.spot)? * half)
     }
+}
+
+/// 場景裡的一塊樓板。
+#[derive(Clone, Debug)]
+pub(super) struct StandingSlab {
+    pub(super) world: DMat4,
+    pub(super) slab: Slab,
+    pub(super) live: bool,
+}
+
+/// 場景裡的一座樓梯。
+#[derive(Clone, Debug)]
+pub(super) struct StandingStairs {
+    pub(super) id: String,
+    pub(super) world: DMat4,
+    pub(super) stairs: Stairs,
+    pub(super) live: bool,
+}
+
+/// 場景裡的一個屋頂。
+#[derive(Clone, Debug)]
+pub(super) struct HostedRoof {
+    pub(super) id: String,
+    pub(super) world: DMat4,
+    pub(super) parent: DMat4,
+    pub(super) roof: Roof,
+    pub(super) live: bool,
 }
 
 /// 場景裡的一個門窗。
@@ -42,10 +69,13 @@ struct Hung {
     opened: bool,
 }
 
-/// 某一刻的牆與門窗。
+/// 某一刻的牆、樓板、樓梯、屋頂與門窗。
 #[derive(Clone, Debug, Default)]
 pub struct BuildFrames {
-    walls: HashMap<String, Standing>,
+    pub(super) walls: HashMap<String, Standing>,
+    pub(super) slabs: HashMap<String, StandingSlab>,
+    pub(super) stairs: Vec<StandingStairs>,
+    pub(super) roofs: Vec<HostedRoof>,
     hung: Vec<Hung>,
 }
 
@@ -53,9 +83,23 @@ impl BuildFrames {
     fn walk(&mut self, nodes: &[SceneNode], parent: DMat4) {
         for n in nodes {
             match n {
-                SceneNode::Solid(SolidNode { id, t, build: Some(b @ Build::Wall(wall)), geom, .. }) => {
+                SceneNode::Solid(SolidNode { id, t, build: Some(b), geom, .. }) => {
                     let live = b.geom().is_ok_and(|g| g == *geom);
-                    self.walls.insert(id.clone(), Standing { world: parent * t_to_mat(t), wall: wall.clone(), live });
+                    let world = parent * t_to_mat(t);
+                    match b {
+                        Build::Wall(wall) => {
+                            self.walls.insert(id.clone(), Standing { world, wall: wall.clone(), live });
+                        }
+                        Build::Slab(slab) => {
+                            self.slabs.insert(id.clone(), StandingSlab { world, slab: slab.clone(), live });
+                        }
+                        Build::Stairs(stairs) => {
+                            self.stairs.push(StandingStairs { id: id.clone(), world, stairs: stairs.clone(), live });
+                        }
+                        Build::Roof(roof) => {
+                            self.roofs.push(HostedRoof { id: id.clone(), world, parent, roof: roof.clone(), live });
+                        }
+                    }
                 }
                 SceneNode::Group(g) => {
                     let world = parent * t_to_mat(&g.t);
@@ -168,13 +212,21 @@ fn refill(g: &mut GroupNode, o: &Opening) {
         .collect();
 }
 
-/// 門窗改掛到 `wall` 對應的牆；對應不到就不掛。
+/// 門窗與屋頂改掛到 `wall` 對應的牆；對應不到就不掛。
 pub(crate) fn rehost_openings(n: &mut SceneNode, wall: &dyn Fn(&String) -> Option<String>) {
-    if let SceneNode::Group(g) = n {
-        if let Some(o) = &mut g.opening {
-            o.host = o.host.take().and_then(|h| wall(&h));
+    match n {
+        SceneNode::Group(g) => {
+            if let Some(o) = &mut g.opening {
+                o.host = o.host.take().and_then(|h| wall(&h));
+            }
+            g.children.iter_mut().for_each(|c| rehost_openings(c, wall));
         }
-        g.children.iter_mut().for_each(|c| rehost_openings(c, wall));
+        SceneNode::Solid(s) => {
+            if let Some(Build::Roof(r)) = &mut s.build {
+                r.host = r.host.take().and_then(|h| wall(&h));
+            }
+        }
+        _ => {}
     }
 }
 
@@ -224,6 +276,7 @@ impl Doc {
         let old = self.live_build(id).ok_or("這個物件的形狀已經不是由建築元件的參數決定")?;
         match (&mut build, old) {
             (Build::Wall(new), Build::Wall(old)) => new.cuts.clone_from(&old.cuts),
+            (Build::Slab(new), Build::Slab(old)) => new.cuts.clone_from(&old.cuts),
             (new, old) if std::mem::discriminant(new) == std::mem::discriminant(old) => {}
             _ => return Err("不能換成另一種建築元件".into()),
         }
@@ -371,29 +424,31 @@ impl Doc {
         out
     }
 
-    /// 指令做完後：門窗貼回牆上，洞有變的牆重算。
+    /// 指令做完後：門窗貼回牆上並重算牆洞，樓梯上方樓板自動開口，屋頂隨牆更新。
     pub fn settle_openings(&mut self, before: &BuildFrames) {
         let mut now = self.build_frames();
-        if now.hung.is_empty() && before.hung.is_empty() && now.walls.values().all(|w| w.wall.cuts.is_empty()) {
-            return;
-        }
-        for i in 0..now.hung.len() {
-            let h = &now.hung[i];
-            let Some(o) = (!h.opened).then(|| now.settled(before, h)).flatten() else { continue };
-            let world = o.host.as_ref().and_then(|w| now.walls[w].place(&o)).unwrap_or(h.world);
-            if o != h.opening || !world.abs_diff_eq(h.world, 1e-9) {
-                let (id, at) = (h.id.clone(), h.parent.inverse() * world);
-                now.hung[i].opening = o.clone();
-                self.put_opening(&id, o, at);
+        let has_openings = !now.hung.is_empty() || !before.hung.is_empty() || now.walls.values().any(|w| !w.wall.cuts.is_empty());
+        if has_openings {
+            for i in 0..now.hung.len() {
+                let h = &now.hung[i];
+                let Some(o) = (!h.opened).then(|| now.settled(before, h)).flatten() else { continue };
+                let world = o.host.as_ref().and_then(|w| now.walls[w].place(&o)).unwrap_or(h.world);
+                if o != h.opening || !world.abs_diff_eq(h.world, 1e-9) {
+                    let (id, at) = (h.id.clone(), h.parent.inverse() * world);
+                    now.hung[i].opening = o.clone();
+                    self.put_opening(&id, o, at);
+                }
+            }
+            for (id, w) in now.walls.iter().filter(|(_, w)| w.live) {
+                let cuts = now.cuts(id);
+                let touched = !before.walls.contains_key(id) || cuts != before.cuts(id);
+                if touched && cuts != w.wall.cuts {
+                    self.recut(id, cuts);
+                }
             }
         }
-        for (id, w) in now.walls.iter().filter(|(_, w)| w.live) {
-            let cuts = now.cuts(id);
-            let touched = !before.walls.contains_key(id) || cuts != before.cuts(id);
-            if touched && cuts != w.wall.cuts {
-                self.recut(id, cuts);
-            }
-        }
+        crate::build_settle::settle_slab_cuts(self, before, &now);
+        crate::build_settle::settle_roofs(self, before, &now);
     }
 
     fn recut(&mut self, id: &str, cuts: Vec<Cut>) {

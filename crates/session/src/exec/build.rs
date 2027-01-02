@@ -85,7 +85,7 @@ impl Session {
         if points.is_empty() {
             return Err("樓板要有封閉的範圍".into());
         }
-        let slab = |p: &Vec2| Slab { entities: sk.profile_at(*p), point: *p, t, top };
+        let slab = |p: &Vec2| Slab { entities: sk.profile_at(*p), point: *p, t, top, cuts: Vec::new() };
         let slabs: Vec<Slab> = points.iter().map(slab).collect();
         self.build_edit("已把封閉的範圍變成樓板", |doc| {
             let made = slabs.into_iter().map(|s| doc.add_build(Build::Slab(s), at.clone())).collect();

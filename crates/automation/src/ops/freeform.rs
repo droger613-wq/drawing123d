@@ -100,7 +100,14 @@ fn build(session: &Session, spec: &NurbsSpec<'_>) -> Result<NurbsSurfaceData, Ap
     }
     if matches!(kind, NurbsKind::Sweep) {
         let ((a, wa), (b, wb)) = (placed(session, &ids[0])?, placed(session, &ids[1])?);
-        let around = geom::nurbs::sweep_around((a, &wa), (b, &wb), SWEEP_TOUCH_TOL).map_err(|e| ApiError::new(Code::Op, e))?;
+        let around = geom::nurbs::sweep_around((a, &wa), (b, &wb), SWEEP_TOUCH_TOL).map_err(|e| {
+            let err = ApiError::new(Code::Op, e.clone());
+            if e.contains("垂直") || e.contains("平行") {
+                err.with_hint("繞轉角掃掠時，斷面草圖的平面要與路徑起點方向垂直（可用草圖的 rot_deg 調整平面角度）")
+            } else {
+                err
+            }
+        })?;
         if let Some(surface) = around {
             return Ok(surface);
         }

@@ -531,9 +531,13 @@ impl Doc {
                     }
                     g.children.iter_mut().for_each(|c| rehost(c, map));
                 }
+                SceneNode::Solid(s) => {
+                    if let Some(geom::build::Build::Roof(r)) = &mut s.build {
+                        r.host = r.host.take().and_then(|h| map.get(&h).cloned());
+                    }
+                }
                 // 組裝的 parent 已在 reid 時 remap
-                SceneNode::Assembly(_) => {}
-                SceneNode::Solid(_) | SceneNode::Instance(_) => {}
+                SceneNode::Assembly(_) | SceneNode::Instance(_) => {}
             }
         }
         let mut map = HashMap::new();

@@ -116,6 +116,8 @@ pub enum Op {
         going: Option<f64>,
         thickness: Option<f64>,
         shape: Option<geom::build::StairShape>,
+        rail: Option<geom::build::RailSide>,
+        rail_height: Option<f64>,
         #[serde(default)]
         pos: [f64; 3],
         #[serde(default)]
@@ -129,6 +131,8 @@ pub enum Op {
         going: Option<f64>,
         thickness: Option<f64>,
         shape: Option<geom::build::StairShape>,
+        rail: Option<geom::build::RailSide>,
+        rail_height: Option<f64>,
     },
     AddRoof {
         wall: Option<String>,
