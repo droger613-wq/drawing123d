@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.62.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.63.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -233,6 +233,15 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **推拉面（P）**：可直接拉草圖的封閉區域，畫完矩形不必先離開草圖。
 - **快捷鍵**：Space 選取、L 線、R 矩形、C 圓、A 弧、F 偏移、P 推拉、E 橡皮擦、M 移動、Q 旋轉、S 縮放、T 測量、B 顏料桶、O 環繞、H 平移、Z 縮放視角、Shift+Z 全部顯示。
 - **尚未完成**：建築CAD模式的第三階段還沒開始。
+
+## 0.63.0 建築功能：牆、樓層、數量表、元件庫、剖面與圖紙
+
+- **建築工具**：牆、樓板、門窗、樓梯（含自動開口與扶手）、屋頂（隨牆與非長方形輪廓）、樓層。
+- **數量表**：物件樹分頁統計零件與建築元件，可匯出 CSV。
+- **現成元件庫**：24 種程式產生的門窗與家具，直接放進場景。
+- **存檔剖面**：多個剖面存進專案檔，儲存／套用／改名／更新／刪除，舊檔照開。
+- **圖紙**：圖紙資料（紙張、比例、標題欄、平面／立面／剖面視圖）存進專案檔，CLI／MCP 可建圖紙並匯出 SVG；圖紙編輯畫面與 DXF／PDF 輸出在後續版本。
+- **教材**：範例 12～20（建築功能、擬真圖、圖紙）。
 
 ## 0.62.0 擬真算繪：柔和陰影、自然反光、算得更快
 

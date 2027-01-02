@@ -1,6 +1,6 @@
 [package]
 name = "play"
-version = "0.62.0"
+version = "0.63.0"
 edition = "2024"
 
 # 執行互動：節點、積木、動畫段落與鏡頭，不碰畫面與聲音裝置。
