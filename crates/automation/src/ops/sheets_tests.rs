@@ -110,7 +110,7 @@ fn sheet_with_plan_elevation_section_and_svg_export() {
     assert!(views.iter().all(|v| v["id"].as_str().is_some_and(|id| !id.is_empty())));
 
     // 沒給 path：SVG 內容直接當訊息回來。
-    let out = run(&mut api, &mut s, &[json!({ "op": "export_sheet", "sheet": "$圖紙" })]);
+    let out = run(&mut api, &mut s, &[json!({ "op": "export_sheet", "sheet": "圖紙 1" })]);
     let svg = out["results"][0]["message"].as_str().unwrap();
     assert!(svg.contains("width=\"420mm\""), "A3 橫式寬 420mm：{svg}");
     assert!(svg.contains("一樓圖") && svg.contains("A3 1:50"), "{svg}");
