@@ -349,4 +349,48 @@ fn stair_slab_overlap_boundary_edge_cases() {
     assert!(slab_cuts(&doc, &s3).is_empty(), "完全覆蓋樓板的樓梯應被 swallowed 防護攔下");
 }
 
+#[test]
+fn new_build_fields_survive_save_and_history_undo() {
+    let mut doc = Doc::default();
+    let l_path = [[0.0, 0.0], [6000.0, 0.0], [6000.0, 3000.0], [3000.0, 3000.0], [3000.0, 5000.0], [0.0, 5000.0]];
+    let w = doc.add_build(Build::Wall(wall(&l_path, true)), at(0.0, 0.0)).unwrap();
+    let Some(Build::Wall(wd)) = doc.live_build(&w) else { panic!() };
+    let (mut rf_data, rf_t) = Roof::over_wall(wd).unwrap();
+    rf_data.host = Some(w.clone());
+    assert_eq!(rf_data.outline.len(), 6);
+    let rf = doc.add_build(Build::Roof(rf_data.clone()), rf_t).unwrap();
+
+    let sl = doc
+        .add_build(Build::Slab(rect_slab(0.0, 0.0, 6000.0, 5000.0, 150.0, true)), Transform { p: [0.0, 0.0, 3000.0], ..Default::default() })
+        .unwrap();
+    let mut st = String::new();
+    let stair_spec = Stairs { rail: geom::build::RailSide::Both, rail_h: 950.0, ..Stairs::new(3000.0) };
+    edit(&mut doc, |d| {
+        st = d.add_build(Build::Stairs(stair_spec.clone()), at(1500.0, 500.0)).unwrap();
+    });
+    assert_eq!(slab_cuts(&doc, &sl).len(), 1);
+    let orig_cuts = slab_cuts(&doc, &sl);
+
+    let json = doc.to_project_json().unwrap();
+    let mut loaded = Doc::default();
+    loaded.load_data(Doc::parse_project_json(&json).unwrap());
+    let Some(Build::Roof(lr)) = loaded.live_build(&rf) else { panic!() };
+    assert_eq!(lr.host.as_deref(), Some(w.as_str()));
+    assert_eq!(lr.outline.len(), 6);
+    assert_eq!(lr.outline, rf_data.outline);
+    let Some(Build::Stairs(lst)) = loaded.live_build(&st) else { panic!() };
+    assert_eq!((lst.rail, lst.rail_h), (geom::build::RailSide::Both, 950.0));
+    assert_eq!(slab_cuts(&loaded, &sl), orig_cuts);
+
+    let mut history = crate::History::default();
+    history.push(&doc.to_data());
+    let restored = history.undo(&doc.to_data()).expect("History::undo must succeed with a Roof in Doc");
+    let mut back = Doc::default();
+    back.load_data(restored);
+    let Some(Build::Roof(br)) = back.live_build(&rf) else { panic!() };
+    assert_eq!(br.host.as_deref(), Some(w.as_str()));
+    assert_eq!(slab_cuts(&back, &sl), orig_cuts);
+}
+
+
 
