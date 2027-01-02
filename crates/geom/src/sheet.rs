@@ -297,4 +297,5 @@ fn esc(s: &str) -> String {
 }
 
 #[cfg(test)]
-mod sheet_tests;
+#[path = "sheet_tests.rs"]
+mod tests;
