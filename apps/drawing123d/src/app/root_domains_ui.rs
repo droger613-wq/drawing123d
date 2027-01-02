@@ -10,6 +10,7 @@ use viewport_egui::{SketchFillOverlay, ThickLineSegment};
 use super::state::App;
 use crate::ai_panel::{AiCore, AiCtx, AiExit};
 use crate::analysis_ui::{AnalysisCore, AnalysisCtx, AnalysisExit};
+use crate::sheet_ui::{SheetCore, SheetCtx, SheetExit};
 use crate::modeling_ui::{ModelingCore, ModelingCtx, ModelingExit};
 use crate::library_panel::{DefEvent, DefRow, DefTexts, DefView, LibraryExit};
 use crate::material_library::{MatlibCore, MatlibCtx, MatlibExit};
@@ -210,6 +211,43 @@ impl App {
 
     pub(crate) fn toggle_contact_check(&mut self) {
         self.analysis.contact_open = !self.analysis.contact_open;
+    }
+
+    // ---------- 圖紙編輯 ----------
+
+    pub(crate) fn toggle_sheet_editor(&mut self) {
+        self.sheet_ui.open = !self.sheet_ui.open;
+    }
+
+    pub(crate) fn sheet_window_ui(&mut self, ctx: &egui::Context) {
+        if !self.sheet_ui.open {
+            return;
+        }
+        let mut exits: Vec<SheetExit> = Vec::new();
+        {
+            let mut sheet_ctx = SheetCtx {
+                state: &mut self.sheet_ui,
+                core: SheetCore {
+                    doc: &self.session.doc,
+                    i18n: &self.i18n,
+                    editing: self.session.part_editing().is_some()
+                        || self.session.shared_hole_editing().is_some(),
+                    doc_rev: self.doc_rev,
+                },
+                exits: &mut exits,
+            };
+            sheet_ctx.sheet_window_ui(ctx);
+        }
+        for exit in exits {
+            match exit {
+                SheetExit::SetOk(msg) => self.set_ok(msg),
+                SheetExit::SetErr(msg) => self.set_err(msg),
+                SheetExit::Sheet(edit) => {
+                    self.exec(session::Command::Sheet(edit));
+                    self.sheet_ui.force_resync();
+                }
+            }
+        }
     }
 
     // ---------- 網格造型 ----------

@@ -107,6 +107,13 @@ pub fn sheet_content(doc: &Doc, kernel: &mut Kernel, sheet: &Sheet) -> Result<Sh
     for view in &sheet.views {
         add_view(&mut content, doc, kernel, &solids, sheet, view)?;
     }
+    for dim in &sheet.dims {
+        let Some(view) = sheet.views.iter().find(|v| v.id == dim.view_id) else { continue };
+        let scale = check_scale(view.scale_den.unwrap_or(sheet.scale_den))?;
+        let at = |p: [f64; 2]| [view.pos[0] + p[0], view.pos[1] + p[1]];
+        let len = (dim.b[0] - dim.a[0]).hypot(dim.b[1] - dim.a[1]) * scale;
+        content.dim("dim", at(dim.a), at(dim.b), dim.offset, format_den((len * 10.0).round() / 10.0));
+    }
     Ok(content)
 }
 

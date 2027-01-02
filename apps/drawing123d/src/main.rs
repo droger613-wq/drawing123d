@@ -49,6 +49,7 @@ mod recorder;
 mod resize_ctrl;
 mod scene_msg;
 mod section_sketch_ctrl;
+mod sheet_ui;
 mod shared_holes;
 mod side_panels;
 mod sketch_ctrl;

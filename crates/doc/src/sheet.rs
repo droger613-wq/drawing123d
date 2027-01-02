@@ -81,6 +81,25 @@ impl SheetView {
     }
 }
 
+/// 圖紙尺寸：綁一個視圖，`a`／`b` 是相對視圖左下角的紙上座標（mm），
+/// 視圖拖動時尺寸跟著走；`offset` 是尺寸線沿法向偏移（mm，正負決定側邊）。
+/// 顯示文字不存：出圖時以紙上距離 × 視圖比例算實際長度（mm）。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SheetDim {
+    pub id: String,
+    pub view_id: String,
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+    pub offset: f64,
+}
+
+impl SheetDim {
+    /// 新尺寸，id 留空，加入圖紙時發號。
+    pub fn new(view_id: String, a: [f64; 2], b: [f64; 2], offset: f64) -> Self {
+        Self { id: String::new(), view_id, a, b, offset }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sheet {
     pub id: String,
@@ -96,6 +115,9 @@ pub struct Sheet {
     pub subtitle: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub views: Vec<SheetView>,
+    /// 尺寸（版號 22 才有）；空時不寫入，舊檔照開。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dims: Vec<SheetDim>,
 }
 
 fn good_scale(scale_den: f64) -> bool {
@@ -133,6 +155,15 @@ fn check_view(view: &SheetView, sections: &[SectionView], storeys: &Storeys) -> 
     check_refs(&view.kind, sections, storeys)
 }
 
+fn check_dim(sheet: &Sheet, dim: &SheetDim) -> Result<(), String> {
+    if sheet.views.iter().all(|v| v.id != dim.view_id) {
+        return Err("找不到這個圖紙視圖".into());
+    }
+    let finite = dim.a.iter().chain(&dim.b).all(|v| v.is_finite()) && dim.offset.is_finite();
+    let apart = (dim.b[0] - dim.a[0]).hypot(dim.b[1] - dim.a[1]) > 1e-9;
+    if finite && apart { Ok(()) } else { Err("圖紙尺寸的兩點不能重合，數值必須是有限數值".into()) }
+}
+
 /// 讀檔時的檢查：id 與名稱不重複、比例／位置／標題合理、引用存在。
 pub(crate) fn check_sheets(list: &[Sheet], sections: &[SectionView], storeys: &Storeys) -> Result<(), String> {
     let (mut ids, mut names) = (HashSet::new(), HashSet::new());
@@ -157,6 +188,12 @@ pub(crate) fn check_sheets(list: &[Sheet], sections: &[SectionView], storeys: &S
             if !good {
                 return Err("檔案裡的圖紙清單不正確".into());
             }
+        }
+        for dim in &sheet.dims {
+            if !dim.id.is_empty() && ids.insert(dim.id.as_str()) && check_dim(sheet, dim).is_ok() {
+                continue;
+            }
+            return Err("檔案裡的圖紙清單不正確".into());
         }
     }
     list.iter().flat_map(|s| &s.views).try_for_each(|v| check_refs(&v.kind, sections, storeys))
@@ -192,6 +229,12 @@ impl Doc {
         !self.sheets.is_empty() || self.scenes.parked().any(|c| !c.sheets.is_empty())
     }
 
+    /// 任一場景的圖紙有尺寸（版號 22 才認得）。
+    pub(crate) fn has_sheet_dims(&self) -> bool {
+        self.sheets.iter().any(|s| !s.dims.is_empty())
+            || self.scenes.parked().any(|c| c.sheets.iter().any(|s| !s.dims.is_empty()))
+    }
+
     fn sheet_index(&self, id: &str) -> Result<usize, String> {
         self.sheets.iter().position(|s| s.id == id).ok_or_else(|| "找不到這張圖紙".into())
     }
@@ -209,7 +252,7 @@ impl Doc {
 
     /// 目前場景全部圖紙與視圖用過的 id。
     fn sheet_ids(&self) -> HashSet<String> {
-        self.sheets.iter().flat_map(|s| std::iter::once(&s.id).chain(s.views.iter().map(|v| &v.id))).cloned().collect()
+        self.sheets.iter().flat_map(|s| std::iter::once(&s.id).chain(s.views.iter().map(|v| &v.id)).chain(s.dims.iter().map(|d| &d.id))).cloned().collect()
     }
 
     /// 新增一張圖紙；沒給名稱就自動編號。先全部驗證再落筆，失敗不留痕。回傳新圖紙的 id。
@@ -254,6 +297,7 @@ impl Doc {
             title: title.to_owned(),
             subtitle: subtitle.to_owned(),
             views,
+            dims: Vec::new(),
         };
         self.sheets.push(sheet);
         Ok(id)
@@ -322,6 +366,51 @@ impl Doc {
             .position(|v| v.id == view_id)
             .ok_or_else(|| "找不到這個圖紙視圖".to_string())?;
         self.sheets[i].views.remove(j);
+        self.sheets[i].dims.retain(|d| d.view_id != view_id);
+        Ok(())
+    }
+
+    /// 拖曳放開時改視圖紙上位置（單筆 Undo 由 session 保證）。
+    pub fn move_sheet_view(&mut self, id: &str, view_id: &str, pos: [f64; 2]) -> Result<(), String> {
+        if !pos.iter().all(|v| v.is_finite()) {
+            return Err("圖紙位置必須是有限數值".into());
+        }
+        let i = self.sheet_index(id)?;
+        let view = self.sheets[i].views.iter_mut().find(|v| v.id == view_id)
+            .ok_or_else(|| "找不到這個圖紙視圖".to_string())?;
+        view.pos = pos;
+        Ok(())
+    }
+
+    /// 在圖紙上加一個尺寸；id 空的或撞到已有的就發新號。回傳尺寸的 id。
+    pub fn add_sheet_dim(&mut self, id: &str, mut dim: SheetDim) -> Result<String, String> {
+        let i = self.sheet_index(id)?;
+        check_dim(&self.sheets[i], &dim)?;
+        let mut taken = self.sheet_ids();
+        if dim.id.is_empty() || taken.contains(&dim.id) {
+            dim.id = unused_id("dim", &mut taken);
+        }
+        let dim_id = dim.id.clone();
+        self.sheets[i].dims.push(dim);
+        Ok(dim_id)
+    }
+
+    pub fn update_sheet_dim_offset(&mut self, id: &str, dim_id: &str, offset: f64) -> Result<(), String> {
+        if !offset.is_finite() {
+            return Err("圖紙尺寸的兩點不能重合，數值必須是有限數值".into());
+        }
+        let i = self.sheet_index(id)?;
+        let dim = self.sheets[i].dims.iter_mut().find(|d| d.id == dim_id)
+            .ok_or_else(|| "找不到這個圖紙尺寸".to_string())?;
+        dim.offset = offset;
+        Ok(())
+    }
+
+    pub fn remove_sheet_dim(&mut self, id: &str, dim_id: &str) -> Result<(), String> {
+        let i = self.sheet_index(id)?;
+        let j = self.sheets[i].dims.iter().position(|d| d.id == dim_id)
+            .ok_or_else(|| "找不到這個圖紙尺寸".to_string())?;
+        self.sheets[i].dims.remove(j);
         Ok(())
     }
 

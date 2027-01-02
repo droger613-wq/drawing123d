@@ -339,6 +339,7 @@ pub(crate) struct App {
     pub(super) ai: ai_panel::AiState,
     pub(super) modeling: modeling_ui::ModelingState,
     pub(super) analysis: analysis_ui::AnalysisState,
+    pub(super) sheet_ui: crate::sheet_ui::SheetUiState,
     /// 動畫分頁、錄製與播放預覽（0.32.0，見 anim_ctrl.rs）。
     pub(crate) anim: anim_ctrl::AnimState,
     /// 互動節點：放置、自由度與拖拉預覽（見 app/interact_ui.rs）。
@@ -437,6 +438,7 @@ impl App {
             ai: ai_panel::AiState::default(),
             modeling: modeling_ui::ModelingState::default(),
             analysis: analysis_ui::AnalysisState::default(),
+            sheet_ui: Default::default(),
             anim: anim_ctrl::AnimState::default(),
             interact: Default::default(),
             shots: Default::default(),

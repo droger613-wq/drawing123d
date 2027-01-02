@@ -64,6 +64,7 @@ pub(crate) enum Act {
     Shell,
     MeshModeling,
     SectionQuery,
+    SheetEditor,
     ContactCheck,
     Deviation,
     Align,
@@ -147,6 +148,7 @@ impl Act {
                 | Act::Snap
                 | Act::Measure(_)
                 | Act::SectionQuery
+                | Act::SheetEditor
                 | Act::ContactCheck
                 | Act::Deviation
                 | Act::NewDoc
@@ -505,6 +507,7 @@ impl App {
             Act::Shell => self.arm_or_start(Armed::Shell),
             Act::MeshModeling => self.toggle_modeling_window(),
             Act::SectionQuery => self.toggle_section_query(),
+            Act::SheetEditor => self.toggle_sheet_editor(),
             Act::ContactCheck => self.toggle_contact_check(),
             Act::Deviation => self.toggle_deviation(),
             Act::Align => self.toggle_align(),

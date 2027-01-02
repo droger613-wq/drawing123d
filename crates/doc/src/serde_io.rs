@@ -496,6 +496,7 @@ impl Doc {
         let custom_data = !used_materials.is_empty()
             || !used_textures.is_empty()
             || self.nodes_need_custom_material_format();
+        // 版本 22 才認得圖紙尺寸：0.63.0 讀到會忽略 dims、存回就遺失。
         // 版本 21 才認得標記、鎖定、樓層、存檔的剖面與圖紙、貼在面上的草圖、區塊顏色、單面材質與分面的曲面：舊版讀到會忽略、存回就遺失。
         // 版本 20 才認得自訂屬性：舊版讀到會忽略、存回就遺失。
         // 版本 19 才認得人物的骨架與動作：舊版讀到會忽略、存回就遺失。
@@ -518,7 +519,9 @@ impl Doc {
         let scenes = (!self.scenes.is_plain()).then(|| self.scenes.clone());
         let rigs = self.used_rigs();
         let split = solids.iter().any(|f| f.geom.has_split_nurbs());
-        let version = if self.has_face_sketches() || self.has_face_paints() || self.has_marks() || self.has_storeys() || self.has_sections() || self.has_sheets() || self.has_builds() || split {
+        let version = if self.has_sheet_dims() {
+            22
+        } else if self.has_face_sketches() || self.has_face_paints() || self.has_marks() || self.has_storeys() || self.has_sections() || self.has_sheets() || self.has_builds() || split {
             21
         } else if self.has_props() {
             20
@@ -584,7 +587,7 @@ impl Doc {
         if p.format != "Drawing123D" && p.format != "Design123" {
             return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
         }
-        if p.version > 21 {
+        if p.version > 22 {
             return Err("這個專案檔是較新版本建立的，無法開啟".into());
         }
         // 檔案內座標永遠是 mm（顯示單位存在 doc.display_unit）；

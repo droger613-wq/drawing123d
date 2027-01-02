@@ -96,6 +96,13 @@ impl SheetContent {
         });
     }
 
+    pub fn dim(&mut self, layer: &str, a: [f64; 2], b: [f64; 2], offset: f64, text: impl Into<String>) {
+        self.prims.push(SheetPrim {
+            layer: layer.into(),
+            kind: SheetPrimKind::Dim { a, b, offset, text: text.into() },
+        });
+    }
+
     /// 序列化為 SVG：width/height 以 mm 宣告、viewBox 同紙張尺寸，
     /// 紙上 y 向上轉 SVG y 向下（`h - y`）。座標即紙上 mm，1:1 列印不縮放。
     pub fn to_svg(&self) -> String {

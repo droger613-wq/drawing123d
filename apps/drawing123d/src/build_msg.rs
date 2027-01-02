@@ -69,6 +69,8 @@ pub(crate) const EXACT: &[(&str, &str)] = &[
     ("找不到這個圖紙視圖", "err.core_session.sheet_view_missing"),
     ("圖紙標題最多 60 字", "err.core_session.sheet_title"),
     ("這個剖面被圖紙使用，請先從圖紙移除", "err.core_session.sheet_section_used"),
+    ("圖紙尺寸的兩點不能重合，數值必須是有限數值", "err.core_session.sheet_dim"),
+    ("找不到這個圖紙尺寸", "err.core_session.sheet_dim_missing"),
     ("已放置內建元件", "msg.core_session.component_added"),
     ("找不到這個內建元件", "err.core_session.component_missing"),
     ("門窗元件要放在牆上", "err.core_session.component_opening_wall"),

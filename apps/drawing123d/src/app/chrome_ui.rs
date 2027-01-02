@@ -89,6 +89,7 @@ impl App {
                     feat_text: matches!(feature_kind, Some(FeatureKind::TextExtrude { .. })),
                     analysis_section_open: self.analysis.section_open,
                     analysis_deviation_open: self.analysis.deviation.open,
+                    sheet_open: self.sheet_ui.open,
                     armed: self.input.armed,
                     arrange_open: self.arrange.is_some(),
                     tray_open: !self.tray.collapsed,
