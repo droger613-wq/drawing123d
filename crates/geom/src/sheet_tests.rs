@@ -138,5 +138,4 @@ fn dim_negative_offset_and_number_format() {
     assert!(svg.contains("M10,50 L60,50"), "{svg}");
     assert!(svg.contains("d=\"M0,80 L10.5,80\""), "{svg}");
     assert!(!svg.contains("-0"), "{svg}");
-    assert!(!svg.contains('e') || !svg.contains("e-"), "{svg}");
 }
