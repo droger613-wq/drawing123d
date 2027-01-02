@@ -10,7 +10,7 @@ use geom::{MaterialSpec, Transform};
 use session::{Command, Session};
 
 /// 內建字型（與桌面程式同一份），含中英文；指令列不開放自訂字型檔。
-const FONT: &[u8] = include_bytes!("../../../ui-kit/assets/fonts/SourceHanSansTC-Regular-subset.otf");
+pub(crate) const FONT: &[u8] = include_bytes!("../../../ui-kit/assets/fonts/SourceHanSansTC-Regular-subset.otf");
 
 fn finite3(v: [f64; 3], what: &str) -> Result<(), ApiError> {
     if v.iter().any(|c| !c.is_finite()) {

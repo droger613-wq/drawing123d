@@ -84,7 +84,7 @@ For 12–18 and 20, switch the interface mode to **Architectural CAD** first. Fi
 | [16 Storeys](16-樓層.d123) | Draw storey by storey, copy a whole floor, show only one |
 | [17 Components and schedule](17-元件庫與數量表.d123) | Drop in doors and furniture; counts and CSV export |
 | [18 Saved sections](18-存檔剖面.d123) | Keep several sections and jump between them |
-| [20 Sheet](20-圖紙.d123) | Plan, elevation and section on an A3 sheet, exported as SVG |
+| [20 Sheet](20-圖紙.d123) | Plan, elevation and section on an A3 sheet, exported as SVG/DXF/PDF |
 
 | 12 | 13 | 14 |
 |---|---|---|
@@ -145,7 +145,7 @@ For 12–18 and 20, switch the interface mode to **Architectural CAD** first. Fi
 
 1. This file adds an A3 landscape sheet at 1:50 with a plan, a front elevation and a cross section. Sheets are stored in the project file; the editing screen comes later.
 2. Export it with the CLI first: save `[{"op":"export_sheet","sheet":"圖紙 1","format":"svg","path":"sheet.svg"}]` as `ops.json` and run `drawing123d-cli run 20-圖紙.d123 --ops ops.json --dry-run`.
-3. Open `sheet.svg` in a browser or vector editor and measure the plan wall: 6 m at 1:50 is 120 mm on paper.
+3. Open `sheet.svg` in a browser or vector editor and measure the plan wall: 6 m at 1:50 is 120 mm on paper. Change `format` to `dxf` (opens in CAD, mm units, paper size 1:1, separate layers) or `pdf` (paper size 1:1, selectable/searchable Chinese text), with the matching `path` extension.
 
 ## 6. Realistic rendering
 

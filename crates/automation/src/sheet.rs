@@ -1,5 +1,5 @@
 //! 圖紙組裝：把一張存檔圖紙（`doc::Sheet`）的每個視圖畫到紙上座標（mm，
-//! 原點在紙的左下角），產出 `geom::sheet::SheetContent`，再由它輸出 SVG。
+//! 原點在紙的左下角），產出 `geom::sheet::SheetContent`，再由它輸出 SVG／DXF／PDF。
 //!
 //! - 立面：全部可見實體正交投影（隱藏線開），縮放 `1/scale_den` 平移到
 //!   視圖位置（視圖左下角）。
@@ -113,6 +113,17 @@ pub fn sheet_content(doc: &Doc, kernel: &mut Kernel, sheet: &Sheet) -> Result<Sh
 /// 組裝並輸出 SVG 字串（紙張尺寸以 mm 宣告）。
 pub fn sheet_svg(doc: &Doc, kernel: &mut Kernel, sheet: &Sheet) -> Result<String, String> {
     Ok(sheet_content(doc, kernel, sheet)?.to_svg())
+}
+
+/// 組裝並輸出 DXF 字串（單位 mm、紙上座標 1:1，圖層對應標記）。
+pub fn sheet_dxf(doc: &Doc, kernel: &mut Kernel, sheet: &Sheet) -> Result<String, String> {
+    Ok(sheet_content(doc, kernel, sheet)?.to_dxf())
+}
+
+/// 組裝並輸出 PDF 位元組（紙張尺寸 1:1，中文可選取／搜尋）。
+/// 字型用與 3D 文字同一份內建思源黑體 TC，不再內嵌第二份。
+pub fn sheet_pdf(doc: &Doc, kernel: &mut Kernel, sheet: &Sheet) -> Result<Vec<u8>, String> {
+    sheet_content(doc, kernel, sheet)?.to_pdf(crate::ops::extra::FONT)
 }
 
 fn add_view(

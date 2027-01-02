@@ -130,6 +130,22 @@ fn sheet_with_plan_elevation_section_and_svg_export() {
         .is_err());
     run(&mut api, &mut s, &[json!({ "op": "export_sheet", "sheet": "圖紙 1", "path": "sheet.svg", "force": true })]);
 
+    // DXF：沒給 path 內容當訊息回來；單位 mm、圖層與標題都在。
+    let out = run(&mut api, &mut s, &[json!({ "op": "export_sheet", "sheet": "圖紙 1", "format": "dxf" })]);
+    let dxf = out["results"][0]["message"].as_str().unwrap();
+    assert!(dxf.contains("$INSUNITS") && dxf.contains("一樓圖"), "{dxf}");
+    assert!(dxf.contains("AcDbLayerTableRecord\n2\nvisible\n"), "圖層對應：{dxf}");
+    // PDF：給 path 寫檔，檔頭是 %PDF、A3 橫式 MediaBox。
+    let out = run(&mut api, &mut s, &[json!({ "op": "export_sheet", "sheet": "圖紙 1", "format": "pdf", "path": "sheet.pdf" })]);
+    assert!(out["results"][0]["message"].as_str().unwrap().contains("sheet.pdf"));
+    let pdf = std::fs::read(dir.join("sheet.pdf")).unwrap();
+    assert!(pdf.starts_with(b"%PDF-1.7") && pdf.ends_with(b"%%EOF\n"));
+    assert!(String::from_utf8_lossy(&pdf).contains("/MediaBox [0 0 1190.5512 841.8898]"));
+    // 副檔名與 format 不一致要失敗。
+    assert!(api
+        .run_batch(&mut s, &[json!({ "op": "export_sheet", "sheet": "圖紙 1", "format": "pdf", "path": "sheet.svg", "force": true })], &BatchOptions::default())
+        .is_err());
+
     // edit_sheet：改標題＋加視圖（預設格位照序號 3 排）同一 op。
     run(&mut api, &mut s, &[json!({
         "op": "edit_sheet", "sheet": "圖紙 1", "title": "改過的圖",
@@ -171,6 +187,8 @@ fn bad_sheet_ops_leave_no_trace() {
         json!({ "op": "add_sheet", "views": [{ "kind": "section", "section": "不存在" }] }),
         json!({ "op": "add_sheet", "views": [{ "kind": "plan", "storey": "不存在" }] }),
         json!({ "op": "add_sheet", "views": [{ "kind": "elevation", "dir": "up" }] }),
+        json!({ "op": "export_sheet", "sheet": "圖紙 1", "format": "png" }),
+        // pdf 是二進位，沒給 path 不能匯出。
         json!({ "op": "export_sheet", "sheet": "圖紙 1", "format": "pdf" }),
         json!({ "op": "edit_sheet", "sheet": "圖紙 1", "delete": true, "name": "x" }),
         json!({ "op": "edit_sheet", "sheet": "圖紙 1", "remove_view": "v1", "name": "x" }),

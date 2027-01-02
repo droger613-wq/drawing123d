@@ -256,8 +256,12 @@ fn edits(doc: &Doc, op: &Op) -> Result<Vec<Edit>, ApiError> {
 fn export(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op) -> Result<String, ApiError> {
     let Op::ExportSheet { sheet, format, path, force } = op else { unreachable!("分派已確認") };
     let format = format.as_deref().unwrap_or("svg").trim().to_ascii_lowercase();
-    if format != "svg" {
-        return Err(schema("format", "format 目前只能是 svg".into()));
+    if !matches!(format.as_str(), "svg" | "dxf" | "pdf") {
+        return Err(schema("format", "format 只能是 svg、dxf、pdf".into()));
+    }
+    // PDF 是二進位，不能當訊息回傳，一定要給 path 寫檔。
+    if format == "pdf" && path.is_none() {
+        return Err(schema("path", "pdf 匯出要給 path（.pdf 檔案）".into()));
     }
     let id = find(&session.doc, sheet)?;
     let sheet = session
@@ -267,16 +271,25 @@ fn export(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op) ->
         .find(|s| s.id == id)
         .cloned()
         .ok_or_else(|| ApiError::new(Code::NotFound, format!("找不到圖紙：{sheet}")))?;
-    let svg = crate::sheet::sheet_svg(&session.doc, kernel, &sheet)
-        .map_err(|e| ApiError::new(Code::Op, e))?;
+    let bytes: Vec<u8> = match format.as_str() {
+        "dxf" => crate::sheet::sheet_dxf(&session.doc, kernel, &sheet)
+            .map_err(|e| ApiError::new(Code::Op, e))?
+            .into_bytes(),
+        "pdf" => crate::sheet::sheet_pdf(&session.doc, kernel, &sheet)
+            .map_err(|e| ApiError::new(Code::Op, e))?,
+        _ => crate::sheet::sheet_svg(&session.doc, kernel, &sheet)
+            .map_err(|e| ApiError::new(Code::Op, e))?
+            .into_bytes(),
+    };
     match path {
         Some(path) => {
-            let out = paths.output(path, &["svg"], *force)?;
-            std::fs::write(&out, svg)
+            let out = paths.output(path, &[format.as_str()], *force)?;
+            std::fs::write(&out, bytes)
                 .map_err(|e| ApiError::new(Code::Io, format!("寫入圖紙失敗：{e}")))?;
             Ok(format!("已匯出圖紙：{}", out.display()))
         }
-        None => Ok(svg),
+        // svg／dxf 是文字，沒給 path 就內容當訊息回傳（pdf 上面已擋）。
+        None => Ok(String::from_utf8(bytes).expect("svg／dxf 是 UTF-8 文字")),
     }
 }
 

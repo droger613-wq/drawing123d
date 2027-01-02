@@ -4,7 +4,7 @@ use super::{OpDoc, p};
 
 pub const ADD_SHEET: OpDoc = OpDoc {
     name: "add_sheet",
-    summary: "建立一張圖紙：紙張、方向、比例與標題欄，加上平面／立面／剖面視圖，存進專案檔。視圖位置是紙上座標（mm，原點左下角，pos 是視圖左下角）。info 的 sheets 列出全部；之後用 export_sheet 輸出 SVG。被圖紙引用的剖面不能刪除。",
+    summary: "建立一張圖紙：紙張、方向、比例與標題欄，加上平面／立面／剖面視圖，存進專案檔。視圖位置是紙上座標（mm，原點左下角，pos 是視圖左下角）。info 的 sheets 列出全部；之後用 export_sheet 輸出 SVG／DXF／PDF。被圖紙引用的剖面不能刪除。",
     params: &[
         p("name", "string", false, "名稱；省略時自動編號「圖紙 1」、「圖紙 2」…"),
         p("paper", "string", false, "紙張 a4、a3、a2 或 a1，預設 a3").default("\"a3\"").values(&["a4", "a3", "a2", "a1"]),
@@ -37,12 +37,12 @@ pub const EDIT_SHEET: OpDoc = OpDoc {
 
 pub const EXPORT_SHEET: OpDoc = OpDoc {
     name: "export_sheet",
-    summary: "把圖紙輸出成 SVG（紙張尺寸以 mm 宣告，含圖框、標題欄與全部視圖）。給 path 就寫檔、訊息帶路徑；沒給 path，SVG 內容直接當訊息回傳。",
+    summary: "把圖紙輸出成 SVG／DXF／PDF（含圖框、標題欄與全部視圖）。SVG 紙張尺寸以 mm 宣告；DXF 單位 mm、紙上座標 1:1、圖層對應標記、尺寸是 DIMENSION 物件；PDF 紙張尺寸 1:1、中文可選取／搜尋。給 path 就寫檔、訊息帶路徑；svg／dxf 沒給 path，內容直接當訊息回傳，pdf 一定要給 path。",
     params: &[
         p("sheet", "string", true, "圖紙的名稱或 id（也可以用 $別名）"),
-        p("format", "string", false, "輸出格式，目前只能是 svg，預設 svg").default("\"svg\"").values(&["svg"]),
-        p("path", "string", false, "寫到這個 .svg 檔案（相對於工作資料夾）；省略時 SVG 內容當訊息回傳"),
+        p("format", "string", false, "輸出格式 svg、dxf 或 pdf，預設 svg").default("\"svg\"").values(&["svg", "dxf", "pdf"]),
+        p("path", "string", false, "寫到這個檔案（副檔名要與 format 一致，相對於工作資料夾）；svg／dxf 省略時內容當訊息回傳，pdf 必填"),
         p("force", "bool", false, "true 覆蓋已存在的檔案，預設 false").default("false"),
     ],
-    example: r#"{"op":"export_sheet","sheet":"$圖紙","path":"一樓圖.svg"}"#,
+    example: r#"{"op":"export_sheet","sheet":"$圖紙","format":"pdf","path":"一樓圖.pdf"}"#,
 };
