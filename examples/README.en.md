@@ -73,7 +73,7 @@ To play on a phone or share one, export it as HTML. You get a single file that o
 
 ## 5. Architecture
 
-For 12–18, switch the interface mode to **Architectural CAD** first. Files 14–18 build up the same 6 × 4 m house.
+For 12–18 and 20, switch the interface mode to **Architectural CAD** first. Files 14–18 and 20 build up the same 6 × 4 m house.
 
 | File | What you learn |
 |---|---|
@@ -84,6 +84,7 @@ For 12–18, switch the interface mode to **Architectural CAD** first. Files 14�
 | [16 Storeys](16-樓層.d123) | Draw storey by storey, copy a whole floor, show only one |
 | [17 Components and schedule](17-元件庫與數量表.d123) | Drop in doors and furniture; counts and CSV export |
 | [18 Saved sections](18-存檔剖面.d123) | Keep several sections and jump between them |
+| [20 Sheet](20-圖紙.d123) | Plan, elevation and section on an A3 sheet, exported as SVG |
 
 | 12 | 13 | 14 |
 |---|---|---|
@@ -139,6 +140,12 @@ For 12–18, switch the interface mode to **Architectural CAD** first. Files 14�
 1. Open **Section view**. **Saved sections** lists three.
 2. Press ▶ on each one. The horizontal one at 1200 shows the door and window openings.
 3. Move the slider and press **Save current section** to keep one more.
+
+### 20 Sheet
+
+1. This file adds an A3 landscape sheet at 1:50 with a plan, a front elevation and a cross section. Sheets are stored in the project file; the editing screen comes later.
+2. Export it with the CLI first: save `[{"op":"export_sheet","sheet":"圖紙 1","format":"svg","path":"sheet.svg"}]` as `ops.json` and run `drawing123d-cli run 20-圖紙.d123 --ops ops.json --dry-run`.
+3. Open `sheet.svg` in a browser or vector editor and measure the plan wall: 6 m at 1:50 is 120 mm on paper.
 
 ## 6. Realistic rendering
 

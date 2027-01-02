@@ -106,6 +106,14 @@ impl Doc {
 
     pub fn delete_section(&mut self, id: &str) -> Result<(), String> {
         let i = self.section_index(id)?;
+        let used = self
+            .sheets
+            .iter()
+            .flat_map(|s| &s.views)
+            .any(|v| matches!(&v.kind, crate::SheetViewKind::Section { section_id } if section_id == id));
+        if used {
+            return Err("這個剖面被圖紙使用，請先從圖紙移除".into());
+        }
         self.sections.remove(i);
         Ok(())
     }

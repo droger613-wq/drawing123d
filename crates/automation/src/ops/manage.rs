@@ -24,6 +24,8 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         super::storeys::apply(session, kernel, op)
     } else if super::sections::is_section_op(op) {
         super::sections::apply(session, kernel, op)
+    } else if super::sheets::is_sheet_op(op) {
+        super::sheets::apply(session, kernel, paths, op)
     } else if is_create_feature_op(op) {
         apply_create_feature(session, kernel, paths, op)
     } else if is_sketch_op(op) {

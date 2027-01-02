@@ -32,6 +32,7 @@ pub mod raster;
 pub mod render_engine;
 pub mod run;
 pub mod schedule;
+pub mod sheet;
 pub mod selector;
 pub mod smooth;
 pub mod snapshot;

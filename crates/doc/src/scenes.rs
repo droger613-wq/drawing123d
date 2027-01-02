@@ -47,6 +47,9 @@ pub struct SceneContent {
     /// 這個場景存檔的剖面（見 section_view.rs）。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<crate::SectionView>,
+    /// 這個場景的圖紙（見 sheet.rs）。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sheets: Vec<crate::Sheet>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -131,7 +134,12 @@ impl SceneSet {
         if !slots || !seen.contains(self.active.as_str()) {
             return Err("檔案裡的場景清單不正確".into());
         }
-        self.parked().try_for_each(|c| check_interact(&c.interact).and_then(|()| c.storeys.check()).and_then(|()| crate::section_view::check_sections(&c.sections)))
+        self.parked().try_for_each(|c| {
+            check_interact(&c.interact)
+                .and_then(|()| c.storeys.check())
+                .and_then(|()| crate::section_view::check_sections(&c.sections))
+                .and_then(|()| crate::sheet::check_sheets(&c.sheets, &c.sections, &c.storeys))
+        })
     }
 
     /// 開場場景不在了就回到預設。
@@ -248,6 +256,7 @@ impl Doc {
             links: self.links.clone(),
             storeys: self.storeys.clone(),
             sections: self.sections.clone(),
+            sheets: self.sheets.clone(),
         }
     }
 
@@ -275,6 +284,7 @@ impl Doc {
             links: c.links,
             storeys: c.storeys,
             sections: c.sections,
+            sheets: c.sheets,
             part_library: std::mem::take(&mut self.part_library),
             hole_specs: std::mem::take(&mut self.hole_specs),
             tags: std::mem::take(&mut self.tags),

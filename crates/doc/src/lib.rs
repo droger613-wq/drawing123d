@@ -30,6 +30,7 @@ mod scenes;
 pub mod scenes_export;
 pub mod schedule;
 mod section_view;
+mod sheet;
 mod guide;
 mod guide_export;
 mod serde_io;
@@ -55,6 +56,7 @@ pub use places::{Route, RouteBy, entry_key};
 pub use props::Prop;
 pub use scenes::{DEFAULT_SCENE_NAME, MAIN_SCENE, ModelFrames, SceneContent, SceneSet, SceneSlot, SceneView};
 pub use section_view::SectionView;
+pub use sheet::{Paper, Sheet, SheetDir, SheetView, SheetViewKind};
 pub use serde_io::{DocData, History, ProjectFile};
 pub use thread::{FALLBACK_THREAD_TURNS, HoleSpec, ThreadCut, ThreadPreset,
                  ThreadProfile, THREAD_PRESETS, suggested_thread_turns,
@@ -213,6 +215,8 @@ pub struct Doc {
     pub(crate) storeys: Storeys,
     /// 正在編輯的場景存檔的剖面，見 section_view.rs。
     pub(crate) sections: Vec<SectionView>,
+    /// 正在編輯的場景的圖紙，見 sheet.rs。
+    pub(crate) sheets: Vec<Sheet>,
     pub(crate) counters: HashMap<String, u32>,
     /// 打開編輯中的群組，由外到內；不存檔（見 open.rs）。
     pub(crate) open: Vec<open::Opened>,
