@@ -40,6 +40,7 @@ pub fn info_json(doc: &Doc, file: &str) -> Value {
         "tags": crate::ops::tags::tags_json(doc),
         "storeys": crate::ops::storeys::storeys_json(doc),
         "sections": crate::ops::sections::sections_json(doc),
+        "sheets": crate::ops::sheets::sheets_json(doc),
         "objects": doc.nodes.iter().map(|n| crate::ops::scenes::object_json(doc, n)).collect::<Vec<Value>>(),
         "counts": counts,
         "explode_percent": doc.explode_percent,

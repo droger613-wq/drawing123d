@@ -10,6 +10,7 @@ mod components;
 mod interact;
 mod scene;
 mod section;
+mod sheet;
 mod storey;
 
 use crate::args::OpsArgs;
@@ -157,6 +158,9 @@ pub const OPS: &[OpDoc] = &[
     storey::SET_STOREY,
     section::ADD_SECTION,
     section::EDIT_SECTION,
+    sheet::ADD_SHEET,
+    sheet::EDIT_SHEET,
+    sheet::EXPORT_SHEET,
     OpDoc {
         name: "set_locked",
         summary: "鎖定或解除鎖定物件。鎖住的不能移動、修改或刪除。",

@@ -43,6 +43,53 @@ pub enum Op {
     SetStorey { #[serde(default)] storey: Option<String>, #[serde(default)] ids: Vec<String> },
     AddSection { #[serde(default)] name: Option<String>, #[serde(default)] axis: Option<String>, #[serde(default)] offset: Option<f64> },
     EditSection { section: String, #[serde(default)] name: Option<String>, #[serde(default)] axis: Option<String>, #[serde(default)] offset: Option<f64>, #[serde(default)] delete: bool },
+    /// 圖紙排版：紙張、方向、比例（分母）與平面／立面／剖面視圖。
+    AddSheet {
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        paper: Option<String>,
+        #[serde(default)]
+        landscape: Option<bool>,
+        #[serde(default)]
+        scale: Option<f64>,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        views: Vec<super::sheets::SheetViewSpec>,
+    },
+    EditSheet {
+        sheet: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        paper: Option<String>,
+        #[serde(default)]
+        landscape: Option<bool>,
+        #[serde(default)]
+        scale: Option<f64>,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        add_view: Option<super::sheets::SheetViewSpec>,
+        #[serde(default)]
+        remove_view: Option<String>,
+        #[serde(default)]
+        delete: bool,
+    },
+    ExportSheet {
+        sheet: String,
+        #[serde(default)]
+        format: Option<String>,
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        force: bool,
+    },
     SetLocked { ids: Vec<String>, locked: bool },
     SetProps { id: String, #[serde(default)] props: Vec<super::props::PropSpec> },
     Delete { ids: Vec<String> },

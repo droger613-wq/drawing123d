@@ -336,6 +336,29 @@ parts library, hole specs and custom materials are shared.
   scene; there can be many. `edit_section` (`section` by name, id or `$alias`, then `name`,
   `axis`, `offset` or `"delete": true`) changes or removes one. `info` lists them as
   `sections` (`id`, `name`, `axis`, `offset`).
+- Sheets (drawing layout): `add_sheet` (`name` optional, auto-numbered; `paper`:
+  `a4`/`a3`/`a2`/`a1`, default `a3`; `landscape` default `false` portrait; `scale`
+  is the denominator, 50 means 1:50, default 50; `title`/`subtitle` for the title
+  block, empty title uses the sheet name; `views`) stores a sheet in the project,
+  per scene; `as` binds the sheet id. Each view is
+  `{kind, storey, dir, section, pos, scale}`: `kind` is `plan` (optional `storey`
+  by name, id or `$alias`, default the current storey; cut height is the storey
+  floor + 1200 mm, section fill plus everything below projected down),
+  `elevation` (`dir`: `front`/`back`/`left`/`right`, default `front`, orthographic
+  with hidden lines), or `section` (requires `section`, a saved section by name, id
+  or `$alias`; fill plus the part behind the section plane projected). `pos` is
+  the view's lower-left corner in paper mm (origin at the paper's lower-left);
+  when omitted, views take grid slots `[15 + (i % 2) * 190, 15 + (i / 2) * 130]`
+  by index. A view's `scale` overrides the sheet scale. `edit_sheet` (`sheet` by
+  name, id or `$alias`, then `name`, `paper`, `landscape`, `scale`, `title`,
+  `subtitle` and/or `add_view` with one view object; `remove_view` with a view id
+  from `info`, or `"delete": true`, each alone) changes a sheet. A saved section
+  referenced by a sheet cannot be deleted. `export_sheet` (`sheet`, `format`
+  currently only `svg`, optional `path`, `force`) renders the sheet with frame and
+  title block: with `path` it writes that `.svg` file and the message carries the
+  path; without `path` the SVG text itself is the message. `info` lists `sheets`
+  (`id`, `name`, `paper`, `landscape`, `scale`, `title`, `subtitle`, `views` with
+  `id`, `kind`, `pos`, `scale` and `storey_id`/`dir`/`section_id`).
 - `set_tag` (`ids`, `tag`: name or id, created if missing, omit to clear) sorts objects
   into tags; `edit_tag` (`tag`, then `name`, `hidden` or `"delete": true`) renames, hides
   the whole kind, or deletes the tag and keeps its objects. `set_locked` (`ids`, `locked`)

@@ -24,6 +24,8 @@ pub struct Projected2d {
     /// 被遮蔽的虛線。
     pub hidden_polylines: Vec<Vec<Vec2>>,
     pub size: [f64; 2],
+    /// 正規化前的投影座標最小角；polylines 已平移 `-origin`，原座標 = 點 + origin。
+    pub origin: [f64; 2],
 }
 
 impl Projected2d {
@@ -781,6 +783,7 @@ fn normalize_output(vis_polys: Vec<Vec<Vec2>>, hid_polys: Vec<Vec<Vec2>>) -> Pro
         polylines: shift(vis_polys),
         hidden_polylines: shift(hid_polys),
         size: [p_max_x - p_min_x, p_max_y - p_min_y],
+        origin: [p_min_x, p_min_y],
     }
 }
 
@@ -860,6 +863,7 @@ fn scaled_view(view: &Projected2d, unit: LengthUnit) -> Projected2d {
         polylines: scale(&view.polylines),
         hidden_polylines: scale(&view.hidden_polylines),
         size: [view.size[0] * k, view.size[1] * k],
+        origin: [view.origin[0] * k, view.origin[1] * k],
     }
 }
 

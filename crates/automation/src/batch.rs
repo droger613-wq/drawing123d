@@ -29,10 +29,10 @@ pub enum OpPolicy {
     Panel,
 }
 
-/// Panel 白名單排除的 op：全部是讀本機檔案的匯入類。
-/// ops 目前沒有匯出類 op；新增檔案存取 op 時必須加進來。
+/// Panel 白名單排除的 op：讀本機檔案的匯入類與寫本機檔案的匯出類。
+/// 新增檔案存取 op 時必須加進來。
 pub const PANEL_FORBIDDEN_OPS: &[&str] =
-    &["import", "import_assembly", "reimport_assembly", "reimport_part"];
+    &["import", "import_assembly", "reimport_assembly", "reimport_part", "export_sheet"];
 
 impl OpPolicy {
     /// 此政策下 `op_name` 是否允許執行。未知名稱在 Panel 下也算不允許

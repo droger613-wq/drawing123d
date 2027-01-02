@@ -30,6 +30,7 @@ pub mod sketch_auto;
 pub mod sketch_constraints;
 pub mod sketch_diagnosis;
 pub mod skp;
+pub mod sheet;
 pub mod view2d;
 pub mod bevy_project;
 pub mod viewer_html;

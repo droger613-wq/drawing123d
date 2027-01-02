@@ -38,6 +38,7 @@
 - 標記與鎖定：`panel.tags.*`；核心訊息 `msg.core_session.{tag_*,locked,unlocked}`、`err.core_session.{tag_*,is_locked}`。
 - 樓層：`panel.storeys.*`；核心訊息 `msg.core_session.storey_*`、`err.core_session.storey_*`。
 - 存檔的剖面：剖面顯示視窗內的清單用 `analysis.section_saved*`、`analysis.section_save`、`analysis.section_apply`／`section_applied`、`analysis.section_update*`、`analysis.section_delete`；核心訊息 `msg.core_session.section_*`、`err.core_session.section_*`。
+- 圖紙：核心訊息 `msg.core_session.sheet_*`、`err.core_session.sheet_*`（收在 `build_msg.rs`）。
 - 點進群組編輯：`panel.group_edit.*`、`tool.ctx_open_group.*`、`err.group.busy`；核心訊息 `msg.core_session.{group_opened,group_closed}`、`err.core_session.group_*`。
 - 自訂屬性：屬性面板 `panel.inspector.prop*`；核心工作階段的訊息是 `msg.core_session.props_updated`、`err.core_session.props_*`。
 - 畫圖手感：推斷線 `panel.sketch.infer.*`、方向鎖定 `panel.sketch.lock.*`、鎖不到的訊息 `err.sketch.lock_*`；輔助線與量角器是 `tool.construct`、`tool.construct_angle`，面板文字在 `panel.measure.construct_*`／`hint_construct_*`；移動時複製是 `panel.copy.*`、`err.copy_series.*`。

@@ -1,4 +1,4 @@
-//! 牆、樓板、樓梯、屋頂、門窗、樓層與存檔剖面的訊息；用法和 `core_msg.rs` 的整句表相同。
+//! 牆、樓板、樓梯、屋頂、門窗、樓層、存檔剖面與圖紙的訊息；用法和 `core_msg.rs` 的整句表相同。
 
 /// 整句固定的訊息：(中文原文, 翻譯 key)。
 pub(crate) const EXACT: &[(&str, &str)] = &[
@@ -55,6 +55,20 @@ pub(crate) const EXACT: &[(&str, &str)] = &[
     ("剖面軸向只能是 X、Y 或 Z", "err.core_session.section_axis"),
     ("剖面位置必須是有限數值", "err.core_session.section_offset"),
     ("檔案裡的剖面清單不正確", "err.core_session.section_list"),
+    ("已新增圖紙", "msg.core_session.sheet_added"),
+    ("已更新圖紙", "msg.core_session.sheet_updated"),
+    ("已刪除圖紙", "msg.core_session.sheet_deleted"),
+    ("找不到這張圖紙", "err.core_session.sheet_missing"),
+    ("圖紙的名稱不能空白，最多 60 字", "err.core_session.sheet_name"),
+    ("已經有同名的圖紙", "err.core_session.sheet_same"),
+    ("圖紙比例必須是正數", "err.core_session.sheet_scale"),
+    ("圖紙位置必須是有限數值", "err.core_session.sheet_position"),
+    ("檔案裡的圖紙清單不正確", "err.core_session.sheet_list"),
+    ("圖紙引用的剖面不存在", "err.core_session.sheet_section_missing"),
+    ("圖紙引用的樓層不存在", "err.core_session.sheet_storey_missing"),
+    ("找不到這個圖紙視圖", "err.core_session.sheet_view_missing"),
+    ("圖紙標題最多 60 字", "err.core_session.sheet_title"),
+    ("這個剖面被圖紙使用，請先從圖紙移除", "err.core_session.sheet_section_used"),
     ("已放置內建元件", "msg.core_session.component_added"),
     ("找不到這個內建元件", "err.core_session.component_missing"),
     ("門窗元件要放在牆上", "err.core_session.component_opening_wall"),

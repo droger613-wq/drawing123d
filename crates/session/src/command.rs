@@ -559,6 +559,8 @@ pub enum Command {
     Storey(crate::StoreyEdit),
     /// 存檔的剖面，見 exec/sections.rs。
     Section(crate::SectionEdit),
+    /// 圖紙，見 exec/sheets.rs。
+    Sheet(crate::SheetEdit),
     /// 換掉物件的全部自訂屬性。
     SetProps {
         id: String,
